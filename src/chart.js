@@ -684,7 +684,10 @@ export default class Chart {
             Math.ceil((this.$container.clientWidth * 3) / gantt.config.step.column_width);
 
         $.on(this.$container, 'mousewheel', (e) => {
-            if (extending) return;
+            if (extending) {
+                e.preventDefault();
+                return;
+            }
 
             const scrollLeft = e.currentTarget.scrollLeft;
             const scrollWidth = e.currentTarget.scrollWidth;
@@ -692,6 +695,7 @@ export default class Chart {
             const triggerDistance = getTriggerDistance();
 
             if (scrollLeft <= triggerDistance) {
+                e.preventDefault();
                 extending = true;
                 const extendUnits = getExtendUnits();
                 const dateAtScroll = this.viewport.xToDate(scrollLeft);
@@ -705,6 +709,7 @@ export default class Chart {
 
             const remainingRight = scrollWidth - (scrollLeft + clientWidth);
             if (remainingRight <= triggerDistance) {
+                e.preventDefault();
                 extending = true;
                 const extendUnits = getExtendUnits();
                 const dateAtScroll = this.viewport.xToDate(scrollLeft);
