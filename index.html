@@ -678,21 +678,21 @@
                         }
 
                         let store = chart.options.scroll_to;
-                        let scroll = chart.$container.scrollLeft;
+                        let scroll = chart.chart.$container.scrollLeft;
                         if (typeof label === 'function') {
-                            chart.update_options({
+                            chart.updateOptions({
                                 ...label(val),
                                 scroll_to: null,
                             });
                         } else {
-                            chart.update_options({
+                            chart.updateOptions({
                                 [label]: val,
                                 scroll_to: null,
                             });
                         }
 
                         chart.options.scroll_to = store;
-                        chart.$container.scrollLeft = scroll;
+                        chart.chart.$container.scrollLeft = scroll;
                         after && after(id, val, chart);
                     };
                 }
