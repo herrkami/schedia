@@ -20,36 +20,36 @@ const DEFAULT_VIEW_MODES = [
         name: 'Hour',
         step: '1h',
         date_format: 'YYYY-MM-DD HH:',
-        lower_text: 'HH',
-        upper_text: (instant, lastInstant, lang) => {
+        minor_label: 'HH',
+        major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
             const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
             return !lastPdt || pdt.day !== lastPdt.day
                 ? format(instant, 'D MMMM', lang)
                 : '';
         },
-        upper_text_frequency: 24,
+        major_label_frequency: 24,
     },
     {
         name: 'Quarter Day',
         step: '6h',
         date_format: 'YYYY-MM-DD HH:',
-        lower_text: 'HH',
-        upper_text: (instant, lastInstant, lang) => {
+        minor_label: 'HH',
+        major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
             const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
             return !lastPdt || pdt.day !== lastPdt.day
                 ? format(instant, 'D MMM', lang)
                 : '';
         },
-        upper_text_frequency: 4,
+        major_label_frequency: 4,
     },
     {
         name: 'Half Day',
         step: '12h',
         date_format: 'YYYY-MM-DD HH:',
-        lower_text: 'HH',
-        upper_text: (instant, lastInstant, lang) => {
+        minor_label: 'HH',
+        major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
             const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
             return !lastPdt || pdt.day !== lastPdt.day
@@ -58,20 +58,20 @@ const DEFAULT_VIEW_MODES = [
                     : format(instant, 'D', lang)
                 : '';
         },
-        upper_text_frequency: 2,
+        major_label_frequency: 2,
     },
     {
         name: 'Day',
         step: '1d',
         date_format: 'YYYY-MM-DD',
-        lower_text: (instant, lastInstant, lang) => {
+        minor_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
             const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
             return !lastPdt || pdt.day !== lastPdt.day
                 ? format(instant, 'D', lang)
                 : '';
         },
-        upper_text: (instant, lastInstant, lang) => {
+        major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
             const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
             return !lastPdt || pdt.month !== lastPdt.month
@@ -88,8 +88,8 @@ const DEFAULT_VIEW_MODES = [
         step: '7d',
         date_format: 'YYYY-MM-DD',
         column_width: 140,
-        lower_text: formatWeek,
-        upper_text: (instant, lastInstant, lang) => {
+        minor_label: formatWeek,
+        major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
             const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
             return !lastPdt || pdt.month !== lastPdt.month
@@ -100,15 +100,15 @@ const DEFAULT_VIEW_MODES = [
             const pdt = toPlainDateTime(ensureInstant(instant));
             return pdt.day >= 1 && pdt.day <= 7;
         },
-        upper_text_frequency: 4,
+        major_label_frequency: 4,
     },
     {
         name: 'Month',
         step: '1m',
         column_width: 120,
         date_format: 'YYYY-MM',
-        lower_text: 'MMMM',
-        upper_text: (instant, lastInstant, lang) => {
+        minor_label: 'MMMM',
+        major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
             const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
             return !lastPdt || pdt.year !== lastPdt.year
@@ -126,9 +126,9 @@ const DEFAULT_VIEW_MODES = [
         step: '1y',
         column_width: 120,
         date_format: 'YYYY',
-        upper_text: (instant, lastInstant, _lang) =>
+        major_label: (instant, lastInstant, _lang) =>
             !lastInstant || getDecade(instant) !== getDecade(lastInstant) ? getDecade(instant) : '',
-        lower_text: 'YYYY',
+        minor_label: 'YYYY',
         snap_at: '30d',
     },
 ];
@@ -141,8 +141,8 @@ const DEFAULT_OPTIONS = {
     container_height: 'auto',
     column_width: null,
     date_format: 'YYYY-MM-DD HH:mm',
-    upper_header_height: 45,
-    lower_header_height: 30,
+    date_labels_major_height: 45,
+    date_labels_minor_height: 30,
     snap_at: null,
     bounds: null, // null = infinite scrolling; use { min: '-2d', max: '+5d' } for relative bounds
     holidays: { 'var(--g-weekend-highlight-color)': 'weekend' },

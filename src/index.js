@@ -41,8 +41,8 @@ export default class Gantt {
         const CSS_VARIABLES = {
             'grid-height': 'container_height',
             'bar-height': 'bar_height',
-            'lower-header-height': 'lower_header_height',
-            'upper-header-height': 'upper_header_height',
+            'date-labels-minor-height': 'date_labels_minor_height',
+            'date-labels-major-height': 'date_labels_major_height',
         };
         for (let name in CSS_VARIABLES) {
             let setting = this.options[CSS_VARIABLES[name]];
@@ -226,8 +226,8 @@ export default class Gantt {
         }
 
         this.config.header_height =
-            this.options.lower_header_height +
-            this.options.upper_header_height +
+            this.options.date_labels_minor_height +
+            this.options.date_labels_major_height +
             10;
     }
 
@@ -258,14 +258,13 @@ export default class Gantt {
         chart.bars.bindDragEvents(chart.$svg);
         chart.bars.bindProgressEvents(chart.$svg);
 
-        // Scroll behavior
-        if (chart.isInfinite()) {
-            chart.bindInfiniteScroll((skipScrollReset) => this.render(skipScrollReset));
-        }
+        // Scroll behavior — buffer-managed element lifecycle
+        chart.bindBufferScroll();
         chart.bindScrollEvents();
     }
 
     render(skipScrollReset = false) {
+        this.$controls = null;
         this.chart.render();
         this.renderControls();
 
@@ -279,11 +278,15 @@ export default class Gantt {
      * These are Gantt-level controls, not part of the chart visualization
      */
     renderControls() {
-        const $sideHeader = this.chart.$side_header;
-        if (!$sideHeader) return;
+        if (!this.$dateLabelsMajor) return;
 
-        // Clear existing controls
-        $sideHeader.innerHTML = '';
+        // Create or clear the controls container
+        if (!this.$controls) {
+            this.$controls = document.createElement('div');
+            this.$controls.classList.add('controls');
+            this.$dateLabelsMajor.prepend(this.$controls);
+        }
+        this.$controls.innerHTML = '';
 
         // View mode select
         if (this.options.view_mode_select) {
@@ -309,7 +312,7 @@ export default class Gantt {
             $select.addEventListener('change', () => {
                 this.changeViewMode($select.value, true);
             });
-            $sideHeader.appendChild($select);
+            this.$controls.appendChild($select);
         }
 
         // Today button
@@ -318,7 +321,7 @@ export default class Gantt {
             $todayButton.classList.add('today-button');
             $todayButton.textContent = 'Today';
             $todayButton.onclick = () => this.scrollToNow();
-            $sideHeader.prepend($todayButton);
+            this.$controls.prepend($todayButton);
         }
     }
 

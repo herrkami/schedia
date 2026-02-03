@@ -327,7 +327,7 @@
         </div>
         <script type="module">
             import Gantt from './src/index.js';
-            import {toPlainDateTime, ensureInstant} from './src/temporal_utils.js'
+            import {toPlainDateTime, ensureInstant, Temporal} from './src/temporal_utils.js'
 
             const rawToday = new Date();
             const today =
@@ -550,6 +550,9 @@
                 view_mode_select: true,
                 holidays: null,
             });
+            
+            // Experimental
+            globalThis.gantt = mutablity;
 
             const holidays = new Gantt('#holidays', tasksSpread, {
                 holidays: {

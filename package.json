@@ -9,6 +9,7 @@
         "dev": "vite build --watch",
         "build debug": "vite build --mode debug",
         "dev debug": "vite build --mode debug --watch",
+        "host": "nxp vite --host",
         "lint": "eslint src/**/*.js",
         "prettier": "prettier --write \"src/**/*.js\"",
         "prettier-check": "prettier --check \"src/**/*.js\""

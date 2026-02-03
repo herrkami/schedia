@@ -1,33 +1,44 @@
 import { Temporal, ensureInstant, add } from './temporal_utils';
 
 /**
- * Viewport - Pure coordinate calculator for time↔pixel conversion
+ * Viewport - Coordinate authority for time↔pixel conversion and buffer policy
  *
- * The Viewport is stateless with respect to what's "visible" or "rendered".
- * It only knows:
- *   - origin: the instant that maps to x=0
+ * Core coordinate state:
+ *   - originDate: the instant that maps to x = offsetPx
+ *   - offsetPx: pixel offset so content starts at a high x (avoids scrollLeft=0)
  *   - msPerPixel: the scale factor
  *
- * All rendering policy (what range to render, scroll bounds, etc.) belongs
- * to Chart, not Viewport.
+ * Buffer state (element lifecycle policy):
+ *   - bufferedRange: the pixel range that should currently have DOM elements
+ *   - bufferMargin: pixel margin on each side of the visible area
+ *
+ * Chart owns rendering policy (what range to render, scroll bounds).
+ * Viewport owns coordinate conversion and buffer range decisions.
+ * Grid is a consumer — it creates/removes elements on command.
  */
 export default class Viewport {
     /**
      * @param {Object} options
-     * @param {Temporal.Instant|string} options.origin - The instant at x=0
+     * @param {Temporal.Instant|string} options.originDate - The instant at x = offsetPx
+     * @param {number} [options.offsetPx=10000] - Pixel offset for content start
      * @param {number} [options.columnWidth=45] - Pixels per step
      * @param {number} [options.stepInterval=1] - Number of units per step
      * @param {string} [options.stepUnit='day'] - Unit type (day, hour, etc.)
      */
     constructor(options = {}) {
-        if (!options.origin) {
-            throw new Error('Viewport requires an origin');
+        if (!options.originDate) {
+            throw new Error('Viewport requires an originDate');
         }
-        this.origin = ensureInstant(options.origin);
+        this.originDate = ensureInstant(options.originDate);
+        this.offsetPx = options.offsetPx ?? 10000;
 
         this.columnWidth = options.columnWidth || 45;
         this.stepInterval = options.stepInterval || 1;
         this.stepUnit = options.stepUnit || 'day';
+
+        // Buffer state
+        this.bufferedRange = { startPx: null, endPx: null };
+        this.bufferMargin = 0; // pixels, set via initBuffer()
 
         this._updateScale();
     }
@@ -50,8 +61,8 @@ export default class Viewport {
      */
     dateToX(instant) {
         const inst = ensureInstant(instant);
-        const msOffset = inst.epochMilliseconds - this.origin.epochMilliseconds;
-        return msOffset / this.msPerPixel;
+        const msOffset = inst.epochMilliseconds - this.originDate.epochMilliseconds;
+        return msOffset / this.msPerPixel + this.offsetPx;
     }
 
     /**
@@ -60,9 +71,9 @@ export default class Viewport {
      * @returns {Temporal.Instant}
      */
     xToDate(x) {
-        const msOffset = x * this.msPerPixel;
+        const msOffset = (x - this.offsetPx) * this.msPerPixel;
         return Temporal.Instant.fromEpochMilliseconds(
-            Math.round(this.origin.epochMilliseconds + msOffset)
+            Math.round(this.originDate.epochMilliseconds + msOffset)
         );
     }
 
@@ -88,24 +99,24 @@ export default class Viewport {
     }
 
     /**
-     * Set the origin (instant at x=0)
+     * Set the origin date (instant at x = offsetPx)
      * @param {Temporal.Instant|string} instant
      */
-    setOrigin(instant) {
-        this.origin = ensureInstant(instant);
+    setOriginDate(instant) {
+        this.originDate = ensureInstant(instant);
     }
 
     /**
-     * Shift the origin by a pixel delta
+     * Shift the origin date by a pixel delta
      * @param {number} deltaPixels - Positive = shift origin into the future
-     * @returns {Temporal.Instant} The new origin
+     * @returns {Temporal.Instant} The new origin date
      */
-    shiftOrigin(deltaPixels) {
+    shiftOriginDate(deltaPixels) {
         const deltaMs = deltaPixels * this.msPerPixel;
-        this.origin = Temporal.Instant.fromEpochMilliseconds(
-            Math.round(this.origin.epochMilliseconds + deltaMs)
+        this.originDate = Temporal.Instant.fromEpochMilliseconds(
+            Math.round(this.originDate.epochMilliseconds + deltaMs)
         );
-        return this.origin;
+        return this.originDate;
     }
 
     /**
@@ -144,5 +155,76 @@ export default class Viewport {
     isInRange(instant, startX, endX) {
         const x = this.dateToX(instant);
         return x >= startX && x <= endX;
+    }
+
+    // =========================================================================
+    // BUFFER MANAGEMENT
+    // =========================================================================
+
+    /**
+     * Initialize the buffer on first render.
+     * Sets bufferMargin and computes the initial buffered pixel range.
+     * @param {HTMLElement} $container - The scrollable container element
+     */
+    initBuffer($container) {
+        const scrollLeft = $container.scrollLeft || 0;
+        const clientWidth = $container.clientWidth || 0;
+        this.bufferMargin = clientWidth * 2;
+        this.bufferedRange = {
+            startPx: Math.max(0, scrollLeft - this.bufferMargin),
+            endPx: scrollLeft + clientWidth + this.bufferMargin,
+        };
+    }
+
+    /**
+     * Get the current buffered range as dates.
+     * @returns {{ start: Temporal.Instant, end: Temporal.Instant }}
+     */
+    getBufferedRange() {
+        return {
+            start: this.xToDate(this.bufferedRange.startPx),
+            end: this.xToDate(this.bufferedRange.endPx),
+        };
+    }
+
+    /**
+     * Check if the buffer needs updating based on current scroll position.
+     * Triggers when the visible area has consumed too much of the margin
+     * on either side (less than half a viewport of margin remaining).
+     * @param {HTMLElement} $container - The scrollable container element
+     * @returns {boolean}
+     */
+    needsBufferUpdate($container) {
+        if (this.bufferedRange.startPx === null) return true;
+
+        const scrollLeft = $container.scrollLeft;
+        const clientWidth = $container.clientWidth;
+        const leftMargin = scrollLeft - this.bufferedRange.startPx;
+        const rightMargin = this.bufferedRange.endPx - (scrollLeft + clientWidth);
+        const threshold = clientWidth * 0.5;
+
+        return leftMargin < threshold || rightMargin < threshold;
+    }
+
+    /**
+     * Recompute the buffered range centered on the current scroll position.
+     * Returns the old and new ranges so callers can compute deltas.
+     * @param {HTMLElement} $container - The scrollable container element
+     * @returns {{ oldRange: { startPx, endPx }, newRange: { startPx, endPx } } | null}
+     *          null if no change needed
+     */
+    updateBuffer($container) {
+        if (!this.needsBufferUpdate($container)) return null;
+
+        const scrollLeft = $container.scrollLeft;
+        const clientWidth = $container.clientWidth;
+        const oldRange = { ...this.bufferedRange };
+
+        this.bufferedRange = {
+            startPx: Math.max(0, scrollLeft - this.bufferMargin),
+            endPx: scrollLeft + clientWidth + this.bufferMargin,
+        };
+
+        return { oldRange, newRange: { ...this.bufferedRange } };
     }
 }

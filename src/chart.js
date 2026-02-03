@@ -29,10 +29,6 @@ export default class Chart {
         this.$container = null;
         this.$svg = null;
         this.$popup_wrapper = null;
-        this.$header = null;
-        this.$upper_header = null;
-        this.$lower_header = null;
-        this.$side_header = null;
         this.$extras = null;
         this.$adjust = null;
         this.$current = null;
@@ -56,8 +52,8 @@ export default class Chart {
         this._boundsConfig = null;  // Raw config (may contain relative offsets)
         this.bounds = { min: undefined, max: undefined };  // Resolved absolute bounds
 
-        // Upper text elements for scroll tracking
-        this.upperTexts = [];
+        // Major label elements for scroll tracking
+        this.majorLabels = [];
     }
 
     /**
@@ -157,9 +153,14 @@ export default class Chart {
         // Compute rendered range (Chart owns this computation)
         this.computeRenderedRange(options.taskExtent);
 
-        // Set up viewport (pure coordinate calculator)
+        // Set up viewport (pure coordinate calculator).
+        // originDate = content start (floored earliest task date).
+        // This places the first task at pixel offsetPx.
+        // renderedRange.start is further in the past and maps to pixel ~0,
+        // so dates cover the full scroll room.
+        const originDate = floor(options.taskExtent.earliestStart, this._stepConfig.unit);
         this.setupViewport({
-            origin: this.renderedRange.start,
+            originDate,
             columnWidth: options.columnWidth,
             stepInterval: options.stepInterval,
             stepUnit: options.stepUnit,
@@ -178,34 +179,49 @@ export default class Chart {
     }
 
     /**
-     * Compute the rendered range based on task extent and container size
+     * Compute the rendered range based on task extent and container size.
+     *
+     * The rendered range determines which dates have grid elements.
+     * Scroll room beyond this range is provided by viewport.offsetPx
+     * (a pixel offset that places content at a high x, leaving native
+     * scroll room to the left without needing extra date columns).
+     *
      * @param {Object} taskExtent - {earliestStart, latestEnd}
      */
     computeRenderedRange(taskExtent) {
         const { interval, unit, columnWidth } = this._stepConfig;
-        const extendByUnits = this.gantt.config.extend_by_units || 2;
 
-        // Start a bit before the earliest task
+        // Padding must cover the scroll room provided by viewport.offsetPx.
+        // This ensures dates exist throughout the scrollable pixel range.
+        // originDate (ganttStart) sits at pixel offsetPx; renderedRange.start
+        // is paddingColumns earlier and maps to pixel ~0.
+        // const offsetPx = this.viewport.offsetPx; // viewport default
+        const offsetPx = 10000; // viewport default
+        const paddingColumns = Math.floor(offsetPx / columnWidth);
+
         const ganttStart = floor(taskExtent.earliestStart, unit);
-        this.renderedRange.start = add(ganttStart, -extendByUnits, unit);
+        this.renderedRange.start = add(ganttStart, -(paddingColumns * interval), unit);
 
-        // Compute end to fill container
-        const containerWidth = this.$container?.clientWidth || 0;
-        const columnsNeeded = containerWidth > 0
-            ? Math.ceil(containerWidth / columnWidth) + 1
-            : 30;
-        const rangeWidth = columnsNeeded * interval;
-        this.renderedRange.end = add(this.renderedRange.start, rangeWidth, unit);
+        const ganttEnd = taskExtent.latestEnd;
+        this.renderedRange.end = add(ganttEnd, paddingColumns * interval, unit);
 
         // Ensure today is in range if today_button is enabled
         if (this.gantt.options.today_button) {
-            const today = Temporal.Now.instant();
-            const bufferDate = add(today, columnsNeeded * interval, unit);
+            const containerWidth = this.$container?.clientWidth || 0;
+            const columnsNeeded = containerWidth > 0
+                ? Math.ceil(containerWidth / columnWidth) + 1
+                : 30;
+            const now = Temporal.Now.instant();
+            const bufferDate = add(now, columnsNeeded * interval, unit);
             if (Temporal.Instant.compare(bufferDate, this.renderedRange.end) > 0) {
                 this.renderedRange.end = bufferDate;
             }
-            if (Temporal.Instant.compare(today, this.renderedRange.start) < 0) {
-                this.renderedRange.start = floor(today, unit);
+            if (Temporal.Instant.compare(now, this.renderedRange.start) < 0) {
+                this.renderedRange.start = add(
+                    floor(now, unit),
+                    -(paddingColumns * interval),
+                    unit
+                );
             }
         }
     }
@@ -226,7 +242,7 @@ export default class Chart {
                 options.stepInterval,
                 options.stepUnit
             );
-            this.viewport.setOrigin(options.origin);
+            this.viewport.setOriginDate(options.originDate);
         } else {
             this.viewport = new Viewport(options);
         }
@@ -353,56 +369,6 @@ export default class Chart {
         }
     }
 
-    // =========================================================================
-    // RENDERED RANGE MANAGEMENT
-    // =========================================================================
-
-    /**
-     * Set the rendered range
-     * @param {Temporal.Instant|string} start
-     * @param {Temporal.Instant|string} end
-     */
-    setRenderedRange(start, end) {
-        this.renderedRange.start = ensureInstant(start);
-        this.renderedRange.end = ensureInstant(end);
-    }
-
-    /**
-     * Extend the rendered range in a direction
-     * @param {string} direction - 'past' or 'future'
-     * @param {number} amount - Number of step units to extend
-     * @param {string} unit - Time unit (day, hour, etc.)
-     */
-    extendRenderedRange(direction, amount, unit) {
-        if (direction === 'past') {
-            // Extend into the past
-            if (this.bounds.min !== undefined) {
-                this.bounds.min = add(this.bounds.min, -amount, unit);
-            }
-            this.renderedRange.start = add(this.renderedRange.start, -amount, unit);
-            // Update viewport origin to match new start
-            if (this.viewport) {
-                this.viewport.setOrigin(this.renderedRange.start);
-            }
-        } else if (direction === 'future') {
-            // Extend into the future
-            if (this.bounds.max !== undefined) {
-                this.bounds.max = add(this.bounds.max, amount, unit);
-            }
-            this.renderedRange.end = add(this.renderedRange.end, amount, unit);
-        }
-    }
-
-    /**
-     * Get the pixel width of the rendered range
-     * @returns {number}
-     */
-    getRenderedWidth() {
-        if (!this.viewport || !this.renderedRange.start || !this.renderedRange.end) {
-            return 0;
-        }
-        return this.viewport.rangeToPixels(this.renderedRange.start, this.renderedRange.end);
-    }
 
     // =========================================================================
     // SVG LAYERS
@@ -440,12 +406,12 @@ export default class Chart {
      */
     clear() {
         this.$svg.innerHTML = '';
-        this.$header?.remove?.();
-        this.$side_header?.remove?.();
+        this.gantt.$dateLabels?.remove?.();
         this.$current_highlight?.remove?.();
         this.$current_ball_highlight?.remove?.();
         this.$extras?.remove?.();
         this.popup?.hide?.();
+        this.grid?.clearBufferedElements();
     }
 
     /**
@@ -455,53 +421,24 @@ export default class Chart {
         this.clear();
         this.setupLayers();
 
-        // Render grid
-        this.grid.render(this.layers, this.$container);
-        this.renderSideHeader();
-        this.grid.renderDateLabels();
-        this.grid.renderExtras();
+        // Static structure — establishes SVG dimensions and clientWidth
+        this.grid.renderBackground(this.layers.grid);
 
-        // Store references to upper texts for scroll tracking
-        this.upperTexts = Array.from(
-            this.$container.querySelectorAll('.upper-text')
-        );
-
-        // Render bars
+        // Task visualization (not buffer-managed)
         this.bars.render(this.layers.bar);
-
-        // Render arrows
         this.arrows.render(this.layers.arrow);
 
-        // Update dimensions
-        this.setDimensions();
-    }
+        // Buffer-managed elements
+        this.viewport.initBuffer(this.$container);
+        const { start, end } = this.viewport.getBufferedRange();
+        this.grid.renderBuffered(start, end);
 
-    /**
-     * Render the side header container
-     * The actual controls (view mode select, today button) are rendered by Gantt
-     */
-    renderSideHeader() {
-        this.$side_header = this.createElement({ classes: 'side-header' });
-        this.$upper_header = this.$container.querySelector('.upper-header');
-        this.$lower_header = this.$container.querySelector('.lower-header');
-        this.$header = this.$container.querySelector('.grid-header');
+        // Depends on buffered date labels for highlight
+        this.grid.renderCurrentDateMarker();
 
-        if (this.$upper_header) {
-            this.$upper_header.prepend(this.$side_header);
-        }
-    }
-
-    /**
-     * Set SVG dimensions based on content
-     */
-    setDimensions() {
-        const { width: cur_width } = this.$svg.getBoundingClientRect();
-        const gridRow = this.$svg.querySelector('.grid .grid-row');
-        const actual_width = gridRow ? gridRow.getAttribute('width') : 0;
-
-        if (cur_width < actual_width) {
-            this.$svg.setAttribute('width', actual_width);
-        }
+        this.majorLabels = Array.from(
+            this.$container.querySelectorAll('.label-major')
+        );
     }
 
     /**
@@ -534,45 +471,45 @@ export default class Chart {
             behavior: 'smooth',
         });
 
-        this.updateCurrentUpperText();
+        this.updateCurrentMajorLabel();
     }
 
     /**
-     * Update the current upper text highlight based on scroll position
+     * Update the current major label highlight based on scroll position
      */
-    updateCurrentUpperText() {
+    updateCurrentMajorLabel() {
         const gantt = this.gantt;
 
         if (this.$current) {
-            this.$current.classList.remove('current-upper');
+            this.$current.classList.remove('current-major');
         }
 
         const current_date = this.viewport.xToDate(this.$container.scrollLeft);
 
-        let current_upper = gantt.config.view_mode.upper_text(
+        let current_label = gantt.config.view_mode.major_label(
             current_date,
             null,
             gantt.options.language,
         );
 
-        let $el = this.upperTexts.find(
-            (el) => el.textContent === current_upper,
+        let $el = this.majorLabels.find(
+            (el) => el.textContent === current_label,
         );
 
         if ($el) {
             const next_date = this.viewport.xToDate(
                 this.$container.scrollLeft + $el.clientWidth
             );
-            current_upper = gantt.config.view_mode.upper_text(
+            current_label = gantt.config.view_mode.major_label(
                 next_date,
                 null,
                 gantt.options.language,
             );
-            $el = this.upperTexts.find((el) => el.textContent === current_upper);
+            $el = this.majorLabels.find((el) => el.textContent === current_label);
         }
 
         if ($el) {
-            $el.classList.add('current-upper');
+            $el.classList.add('current-major');
             this.$current = $el;
         }
     }
@@ -662,7 +599,7 @@ export default class Chart {
         $.on(
             this.$container,
             'click',
-            '.grid-row, .grid-header, .ignored-bar, .holiday-highlight',
+            '.grid-row, .date-labels, .ignored-bar, .holiday-highlight',
             () => {
                 this.unselectAll();
                 this.hidePopup();
@@ -671,55 +608,64 @@ export default class Chart {
     }
 
     /**
-     * Bind infinite scroll behavior
-     * Extends the rendered range when scrolling near edges
-     * @param {Function} renderCallback - Called after extending range
+     * Bind buffer-aware scroll behavior.
+     * On scroll, checks if the viewport buffer needs updating and tells
+     * Grid to create/remove elements accordingly.
+     * Replaces bindInfiniteScroll().
      */
-    bindInfiniteScroll(renderCallback) {
-        const gantt = this.gantt;
-        let extending = false;
+    bindBufferScroll() {
+        let rafId = null;
 
-        const getTriggerDistance = () => this.$container.clientWidth * 2;
-        const getExtendUnits = () =>
-            Math.ceil((this.$container.clientWidth * 3) / gantt.config.step.column_width);
-
-        $.on(this.$container, 'mousewheel', (e) => {
-            if (extending) {
-                e.preventDefault();
-                return;
-            }
-
-            const scrollLeft = e.currentTarget.scrollLeft;
-            const scrollWidth = e.currentTarget.scrollWidth;
-            const clientWidth = e.currentTarget.clientWidth;
-            const triggerDistance = getTriggerDistance();
-
-            if (scrollLeft <= triggerDistance) {
-                e.preventDefault();
-                extending = true;
-                const extendUnits = getExtendUnits();
-                const dateAtScroll = this.viewport.xToDate(scrollLeft);
-
-                this.extendRenderedRange('past', extendUnits, gantt.config.step.unit);
-                renderCallback(true);
-                e.currentTarget.scrollLeft = this.viewport.dateToX(dateAtScroll);
-                setTimeout(() => (extending = false), 100);
-                return;
-            }
-
-            const remainingRight = scrollWidth - (scrollLeft + clientWidth);
-            if (remainingRight <= triggerDistance) {
-                e.preventDefault();
-                extending = true;
-                const extendUnits = getExtendUnits();
-                const dateAtScroll = this.viewport.xToDate(scrollLeft);
-
-                this.extendRenderedRange('future', extendUnits, gantt.config.step.unit);
-                renderCallback(true);
-                e.currentTarget.scrollLeft = this.viewport.dateToX(dateAtScroll);
-                setTimeout(() => (extending = false), 100);
-            }
+        $.on(this.$container, 'scroll', () => {
+            if (rafId) return;
+            rafId = requestAnimationFrame(() => {
+                rafId = null;
+                this._onBufferScroll();
+            });
         });
+    }
+
+    /**
+     * Handle buffer update on scroll.
+     * @private
+     */
+    _onBufferScroll() {
+        const result = this.viewport.updateBuffer(this.$container);
+        if (!result) return;
+
+        const { oldRange, newRange } = result;
+        const viewport = this.viewport;
+
+        // Remove elements outside the new buffer
+        const newStart = viewport.xToDate(newRange.startPx);
+        const newEnd = viewport.xToDate(newRange.endPx);
+        this.grid.removeElementsOutsideBuffer(newStart, newEnd);
+
+        // Create elements in the delta regions.
+        // Shift boundaries by 1ms to avoid duplicating the seam date
+        // that already has elements from the surviving buffer.
+        const oldStartMs = viewport.xToDate(oldRange.startPx).epochMilliseconds;
+        const oldEndMs = viewport.xToDate(oldRange.endPx).epochMilliseconds;
+
+        // Left delta: new buffer extends further left than old
+        if (newRange.startPx < oldRange.startPx) {
+            const exclusiveEnd = Temporal.Instant.fromEpochMilliseconds(oldStartMs - 1);
+            this.grid.renderBuffered(newStart, exclusiveEnd);
+        }
+
+        // Right delta: new buffer extends further right than old
+        if (newRange.endPx > oldRange.endPx) {
+            const exclusiveStart = Temporal.Instant.fromEpochMilliseconds(oldEndMs + 1);
+            this.grid.renderBuffered(exclusiveStart, newEnd);
+        }
+
+        // Rebind holiday labels for newly created elements
+        this.grid.bindHolidayLabels();
+
+        // Update major labels reference (labels may have changed)
+        this.majorLabels = Array.from(
+            this.$container.querySelectorAll('.label-major')
+        );
     }
 
     /**
@@ -733,30 +679,30 @@ export default class Chart {
             const scrollLeft = e.currentTarget.scrollLeft;
             const dx = scrollLeft - lastScrollLeft;
 
-            // Update current upper text highlight
+            // Update current major label highlight
             const currentDate = this.viewport.xToDate(scrollLeft);
-            let currentUpper = gantt.config.view_mode.upper_text(
+            let currentLabel = gantt.config.view_mode.major_label(
                 currentDate,
                 null,
                 gantt.options.language,
             );
-            let $el = this.upperTexts.find((el) => el.textContent === currentUpper);
+            let $el = this.majorLabels.find((el) => el.textContent === currentLabel);
 
             if ($el) {
                 const nextDate = this.viewport.xToDate(scrollLeft + $el.clientWidth);
-                currentUpper = gantt.config.view_mode.upper_text(
+                currentLabel = gantt.config.view_mode.major_label(
                     nextDate,
                     null,
                     gantt.options.language,
                 );
-                $el = this.upperTexts.find((el) => el.textContent === currentUpper);
+                $el = this.majorLabels.find((el) => el.textContent === currentLabel);
             }
 
             if ($el && $el !== this.$current) {
                 if (this.$current) {
-                    this.$current.classList.remove('current-upper');
+                    this.$current.classList.remove('current-major');
                 }
-                $el.classList.add('current-upper');
+                $el.classList.add('current-major');
                 this.$current = $el;
             }
 

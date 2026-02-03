@@ -156,7 +156,7 @@ export default class Bar {
             width: this.getWidth(),
             left: this.getX(),
         });
-        this.gantt.$lower_header.prepend(this.$date_highlight);
+        this.gantt.$dateLabelsMinor.prepend(this.$date_highlight);
 
         animateSVG(this.$bar_progress, 'width', 0, progressWidth);
     }
