@@ -17,11 +17,14 @@ import { $, createSVG } from './svg_utils';
  * - Date label containers and positioning
  * - Holiday/weekend highlights
  * - Current date marker
+ *
+ * Grid receives explicit date ranges from Chart and renders elements.
+ * It does not know about buffer policy — that's Chart/Viewport's concern.
  */
 export default class Grid {
     /**
      * @param {Object} options
-     * @param {Chart} options.chart - Chart instance (owns viewport and renderedRange)
+     * @param {Chart} options.chart - Chart instance (owns viewport)
      * @param {Gantt} options.gantt - Gantt instance for config and predicates
      */
     constructor(options) {
@@ -41,12 +44,8 @@ export default class Grid {
             minor: () => '',
         };
 
-        // Cached dates for the current view (generated on-demand)
-        this._cachedDates = null;
-        this._cacheKey = null;
-
-        // Buffer-managed element tracking
-        this._bufferedElements = []; // { epochMs, el }
+        // Tracked elements for lifecycle management
+        this._elements = []; // { epochMs, el }
         this._hatchPatternAdded = false;
     }
 
@@ -87,9 +86,6 @@ export default class Grid {
 
         // Set up label format functions
         this._setupLabelFormats(viewMode);
-
-        // Invalidate cache
-        this._cachedDates = null;
     }
 
     /**
@@ -124,61 +120,35 @@ export default class Grid {
     }
 
     /**
-     * Generate dates for the visible range
-     * Uses caching to avoid regenerating on every render
-     * @returns {Array<Temporal.Instant>}
-     */
-    getDates() {
-        const start = this.chart.renderedRange.start;
-        const end = this.chart.renderedRange.end;
-        const cacheKey = `${start.epochMilliseconds}-${end.epochMilliseconds}-${this.viewMode?.step}`;
-
-        if (this._cachedDates && this._cacheKey === cacheKey) {
-            return this._cachedDates;
-        }
-
-        const dates = [start];
-        let curPdt = toPlainDateTime(start);
-        const endPdt = toPlainDateTime(end);
-        const stepDuration = this.step.duration;
-
-        while (Temporal.PlainDateTime.compare(curPdt, endPdt) < 0) {
-            curPdt = curPdt.add(stepDuration);
-            dates.push(toInstant(curPdt));
-        }
-
-        this._cachedDates = dates;
-        this._cacheKey = cacheKey;
-        return dates;
-    }
-
-    /**
      * Generate step-aligned dates within a specific date range.
-     * Efficiently skips to the approximate starting position.
+     * Dates are aligned to step boundaries relative to viewport.anchorDate.
      * @param {Temporal.Instant} startDate
      * @param {Temporal.Instant} endDate
      * @returns {Array<Temporal.Instant>}
      */
     getDatesInRange(startDate, endDate) {
-        const rangeStart = this.chart.renderedRange.start;
-        const viewport = this.chart.viewport;
+        const anchorDate = this.chart.viewport.anchorDate;
         const stepDuration = this.step.duration;
+        const unitKey = this.step.unit + 's'; // days, hours, months, years, minutes
 
-        // Pixel distance from rendered range start to the desired start
-        const pxFromRangeStart = Math.max(0,
-            viewport.dateToX(startDate) - viewport.dateToX(rangeStart));
-        const skipSteps = Math.max(0, Math.floor(pxFromRangeStart / this.step.columnWidth) - 1);
+        const anchorPdt = toPlainDateTime(anchorDate);
+        const endPdt = toPlainDateTime(endDate);
 
-        // Jump to approximate position using PlainDateTime for calendar correctness
-        let curPdt = toPlainDateTime(rangeStart);
-        if (skipSteps > 0) {
-            const unitKey = this.step.unit + 's'; // days, hours, months, years, minutes
+        // Calculate how many steps from anchor to start (can be negative)
+        // Use the duration's total to get approximate step count
+        const msBetween = startDate.epochMilliseconds - anchorDate.epochMilliseconds;
+        const msPerStep = stepDuration.total({ unit: 'milliseconds', relativeTo: anchorPdt });
+        const stepsFromAnchor = Math.floor(msBetween / msPerStep);
+
+        // Jump to approximate position, one step back to ensure we don't miss boundary dates
+        let curPdt = anchorPdt;
+        const skipSteps = stepsFromAnchor - 1;
+        if (skipSteps !== 0) {
             curPdt = curPdt.add({ [unitKey]: skipSteps * this.step.interval });
         }
 
         const dates = [];
         const startMs = startDate.epochMilliseconds;
-        const endPdt = toPlainDateTime(endDate);
 
         while (Temporal.PlainDateTime.compare(curPdt, endPdt) <= 0) {
             const instant = toInstant(curPdt);
@@ -189,21 +159,6 @@ export default class Grid {
         }
 
         return dates;
-    }
-
-    /**
-     * Get date information for rendering
-     * @returns {Array<Object>} Array of date info objects with x, text, etc.
-     */
-    getDatesToDraw() {
-        const dates = this.getDates();
-        let lastDateInfo = null;
-
-        return dates.map((instant) => {
-            const info = this._getDateInfo(instant, lastDateInfo);
-            lastDateInfo = info;
-            return info;
-        });
     }
 
     /**
@@ -247,10 +202,7 @@ export default class Grid {
 
         const gantt = this.gantt;
         const opts = gantt.options;
-        const dates = this.getDates();
-        const dateRangeWidth = dates.length * this.step.columnWidth;
-        const offsetPx = this.chart.viewport.offsetPx;
-        const totalWidth = dateRangeWidth + offsetPx;
+        const totalWidth = this.chart.viewport.getSvgWidthPx();
         const gridHeight = this._calculateGridHeight();
         const headerHeight = opts.date_labels_minor_height + opts.date_labels_major_height + 10;
         const rowHeight = opts.bar_height + opts.padding;
@@ -344,30 +296,27 @@ export default class Grid {
     }
 
     // =========================================================================
-    // BUFFER-MANAGED RENDERING
+    // DATE-RANGE RENDERING
     // =========================================================================
 
     /**
-     * Render date labels for given dates (buffer-managed).
-     * @param {Array<Temporal.Instant>} [dates] - Dates to render labels for.
-     *   If omitted, uses all dates in the rendered range.
+     * Render date labels for given dates.
+     * @param {Array<Temporal.Instant>} dates - Dates to render labels for
      */
     renderDateLabels(dates) {
         const gantt = this.gantt;
         let lastDateInfo = null;
 
-        const instants = dates || this.getDates();
-
-        // When rendering a subset (buffer delta), seed with the preceding
-        // date's info so major_label correctly detects month/year boundaries
-        // instead of emitting a label at every delta start.
-        if (dates && instants.length > 0) {
-            const prevPdt = toPlainDateTime(instants[0]).subtract(this.step.duration);
+        // When rendering a partial range, seed with the preceding date's info
+        // so major_label correctly detects month/year boundaries instead of
+        // emitting a label at every range start.
+        if (dates && dates.length > 0) {
+            const prevPdt = toPlainDateTime(dates[0]).subtract(this.step.duration);
             const prevInstant = toInstant(prevPdt);
             lastDateInfo = this._getDateInfo(prevInstant, null);
         }
 
-        for (const instant of instants) {
+        for (const instant of dates) {
             const info = this._getDateInfo(instant, lastDateInfo);
             lastDateInfo = info;
 
@@ -379,7 +328,7 @@ export default class Grid {
                     appendTo: gantt.$dateLabelsMinor,
                 });
                 $el.innerText = info.minorText;
-                this._bufferedElements.push({ epochMs: instant.epochMilliseconds, el: $el });
+                this._elements.push({ epochMs: instant.epochMilliseconds, el: $el });
             }
 
             if (info.majorText) {
@@ -390,20 +339,19 @@ export default class Grid {
                     appendTo: gantt.$dateLabelsMajor,
                 });
                 $el.innerText = info.majorText;
-                this._bufferedElements.push({ epochMs: instant.epochMilliseconds, el: $el });
+                this._elements.push({ epochMs: instant.epochMilliseconds, el: $el });
             }
         }
     }
 
     /**
-     * Render vertical tick lines for given dates (buffer-managed).
+     * Render vertical tick lines for given dates.
      * @param {Array<Temporal.Instant>} dates - Step-aligned dates to render ticks for
      */
     renderTicks(dates) {
         if (this.gantt.options.lines === 'none' ||
             this.gantt.options.lines === 'horizontal') return;
 
-        dates = dates || this.getDates();
         const headerHeight = this.gantt.options.date_labels_minor_height +
                             this.gantt.options.date_labels_major_height + 10;
         const tickHeight = this.gridHeight - headerHeight;
@@ -421,22 +369,19 @@ export default class Grid {
                 class: tickClass,
                 append_to: this.layer,
             });
-            this._bufferedElements.push({ epochMs: instant.epochMilliseconds, el });
+            this._elements.push({ epochMs: instant.epochMilliseconds, el });
         }
     }
 
     /**
-     * Render holiday highlights within a date range (buffer-managed).
-     * @param {Temporal.Instant} [startDate] - Range start (default: renderedRange.start)
-     * @param {Temporal.Instant} [endDate] - Range end (default: renderedRange.end)
+     * Render holiday highlights within a date range.
+     * @param {Temporal.Instant} startDate - Range start
+     * @param {Temporal.Instant} endDate - Range end
      * @private
      */
     _renderHolidays(startDate, endDate) {
         const gantt = this.gantt;
         if (!gantt.options.holidays) return;
-
-        const rangeStart = startDate || this.chart.renderedRange.start;
-        const rangeEnd = endDate || this.chart.renderedRange.end;
 
         const labels = new Map();
         const oneDay = Temporal.Duration.from({ days: 1 });
@@ -488,8 +433,8 @@ export default class Grid {
             if (typeof checkHighlight !== 'function') continue;
 
             // Iterate through days in range
-            let currentPdt = toPlainDateTime(rangeStart);
-            const endPdt = toPlainDateTime(rangeEnd);
+            let currentPdt = toPlainDateTime(startDate);
+            const endPdt = toPlainDateTime(endDate);
 
             while (Temporal.PlainDateTime.compare(currentPdt, endPdt) <= 0) {
                 const d = toInstant(currentPdt);
@@ -515,7 +460,7 @@ export default class Grid {
                             appendTo: gantt.$extras,
                         });
                         labelEl.textContent = labelText;
-                        this._bufferedElements.push({ epochMs: d.epochMilliseconds, el: labelEl });
+                        this._elements.push({ epochMs: d.epochMilliseconds, el: labelEl });
                     }
 
                     const rectEl = createSVG('rect', {
@@ -527,7 +472,7 @@ export default class Grid {
                         style: `fill: ${color};`,
                         append_to: this.layer,
                     });
-                    this._bufferedElements.push({ epochMs: d.epochMilliseconds, el: rectEl });
+                    this._elements.push({ epochMs: d.epochMilliseconds, el: rectEl });
                 }
 
                 currentPdt = currentPdt.add(oneDay);
@@ -551,19 +496,16 @@ export default class Grid {
     }
 
     /**
-     * Render ignored regions within a date range (buffer-managed).
-     * @param {Temporal.Instant} [startDate] - Range start (default: renderedRange.start)
-     * @param {Temporal.Instant} [endDate] - Range end (default: renderedRange.end)
+     * Render ignored regions within a date range.
+     * @param {Temporal.Instant} startDate - Range start
+     * @param {Temporal.Instant} endDate - Range end
+     * @param {boolean} [resetPositions=false] - Whether to reset ignored_positions array
      * @private
      */
-    _renderIgnoredRegions(startDate, endDate) {
+    _renderIgnoredRegions(startDate, endDate, resetPositions = false) {
         const gantt = this.gantt;
 
-        const rangeStart = startDate || this.chart.renderedRange.start;
-        const rangeEnd = endDate || this.chart.renderedRange.end;
-
-        // Only reset ignored_positions on full render (no startDate arg)
-        if (!startDate) {
+        if (resetPositions) {
             gantt.config.ignored_positions = [];
         }
 
@@ -575,8 +517,8 @@ export default class Grid {
         this.ensureHatchPattern();
 
         const oneDay = Temporal.Duration.from({ days: 1 });
-        let currentPdt = toPlainDateTime(rangeStart);
-        const endPdt = toPlainDateTime(rangeEnd);
+        let currentPdt = toPlainDateTime(startDate);
+        const endPdt = toPlainDateTime(endDate);
 
         while (Temporal.PlainDateTime.compare(currentPdt, endPdt) <= 0) {
             const d = toInstant(currentPdt);
@@ -603,15 +545,15 @@ export default class Grid {
                 style: 'fill: url(#diagonalHatch);',
                 append_to: this.chart.$svg,
             });
-            this._bufferedElements.push({ epochMs: d.epochMilliseconds, el });
+            this._elements.push({ epochMs: d.epochMilliseconds, el });
 
             currentPdt = currentPdt.add(oneDay);
         }
     }
 
     /**
-     * Render current date marker (static, not buffer-managed).
-     * Must be called after renderBuffered so date labels exist for highlight.
+     * Render current date marker.
+     * Must be called after renderRange so date labels exist for highlight.
      */
     renderCurrentDateMarker() {
         const gantt = this.gantt;
@@ -620,9 +562,12 @@ export default class Grid {
 
         const now = Temporal.Now.instant();
 
-        // Check that today is within the rendered range
-        if (Temporal.Instant.compare(now, this.chart.renderedRange.start) < 0 ||
-            Temporal.Instant.compare(now, this.chart.renderedRange.end) > 0) {
+        // Check against date limits if they exist
+        const { minDate, maxDate } = this.chart.dateLimits;
+        if (minDate && Temporal.Instant.compare(now, minDate) < 0) {
+            return;
+        }
+        if (maxDate && Temporal.Instant.compare(now, maxDate) > 0) {
             return;
         }
 
@@ -662,8 +607,12 @@ export default class Grid {
         const gantt = this.gantt;
         const now = Temporal.Now.instant();
 
-        if (Temporal.Instant.compare(now, this.chart.renderedRange.start) < 0 ||
-            Temporal.Instant.compare(now, this.chart.renderedRange.end) > 0) {
+        // Check against date limits if they exist
+        const { minDate, maxDate } = this.chart.dateLimits;
+        if (minDate && Temporal.Instant.compare(now, minDate) < 0) {
+            return null;
+        }
+        if (maxDate && Temporal.Instant.compare(now, maxDate) > 0) {
             return null;
         }
 
@@ -688,15 +637,15 @@ export default class Grid {
     }
 
     // =========================================================================
-    // BUFFER LIFECYCLE
+    // ELEMENT LIFECYCLE
     // =========================================================================
 
     /**
-     * Create all buffer-managed elements (ticks, labels, highlights) for a date range.
+     * Create all elements (ticks, labels, highlights) for a date range.
      * @param {Temporal.Instant} startDate
      * @param {Temporal.Instant} endDate
      */
-    renderBuffered(startDate, endDate) {
+    renderRange(startDate, endDate) {
         const dates = this.getDatesInRange(startDate, endDate);
         this.renderTicks(dates);
         this.renderDateLabels(dates);
@@ -705,15 +654,15 @@ export default class Grid {
     }
 
     /**
-     * Remove all buffer-managed elements whose date falls outside the given range.
+     * Remove all elements whose date falls outside the given range.
      * @param {Temporal.Instant} startDate
      * @param {Temporal.Instant} endDate
      */
-    removeElementsOutsideBuffer(startDate, endDate) {
+    removeElementsOutsideDates(startDate, endDate) {
         const startMs = startDate.epochMilliseconds;
         const endMs = endDate.epochMilliseconds;
 
-        this._bufferedElements = this._bufferedElements.filter(item => {
+        this._elements = this._elements.filter(item => {
             if (item.epochMs < startMs || item.epochMs > endMs) {
                 item.el.remove();
                 return false;
@@ -722,7 +671,7 @@ export default class Grid {
         });
 
         // Rebuild ignored_positions from surviving elements
-        this.gantt.config.ignored_positions = this._bufferedElements
+        this.gantt.config.ignored_positions = this._elements
             .filter(item => item.el.classList?.contains('ignored-bar'))
             .map(item => this.chart.viewport.dateToX(
                 Temporal.Instant.fromEpochMilliseconds(item.epochMs)
@@ -730,13 +679,13 @@ export default class Grid {
     }
 
     /**
-     * Remove all buffer-managed elements. Used on full re-render.
+     * Remove all elements. Used on full re-render.
      */
-    clearBufferedElements() {
-        for (const item of this._bufferedElements) {
+    clearElements() {
+        for (const item of this._elements) {
             item.el.remove();
         }
-        this._bufferedElements = [];
+        this._elements = [];
         this._hatchPatternAdded = false;
     }
 

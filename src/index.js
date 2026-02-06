@@ -79,7 +79,6 @@ export default class Gantt {
         this.config = {
             ignored_dates: [],
             ignored_positions: [],
-            extend_by_units: 2,
             step: {},
         };
 
@@ -269,7 +268,7 @@ export default class Gantt {
         this.renderControls();
 
         if (!skipScrollReset) {
-            this.setScrollPosition(this.options.scroll_to);
+            this.scrollToDate(this.options.scroll_to);
         }
     }
 
@@ -325,8 +324,8 @@ export default class Gantt {
         }
     }
 
-    setScrollPosition(date) {
-        this.chart.setScrollPosition(date);
+    scrollToDate(date) {
+        this.chart.scrollToDate(date);
     }
 
     scrollToNow() {

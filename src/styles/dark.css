@@ -77,6 +77,28 @@
         background-color: #252525;
     }
 
+    & .label-major {
+        color: var(--g-text-color-dark);
+    }
+
+    & .label-minor {
+        color: var(--g-text-muted-dark);
+    }
+
+    & .current-major {
+        background: #252525;
+        color: var(--g-text-color-dark);
+    }
+
+    & .controls {
+        background: #252525;
+
+        & * {
+            background-color: #3e3e3e;
+            color: var(--g-text-color-dark);
+        }
+    }
+
     & .popup-wrapper {
         background-color: #333;
 

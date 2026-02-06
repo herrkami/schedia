@@ -79,6 +79,28 @@ export default class Bars {
         this._byTaskId.clear();
     }
 
+    /**
+     * Get the pixel extents of all bars (bounding box extremes).
+     * @returns {{ minBarStartPx: number, maxBarStartPx: number, maxBarEndPx: number }}
+     */
+    getExtentsPx() {
+        if (!this._bars.length) return { minBarStartPx: 0, maxBarStartPx: 0, maxBarEndPx: 0 };
+
+        let { x, width } = this._bars[0].group.getBBox();
+        let minBarStartPx = x;
+        let maxBarStartPx = x;
+        let maxBarEndPx = x + width;
+
+        for (const bar of this._bars) {
+            const bbox = bar.group.getBBox();
+            if (bbox.x < minBarStartPx) minBarStartPx = bbox.x;
+            if (bbox.x > maxBarStartPx) maxBarStartPx = bbox.x;
+            if (bbox.x + bbox.width > maxBarEndPx) maxBarEndPx = bbox.x + bbox.width;
+        }
+
+        return { minBarStartPx, maxBarStartPx, maxBarEndPx };
+    }
+
     get length() {
         return this._bars.length;
     }

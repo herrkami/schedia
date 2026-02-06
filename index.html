@@ -325,6 +325,19 @@
                 <div class="col-md-9 chart" id="advanced"></div>
             </div>
         </div>
+        <script>
+            (function () {
+                const mq = window.matchMedia('(prefers-color-scheme: dark)');
+                function applyTheme(dark) {
+                    document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+                    document.querySelectorAll('.chart').forEach(el =>
+                        el.classList.toggle('dark', dark)
+                    );
+                }
+                applyTheme(mq.matches);
+                mq.addEventListener('change', e => applyTheme(e.matches));
+            })();
+        </script>
         <script type="module">
             import Gantt from './src/index.js';
             import {toPlainDateTime, ensureInstant, Temporal} from './src/temporal_utils.js'
