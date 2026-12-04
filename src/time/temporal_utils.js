@@ -233,39 +233,6 @@ function parseIsoInstant(str, timeZone) {
 }
 
 /**
- * Calculate difference between two instants using Temporal.Duration
- * @param {Temporal.Instant|Date|string} instantA
- * @param {Temporal.Instant|Date|string} instantB
- * @param {string} scale - 'millisecond'|'second'|'minute'|'hour'|'day'|'month'|'year'
- * @param {string} timeZone
- * @returns {number}
- */
-export function diff(instantA, instantB, scale, timeZone) {
-    const a = ensureInstant(instantA, timeZone);
-    const b = ensureInstant(instantB, timeZone);
-
-    // Normalize scale (remove trailing 's' if present)
-    let unit = scale.endsWith('s') ? scale.slice(0, -1) : scale;
-
-    // Convert to PlainDateTime for calendar-aware duration calculation
-    const pdtA = toPlainDateTime(a, timeZone);
-    const pdtB = toPlainDateTime(b, timeZone);
-
-    // Get duration between the two instants
-    const duration = pdtA.since(pdtB, {
-        largestUnit: unit + 's',
-    });
-
-    // Return total in the requested unit
-    const total = duration.total({
-        unit,
-        relativeTo: pdtB,
-    });
-
-    return Math.round(total * 100) / 100;
-}
-
-/**
  * Add duration to an instant
  * @param {Temporal.Instant|Date|string} instant
  * @param {number} qty
@@ -377,23 +344,6 @@ export function floor(instant, scale, timeZone) {
 }
 
 /**
- * Get today at midnight in a time zone
- * @param {string} timeZone
- * @returns {Temporal.Instant}
- */
-export function today(timeZone) {
-    return floor(Temporal.Now.instant(), 'day', timeZone);
-}
-
-/**
- * Get current instant
- * @returns {Temporal.Instant}
- */
-export function now() {
-    return Temporal.Now.instant();
-}
-
-/**
  * Format an instant using a format string
  * @param {Temporal.Instant|Date|string} instant
  * @param {string} formatStr - Format string like 'YYYY-MM-DD HH:mm:ss.SSS'
@@ -444,28 +394,6 @@ export function format(instant, formatStr, lang, timeZone) {
 }
 
 /**
- * Get number of days in the month of the given instant
- * @param {Temporal.Instant|Date|string} instant
- * @param {string} timeZone
- * @returns {number}
- */
-export function getDaysInMonth(instant, timeZone) {
-    const pdt = toPlainDateTime(ensureInstant(instant, timeZone), timeZone);
-    return pdt.daysInMonth;
-}
-
-/**
- * Get number of days in the year of the given instant
- * @param {Temporal.Instant|Date|string} instant
- * @param {string} timeZone
- * @returns {number}
- */
-export function getDaysInYear(instant, timeZone) {
-    const pdt = toPlainDateTime(ensureInstant(instant, timeZone), timeZone);
-    return pdt.daysInYear;
-}
-
-/**
  * Format a Temporal.Duration into a human-readable string
  * @param {Temporal.Duration} duration - Duration to format
  * @param {object} options - Formatting options
@@ -479,19 +407,21 @@ export function formatDuration(duration, options = {}) {
     } = options;
 
     // Handle zero duration
-    const sign = Temporal.Duration.compare(
-        duration,
-        Temporal.Duration.from({ seconds: 0 }),
-    );
+    const { sign } = duration;
     if (sign === 0) return shortForm ? '0ms' : '0 milliseconds';
     if (sign < 0) return '-' + formatDuration(duration.negated(), options);
 
-    // Balance the duration
-    const balanced = duration.round({
-        largestUnit: 'year',
+    // Days are the largest unit balanced: months and years have no fixed
+    // length, so any the duration already has are kept as given.
+    const balanced = duration.with({ years: 0, months: 0, weeks: 0 }).round({
+        largestUnit: 'day',
         smallestUnit: showMilliseconds ? 'millisecond' : 'second',
-        relativeTo: Temporal.Now.plainDateISO(),
     });
+    const calendarFields = {
+        years: duration.years,
+        months: duration.months,
+        weeks: duration.weeks,
+    };
 
     const parts = [];
     const unitOrder = [
@@ -506,7 +436,7 @@ export function formatDuration(duration, options = {}) {
     if (showMilliseconds) unitOrder.push('milliseconds');
 
     for (const unit of unitOrder) {
-        const value = balanced[unit];
+        const value = calendarFields[unit] ?? balanced[unit];
         if (value > 0) {
             const singular = unit.slice(0, -1);
             const label = shortForm
@@ -601,22 +531,6 @@ export function formatDatetime(instant, options) {
     } else {
         return timeStr;
     }
-}
-
-/**
- * Convert a duration period to a different unit
- * @param {string} period - Duration string like "1d", "2h"
- * @param {string} unit - Target unit
- * @returns {number}
- */
-export function convertToUnit(period, unit) {
-    const duration = parseDuration(period);
-
-    // Use duration.total() for conversion
-    return duration.total({
-        unit,
-        relativeTo: Temporal.Now.plainDateISO(),
-    });
 }
 
 /**

@@ -86,27 +86,6 @@ export default class Viewport {
     }
 
     /**
-     * Convert a Duration to pixel width
-     * @param {Temporal.Duration} duration
-     * @returns {number} pixels
-     */
-    pxFromDuration(duration) {
-        const relativeTo = Temporal.Now.plainDateISO();
-        const ms = duration.total({ unit: 'milliseconds', relativeTo });
-        return ms / this.msPerPixel;
-    }
-
-    /**
-     * Convert pixel width to Duration
-     * @param {number} pixels
-     * @returns {Temporal.Duration}
-     */
-    durationFromPx(pixels) {
-        const ms = Math.round(pixels * this.msPerPixel);
-        return Temporal.Duration.from({ milliseconds: ms });
-    }
-
-    /**
      * Set the anchor date (instant at x = svgCenterPx)
      * @param {Temporal.Instant} instant
      */

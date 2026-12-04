@@ -4,6 +4,7 @@ import {
     addDuration,
     durationBetween,
     floor,
+    formatDuration,
     isValidTimeZone,
     parseDuration,
     parseInstant,
@@ -95,5 +96,24 @@ describe('isValidTimeZone', () => {
         expect(isValidTimeZone('Europe/Berlin')).toBe(true);
         expect(isValidTimeZone('Mars/Base')).toBe(false);
         expect(isValidTimeZone(null)).toBe(false);
+    });
+});
+
+describe('formatDuration', () => {
+    test('keeps days as the largest unit, independent of today', () => {
+        expect(formatDuration(Temporal.Duration.from({ days: 35 }))).toBe(
+            '35 days',
+        );
+        expect(
+            formatDuration(Temporal.Duration.from({ days: 1, hours: 26 }), {
+                showMilliseconds: false,
+            }),
+        ).toBe('2 days, 2 hours');
+    });
+
+    test('keeps calendar fields as given', () => {
+        expect(
+            formatDuration(Temporal.Duration.from({ months: 1, days: 5 })),
+        ).toBe('1 month, 5 days');
     });
 });

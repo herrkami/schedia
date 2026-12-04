@@ -444,7 +444,7 @@ export default class Grid {
                 // Single named holiday object {date, name}
                 if (checkHighlight.name && checkHighlight.date) {
                     const dateInstant = ensureInstant(
-                        checkHighlight.date + ' ',
+                        checkHighlight.date,
                         timeZone,
                     );
                     labels.set(dateInstant.toString(), checkHighlight.name);
@@ -465,13 +465,13 @@ export default class Grid {
                         .map((k) => {
                             if (k.name) {
                                 const dateInstant = ensureInstant(
-                                    k.date + ' ',
+                                    k.date,
                                     timeZone,
                                 );
                                 labels.set(dateInstant.toString(), k.name);
                                 return dateInstant;
                             }
-                            return ensureInstant(k + ' ', timeZone);
+                            return ensureInstant(k, timeZone);
                         });
 
                     checkHighlight = (instant) =>
@@ -724,7 +724,7 @@ export default class Grid {
             chart.options.language,
             timeZone,
         );
-        return [ensureInstant(formattedDate + ' ', timeZone), el];
+        return [ensureInstant(formattedDate, timeZone), el];
     }
 
     // =========================================================================
@@ -780,16 +780,28 @@ export default class Grid {
     _isIgnored(instant) {
         const { config, timeZone } = this.chart;
         return (
-            config.ignored_dates.some(
-                (k) =>
-                    Temporal.Instant.compare(
-                        ensureInstant(k + ' ', timeZone),
-                        instant,
-                    ) === 0,
+            this._ignoredEpochs(config.ignored_dates, timeZone).has(
+                instant.epochMilliseconds,
             ) ||
             (config.ignored_function &&
                 config.ignored_function(instant, timeZone))
         );
+    }
+
+    /** Epoch ms of the ignored dates, parsed once per option set and zone. */
+    _ignoredEpochs(dates, timeZone) {
+        if (this._ignored?.dates !== dates || this._ignored.zone !== timeZone) {
+            this._ignored = {
+                dates,
+                zone: timeZone,
+                epochs: new Set(
+                    dates.map(
+                        (k) => ensureInstant(k, timeZone).epochMilliseconds,
+                    ),
+                ),
+            };
+        }
+        return this._ignored.epochs;
     }
 
     /**
