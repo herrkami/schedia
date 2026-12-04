@@ -100,3 +100,18 @@ Not decided; recorded so the design is not lost.
 - UI actions determine what is pinned: drag left handle → `end`; drag right handle → `start`; drag bar → `duration`. Scheduler derives the unpinned values and propagates through dependencies, returning affected tasks and conflicts.
 - Export emits the minimal spec that reproduces the current state, preferring pinned over derived values.
 - Today `Task._original` and `Task.toSpec()` cover the export part only.
+
+## Tooling
+
+### ESLint and Prettier run separately
+
+`pnpm lint` runs ESLint with its recommended rules only; `pnpm prettier` formats. There is no ESLint–Prettier integration.
+
+- Why: the recommended rules contain no formatting rules, so the two tools cannot conflict.
+- Rejected: `eslint-plugin-prettier` (reports formatting as lint errors, slow) and `eslint-config-prettier` (only needed to switch off stylistic rules we do not enable).
+
+### Dependency versions at least two weeks old
+
+Upgrades pick the newest release that is at least two weeks old.
+
+- Why: gives the ecosystem time to catch broken or compromised releases.

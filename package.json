@@ -10,7 +10,7 @@
         "build debug": "vite build --mode debug",
         "dev debug": "vite build --mode debug --watch",
         "host": "npx vite --host",
-        "lint": "eslint src/**/*.js",
+        "lint": "eslint src",
         "prettier": "prettier --write \"src/**/*.js\"",
         "prettier-check": "prettier --check \"src/**/*.js\""
     },
@@ -48,11 +48,11 @@
         "temporal-polyfill": "^1.0.8"
     },
     "devDependencies": {
-        "eslint": "^9.15.0",
-        "eslint-config-prettier": "^2.9.0",
-        "eslint-plugin-prettier": "^2.6.0",
-        "postcss-nesting": "^12.1.2",
-        "prettier": "3.2.5",
+        "@eslint/js": "10.0.1",
+        "eslint": "10.15.0",
+        "globals": "17.14.0",
+        "postcss-nesting": "14.0.3",
+        "prettier": "3.10.1",
         "vite": "8.3.8"
     },
     "eslintIgnore": [
