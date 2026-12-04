@@ -139,3 +139,10 @@ Set as `build.cssTarget` in `vite.config.js`.
 
 - Why: the lowest versions with native `light-dark()` and CSS nesting, so the build ships both unchanged. Older targets made Lightning CSS rewrite `light-dark()` into a fallback that breaks unless `color-scheme` is set by our own selectors.
 - Rejected: postcss-nesting (unneeded at this target).
+
+### No cascade layer
+
+The library's CSS is not wrapped in `@layer`.
+
+- Why: unlayered host styles beat layered ones regardless of specificity, so a host page's reset (e.g. Bootstrap's `button`/`select` rules) would restyle the chart's controls. Customization goes through the `--g-*` custom properties instead.
+- Rejected: `@layer tempogatchi` (easy overrides, but host resets win).
