@@ -61,6 +61,5 @@
     ],
     "sideEffects": [
         "*.css"
-    ],
-    "packageManager": "pnpm@12.23.0"
+    ]
 }

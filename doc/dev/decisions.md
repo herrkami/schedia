@@ -122,6 +122,9 @@ Not decided; recorded so the design is not lost.
 Upgrades pick the newest release that is at least two weeks old.
 
 - Why: gives the ecosystem time to catch broken or compromised releases.
+- Enforced by Dependabot (`.github/dependabot.yml`): monthly, one grouped pull request each for npm and GitHub Actions, `cooldown: default-days: 14`. Security updates ignore the cooldown.
+- The CI workflow pins pnpm via `pnpm/action-setup`, not `packageManager` in `package.json`: with a pinned version, pnpm 12 writes `pnpm-lock.yaml` as two YAML documents, which GitHub's dependency graph cannot read (no Dependabot alerts or security updates).
+- Rejected: Renovate (needs a GitHub App). pnpm's `minimumReleaseAge` (only needed if Dependabot falls short).
 
 ## Testing
 
