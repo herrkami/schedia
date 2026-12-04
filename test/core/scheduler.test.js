@@ -124,6 +124,17 @@ describe('schedule', () => {
         expect(span(state, 'B')[0]).toBe('2026-03-03T00:00:00Z');
     });
 
+    test('an entry behind a cycle is not a cycle member and follows it', () => {
+        const { state, problems } = run([
+            entry('A', { from: [day('03-01'), endOf('B')] }),
+            entry('B', { from: [day('03-03'), endOf('A')] }),
+            entry('D', { from: [endOf('A')] }),
+        ]);
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toMatchObject({ code: 'cycle', ids: ['A', 'B'] });
+        expect(span(state, 'D')[0]).toBe(span(state, 'A')[1]);
+    });
+
     test('a cyclic entry still follows references to scheduled entries', () => {
         const { state } = run([
             entry('P', { from: [day('03-10')] }),

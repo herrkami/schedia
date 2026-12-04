@@ -24,7 +24,7 @@ export function schedule(state) {
     const { order, cyclic } = state.order();
     const problems = [];
     const changed = new Set();
-    // Entries scheduled so far in this run; cyclic ones never join it.
+    // Entries scheduled so far in this run; references to others are unusable.
     const placed = new Set();
 
     // Instant of a bound, or undefined when it cannot be resolved.
@@ -85,13 +85,41 @@ export function schedule(state) {
         place(entry);
         placed.add(entry);
     }
-    if (cyclic.length > 0) {
+    const { members, blocked } = splitCyclic(state, cyclic);
+    if (members.length > 0) {
         problems.push({
             code: 'cycle',
-            message: `circular references among ${cyclic.map((e) => e.id).join(', ')}`,
-            ids: cyclic.map((e) => e.id),
+            message: `circular references among ${members.map((e) => e.id).join(', ')}`,
+            ids: members.map((e) => e.id),
         });
-        for (const entry of cyclic) place(entry);
+    }
+    // Members use fixed bounds and placed references only: they are
+    // placed before joining `placed`.
+    for (const entry of members) place(entry);
+    for (const entry of members) placed.add(entry);
+    for (const entry of blocked) {
+        place(entry);
+        placed.add(entry);
     }
     return { changed, problems };
+}
+
+/**
+ * Splits the unordered entries into those in or between cycles (`members`)
+ * and entries merely depending on them (`blocked`, in dependency order).
+ */
+function splitCyclic(state, cyclic) {
+    const remaining = new Set(cyclic);
+    const pruned = [];
+    for (let again = true; again;) {
+        again = false;
+        for (const entry of [...remaining]) {
+            if (state.dependents(entry.id).some((d) => remaining.has(d)))
+                continue;
+            remaining.delete(entry);
+            pruned.push(entry);
+            again = true;
+        }
+    }
+    return { members: [...remaining], blocked: pruned.reverse() };
 }
