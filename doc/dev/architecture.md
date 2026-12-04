@@ -35,7 +35,7 @@ Coordinates; does not implement.
 
 Task storage, parsing, dependency graph. No visual or scheduling logic.
 
-- `Task`: `uid`, `name`, `start`, `end` (`Temporal.Instant`), `duration` (`Temporal.Duration`), `progress`, `dependencies`, visual fields; `_original` keeps the user's input for `toSpec()` export.
+- `Task`: `uid`, `name`, `start`, `end` (`Temporal.Instant`), `duration` (`Temporal.Duration`), `progress`, `dependencies`, visual fields; `_original` keeps the user's input for `toSpec()` export. An explicit `end` at midnight is inclusive (`end: '2026-03-06'` covers March 6); an end computed from `duration` is exact.
 - `Tasks`: `load`, `add`, `remove`, `update`, `get`, `getAll`, dependency queries (`getDependents`, `getAllDependentIds`, `getDependencies`), extent queries (`getExtent`, `getOldestStart`, `getLatestEnd`), `export`.
 
 ### Scheduler — temporal logic

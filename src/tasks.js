@@ -3,11 +3,19 @@ import {
     parseInstant,
     parseDuration,
     addDuration,
-    add,
     diff,
     toPlainDateTime,
     Temporal,
 } from './temporal_utils';
+
+/** An end at midnight covers that whole day: `end: '2026-03-06'` includes March 6. */
+function parseEnd(input) {
+    const end = parseInstant(input);
+    const isMidnight = toPlainDateTime(end)
+        .toPlainTime()
+        .equals(new Temporal.PlainTime());
+    return isMidnight ? addDuration(end, { days: 1 }) : end;
+}
 
 /**
  * Task - Represents a single task in the Gantt chart
@@ -193,7 +201,7 @@ export default class Tasks {
 
         // Parse end if defined
         if (rawTask.end !== undefined) {
-            const descEnd = parseInstant(rawTask.end);
+            const descEnd = parseEnd(rawTask.end);
             if (data.end !== undefined) {
                 if (Temporal.Instant.compare(data.end, descEnd) !== 0) {
                     console.error(
@@ -235,17 +243,6 @@ export default class Tasks {
         }
 
         data._index = index;
-
-        // If end has no time component, assume full day
-        const taskEndPdt = toPlainDateTime(data.end);
-        if (
-            taskEndPdt.hour === 0 &&
-            taskEndPdt.minute === 0 &&
-            taskEndPdt.second === 0 &&
-            taskEndPdt.millisecond === 0
-        ) {
-            data.end = add(data.end, 24, 'hour');
-        }
 
         return new Task(data);
     }

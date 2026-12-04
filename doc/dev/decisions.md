@@ -25,6 +25,14 @@ Durations accept `1d`, `2h`, `30min`, … as well as ISO 8601 (`P1D`).
 
 - Why: readable in options and task specs.
 
+### An explicit end at midnight is inclusive; a computed end is exact
+
+`end: '2026-03-06'` means "through March 6" (stored as `2026-03-07T00:00Z`). `start + duration` is stored as computed, so `start: '2026-03-02', duration: '6d'` and `end: '2026-03-07'` are the same task.
+
+- Why: people write end dates inclusively; durations are lengths, and adding a day to them made `'6d'` last seven days.
+- Known gap: an explicit `T00:00` end, a `Date` or an `Instant` at midnight is inclusive too, because the rule tests the parsed time, not the input form.
+- Rejected: exclusive date-only ends (unintuitive in task specs).
+
 ## Structure
 
 ### Gantt / Tasks / Scheduler / Chart split

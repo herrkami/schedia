@@ -15,6 +15,7 @@ tempogatchi is a JavaScript library for beautiful, highly customizable Gantt cha
 ## Works today
 
 - **Temporal throughout.** Internally, every point in time is a `Temporal.Instant` and every interval a `Temporal.Duration`. Task dates accept `Temporal.Instant`, `Temporal.ZonedDateTime`, `Temporal.PlainDateTime` (interpreted as UTC), `Date`, epoch milliseconds, or ISO strings.
+- **Inclusive end dates.** An end without time covers that day: `start: '2026-03-02', end: '2026-03-06'` is five days, the same as `duration: '5d'`.
 - **Readable durations.** Task durations and snap intervals accept a short format (`'3h'`, `'6d'`, `'1d 2h'`) or ISO 8601 (`'PT3H'`).
 - **Flexible time scales.** Built-in views from Hour to Year; custom view modes can go down to milliseconds.
 - **Highlighted and ignored periods.** Weekends and holidays are highlighted; ignored dates are hatched out.
