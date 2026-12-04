@@ -11,4 +11,5 @@ tempogatchi: a Gantt chart library built on Temporal, forked from Frappe Gantt. 
 - `pnpm host`: dev server with the demo at <http://localhost:5173> (usually already running)
 - `pnpm dev`: rebuild `dist/` on change. The demo (`index.html`) imports `src/` directly but loads CSS from `dist/`, so style changes need this or `pnpm build`.
 - `pnpm build`: production build to `dist/`
-- `pnpm lint`, `pnpm prettier`, `pnpm prettier-check`
+- `pnpm test`: Vitest unit tests in `test/` (`pnpm vitest` to watch). Add tests with every fix or feature.
+- `pnpm lint`, `pnpm prettier`, `pnpm prettier-check`; CI runs these, the tests and the build

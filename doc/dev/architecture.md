@@ -97,4 +97,4 @@ Dependency arrows indexed by source and target task; task detail popup.
 
 ## Build
 
-Vite library build from `src/index.js` → `dist/frappe-gantt.es.js`, `dist/frappe-gantt.umd.js`, `dist/frappe-gantt.css`. ESLint and Prettier on `src/**/*.js`. No tests yet.
+Vite library build from `src/index.js` → `dist/frappe-gantt.es.js`, `dist/frappe-gantt.umd.js`, `dist/frappe-gantt.css`. ESLint and Prettier on `src/` and `test/`. Vitest unit tests in `test/` (no DOM yet). GitHub Actions (`.github/workflows/ci.yml`) runs lint, format check, tests and build on pushes to `master` and on pull requests.

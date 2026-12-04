@@ -10,9 +10,10 @@
         "build debug": "vite build --mode debug",
         "dev debug": "vite build --mode debug --watch",
         "host": "npx vite --host",
-        "lint": "eslint src",
-        "prettier": "prettier --write \"src/**/*.js\"",
-        "prettier-check": "prettier --check \"src/**/*.js\""
+        "lint": "eslint src test",
+        "prettier": "prettier --write \"{src,test}/**/*.js\"",
+        "prettier-check": "prettier --check \"{src,test}/**/*.js\"",
+        "test": "vitest run"
     },
     "repository": {
         "type": "git",
@@ -52,12 +53,14 @@
         "eslint": "10.15.0",
         "globals": "17.14.0",
         "prettier": "3.10.1",
-        "vite": "8.3.8"
+        "vite": "8.3.8",
+        "vitest": "5.1.1"
     },
     "eslintIgnore": [
         "dist"
     ],
     "sideEffects": [
         "*.css"
-    ]
+    ],
+    "packageManager": "pnpm@12.23.0"
 }

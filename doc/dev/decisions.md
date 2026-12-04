@@ -115,6 +115,16 @@ Upgrades pick the newest release that is at least two weeks old.
 
 - Why: gives the ecosystem time to catch broken or compromised releases.
 
+## Testing
+
+### Vitest, run in CI
+
+Unit tests live in `test/` and run with Vitest. GitHub Actions runs lint, format check, tests and build on pushes to `master` and on pull requests. Action versions are pinned to exact tags.
+
+- Why: Vitest reuses the Vite toolchain and runs the ES modules in `src/` without extra config.
+- Rejected: `node:test` (needs a resolve hook for the extensionless imports in `src/`). Jest (separate transform setup for ES modules).
+- Next: DOM tests (Viewport, Grid) via jsdom or Vitest browser mode, decided when the first one is written.
+
 ## Styling
 
 ### Plain CSS with custom properties
