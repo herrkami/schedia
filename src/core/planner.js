@@ -1,0 +1,178 @@
+import { Temporal } from '../time/temporal_utils.js';
+import { snap } from './snap.js';
+import { State, referencesOf, scheduledEnd, scheduledStart } from './state.js';
+
+const reject = (code, message, ids) => ({
+    granted: false,
+    rejection: { code, message, ids },
+});
+
+const grant = (...ids) => ({ granted: true, changed: new Set(ids) });
+
+const isFixed = (bound) => bound instanceof Temporal.Instant;
+
+// `from` with every fixed instant replaced by `instant`, references kept.
+function withFixedFrom(from, instant) {
+    const first = from.findIndex(isFixed);
+    const rest = from.filter((bound) => !isFixed(bound));
+    if (first < 0) return [instant, ...rest];
+    return [...rest.slice(0, first), instant, ...rest.slice(first)];
+}
+
+function withoutRefs(bounds, id) {
+    return bounds.filter((bound) => isFixed(bound) || bound.ref !== id);
+}
+
+const withSlot = (entry, slot) => ({
+    ...entry,
+    planned: [slot, ...entry.planned.slice(1)],
+});
+
+/** The only writer of `planned` and `progress`; grants or rejects edits. */
+export class Planner {
+    snapDuration = Temporal.Duration.from('P1D');
+
+    constructor(state) {
+        this.state = state;
+    }
+
+    setSnap(duration) {
+        this.snapDuration = duration;
+    }
+
+    snap(instant) {
+        return snap(instant, this.snapDuration, this.state.timeZone);
+    }
+
+    /** Applies the edit without scheduling. */
+    apply(edit) {
+        const { state } = this;
+        const known = state.entry(edit.id);
+        if (edit.type === 'add') {
+            if (state.entry(edit.entry.id)) {
+                return reject(
+                    'duplicate-entry',
+                    `entry ${edit.entry.id} already exists`,
+                    [edit.entry.id],
+                );
+            }
+        } else if (!known) {
+            return reject('unknown-entry', `unknown entry ${edit.id}`, [
+                edit.id,
+            ]);
+        }
+        switch (edit.type) {
+            case 'add':
+                return this.#write(edit.entry, null);
+            case 'update':
+                return this.#write({ ...edit.entry, id: edit.id }, known);
+            case 'remove':
+                return this.#remove(known);
+            case 'progress': {
+                const progress = Math.min(100, Math.max(0, edit.progress));
+                state.replace({ ...known, progress });
+                return grant(edit.id);
+            }
+            case 'move':
+            case 'resize':
+                return this.#reposition(known, edit);
+            default:
+                throw new Error(`unknown edit type ${edit.type}`);
+        }
+    }
+
+    // `previous` is the entry being replaced, null for an addition.
+    #write(entry, previous) {
+        const { state } = this;
+        for (const { ref } of referencesOf(entry)) {
+            if (ref !== entry.id && !state.entry(ref)) {
+                return reject(
+                    'unknown-ref',
+                    `${entry.id} references unknown entry ${ref}`,
+                    [entry.id, ref],
+                );
+            }
+        }
+        const tentative = new State({ timeZone: state.timeZone });
+        tentative.replaceAll(
+            previous
+                ? state.entries.map((e) => (e === previous ? entry : e))
+                : [...state.entries, entry],
+        );
+        const { cyclic } = tentative.order();
+        if (cyclic.length > 0) {
+            return reject(
+                'cycle',
+                `references would form a cycle among ${cyclic.map((e) => e.id).join(', ')}`,
+                cyclic.map((e) => e.id),
+            );
+        }
+        if (entry.planned.some((slot) => slot.effort.sign <= 0)) {
+            return this.#nonPositive(entry.id);
+        }
+        if (previous) state.replace(entry);
+        else state.add(entry);
+        return grant(entry.id);
+    }
+
+    #nonPositive(id) {
+        return reject('non-positive-effort', `${id} needs a positive effort`, [
+            id,
+        ]);
+    }
+
+    #remove(entry) {
+        const { state } = this;
+        const changed = new Set([entry.id]);
+        const entries = [];
+        for (const other of state.entries) {
+            if (other === entry) continue;
+            if (!state.dependents(entry.id).includes(other)) {
+                entries.push(other);
+                continue;
+            }
+            changed.add(other.id);
+            entries.push({
+                ...other,
+                planned: other.planned.map((slot) => ({
+                    ...slot,
+                    from: withoutRefs(slot.from, entry.id),
+                    until: withoutRefs(slot.until, entry.id),
+                })),
+            });
+        }
+        state.replaceAll(entries);
+        return { granted: true, changed };
+    }
+
+    #reposition(entry, { id, from, effort }) {
+        const [slot] = entry.planned;
+        if (effort && effort.sign <= 0) return this.#nonPositive(id);
+        const start = from && this.snap(from);
+        if (start) {
+            for (const bound of slot.from) {
+                if (isFixed(bound)) continue;
+                const target = this.state.entry(bound.ref);
+                const limit =
+                    bound.at === 'start'
+                        ? scheduledStart(target)
+                        : scheduledEnd(target);
+                if (limit && Temporal.Instant.compare(start, limit) < 0) {
+                    return reject(
+                        'before-reference',
+                        `${id} cannot start before ${bound.ref}.${bound.at}`,
+                        [id, bound.ref],
+                    );
+                }
+            }
+        }
+        this.state.replace(
+            withSlot(entry, {
+                ...slot,
+                from: start ? withFixedFrom(slot.from, start) : slot.from,
+                effort: effort ?? slot.effort,
+            }),
+        );
+        return grant(id);
+    }
+}

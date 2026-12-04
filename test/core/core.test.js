@@ -1,0 +1,212 @@
+import { describe, expect, test } from 'vitest';
+import { Core } from '../../src/core/index.js';
+import { formatState, parseEntry } from '../../src/spec/index.js';
+import { Temporal } from '../../src/time/temporal_utils.js';
+
+const A = { id: 'A', from: '2026-03-02', effort: '2d' };
+const B = { id: 'B', from: ['2026-03-01', 'A.end'], effort: '1d' };
+
+function setup(specs = [A, B]) {
+    const core = new Core();
+    core.load({ entries: specs.map((spec) => parseEntry(spec, 'UTC').entry) });
+    const events = [];
+    core.on('change', (e) => events.push(['change', e]));
+    core.on('reject', (e) => events.push(['reject', e]));
+    return { core, events };
+}
+
+const startOf = (core, id) =>
+    core.state.entry(id).scheduled[0].start.toString();
+const entry = (spec) => parseEntry(spec, 'UTC').entry;
+
+describe('Core requests', () => {
+    test('move snaps, pushes dependents and emits one change', () => {
+        const { core, events } = setup();
+        const result = core.request({
+            type: 'move',
+            id: 'A',
+            from: Temporal.Instant.from('2026-03-04T10:00:00Z'),
+        });
+        expect(result.granted).toBe(true);
+        expect(startOf(core, 'A')).toBe('2026-03-04T00:00:00Z');
+        expect(startOf(core, 'B')).toBe('2026-03-06T00:00:00Z');
+        expect([...result.changed].sort()).toEqual(['A', 'B']);
+        expect(events.map(([name]) => name)).toEqual(['change']);
+    });
+
+    test('move before a reference is rejected and leaves the state intact', () => {
+        const { core, events } = setup();
+        const before = formatState(core.state);
+        const result = core.request({
+            type: 'move',
+            id: 'B',
+            from: Temporal.Instant.from('2026-03-03T00:00:00Z'),
+        });
+        expect(result.granted).toBe(false);
+        expect(result.rejection).toMatchObject({
+            code: 'before-reference',
+            ids: ['B', 'A'],
+        });
+        expect(formatState(core.state)).toEqual(before);
+        expect(events.map(([name]) => name)).toEqual(['reject']);
+    });
+
+    test('resize with zero effort is rejected', () => {
+        const { core } = setup();
+        const result = core.request({
+            type: 'resize',
+            id: 'A',
+            effort: Temporal.Duration.from('P0D'),
+        });
+        expect(result.rejection.code).toBe('non-positive-effort');
+    });
+
+    test('resize changes from and effort', () => {
+        const { core } = setup();
+        core.request({
+            type: 'resize',
+            id: 'A',
+            from: Temporal.Instant.from('2026-03-03T00:00:00Z'),
+            effort: Temporal.Duration.from('P3D'),
+        });
+        expect(core.state.entry('A').scheduled[0].end.toString()).toBe(
+            '2026-03-06T00:00:00Z',
+        );
+        expect(startOf(core, 'B')).toBe('2026-03-06T00:00:00Z');
+    });
+
+    test('move keeps references and drops other fixed instants', () => {
+        const { core } = setup(
+            [A, { id: 'B', from: ['A.end', '2026-03-01'] }].map((s) => ({
+                effort: '1d',
+                ...s,
+            })),
+        );
+        core.request({
+            type: 'move',
+            id: 'B',
+            from: Temporal.Instant.from('2026-03-10T00:00:00Z'),
+        });
+        expect(formatState(core.state).entries[1].from).toEqual([
+            'A.end',
+            '2026-03-10',
+        ]);
+    });
+
+    test('unknown entry', () => {
+        const { core } = setup();
+        const result = core.request({
+            type: 'move',
+            id: 'X',
+            from: Temporal.Instant.from('2026-03-04T00:00:00Z'),
+        });
+        expect(result.rejection.code).toBe('unknown-entry');
+    });
+
+    test('add: duplicate id and unknown reference', () => {
+        const { core } = setup();
+        expect(
+            core.request({ type: 'add', entry: entry(A) }).rejection.code,
+        ).toBe('duplicate-entry');
+        expect(
+            core.request({
+                type: 'add',
+                entry: entry({
+                    id: 'C',
+                    from: ['2026-03-01', 'Z.end'],
+                    effort: '1d',
+                }),
+            }).rejection.code,
+        ).toBe('unknown-ref');
+    });
+
+    test('add grants and schedules', () => {
+        const { core } = setup();
+        const result = core.request({
+            type: 'add',
+            entry: entry({
+                id: 'C',
+                from: ['2026-03-01', 'B.end'],
+                effort: '1d',
+            }),
+        });
+        expect(result.granted).toBe(true);
+        expect(startOf(core, 'C')).toBe('2026-03-05T00:00:00Z');
+    });
+
+    test('update creating a cycle is rejected', () => {
+        const { core } = setup();
+        const result = core.request({
+            type: 'update',
+            id: 'A',
+            entry: entry({
+                id: 'A',
+                from: ['2026-03-01', 'B.end'],
+                effort: '2d',
+            }),
+        });
+        expect(result.rejection.code).toBe('cycle');
+        expect(startOf(core, 'A')).toBe('2026-03-02T00:00:00Z');
+    });
+
+    test('remove drops references in dependents', () => {
+        const { core } = setup([
+            A,
+            { id: 'B', from: ['A.end', '2026-03-09'], effort: '1d' },
+        ]);
+        const result = core.request({ type: 'remove', id: 'A' });
+        expect([...result.changed].sort()).toEqual(['A', 'B']);
+        expect(core.state.entry('A')).toBeUndefined();
+        expect(formatState(core.state).entries[0].from).toBe('2026-03-09');
+        expect(startOf(core, 'B')).toBe('2026-03-09T00:00:00Z');
+    });
+
+    test('remove makes a dependent start at its own from', () => {
+        const { core } = setup([
+            A,
+            { id: 'B', from: ['A.end', '2026-03-03'], effort: '1d' },
+        ]);
+        expect(startOf(core, 'B')).toBe('2026-03-04T00:00:00Z');
+        core.request({ type: 'remove', id: 'A' });
+        expect(startOf(core, 'B')).toBe('2026-03-03T00:00:00Z');
+    });
+
+    test('progress is clamped', () => {
+        const { core } = setup();
+        core.request({ type: 'progress', id: 'A', progress: 150 });
+        expect(core.state.entry('A').progress).toBe(100);
+        core.request({ type: 'progress', id: 'A', progress: -5 });
+        expect(core.state.entry('A').progress).toBe(0);
+    });
+});
+
+describe('Core load', () => {
+    test('a cycle yields a problem, not an exception', () => {
+        const core = new Core();
+        const { problems } = core.load({
+            entries: [
+                entry({ id: 'A', from: ['2026-03-02', 'B.end'], effort: '1d' }),
+                entry({ id: 'B', from: ['2026-03-01', 'A.end'], effort: '1d' }),
+            ],
+        });
+        expect(problems.map((p) => p.code)).toContain('cycle');
+    });
+
+    test('emits change with all ids', () => {
+        const core = new Core();
+        const seen = [];
+        core.on('change', (e) => seen.push(e));
+        core.load({ entries: [entry(A), entry(B)] });
+        expect([...seen[0].changed].sort()).toEqual(['A', 'B']);
+    });
+});
+
+describe('Core snap', () => {
+    test('setSnap changes the granularity', () => {
+        const core = new Core();
+        core.setSnap(Temporal.Duration.from('PT1H'));
+        expect(
+            core.snap(Temporal.Instant.from('2026-03-04T10:20:00Z')).toString(),
+        ).toBe('2026-03-04T10:00:00Z');
+    });
+});
