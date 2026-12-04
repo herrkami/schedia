@@ -8,12 +8,11 @@ import Arrow from './arrow';
  */
 export default class Arrows {
     /**
-     * @param {Gantt} gantt - Reference to the Gantt instance
-     * @param {Core} core - Source of the dependencies
+     * @param {Chart} chart - The owning chart
      */
-    constructor(gantt, core) {
-        this.gantt = gantt;
-        this.core = core;
+    constructor(chart) {
+        this.chart = chart;
+        this.core = chart.core;
         this._arrows = [];
         this._byFromId = new Map();
         this._byToId = new Map();
@@ -27,11 +26,11 @@ export default class Arrows {
         this.clear();
 
         for (const { from, to } of this.core.dependencies()) {
-            const fromBar = this.gantt.chart.bars.get(from);
-            const toBar = this.gantt.chart.bars.get(to);
+            const fromBar = this.chart.bars.get(from);
+            const toBar = this.chart.bars.get(to);
             if (!fromBar || !toBar) continue;
 
-            const arrow = new Arrow(this.gantt, fromBar, toBar);
+            const arrow = new Arrow(this.chart, fromBar, toBar);
             layer.appendChild(arrow.element);
 
             this._arrows.push(arrow);
@@ -51,7 +50,7 @@ export default class Arrows {
     }
 
     _mapArrowsToBars() {
-        for (const bar of this.gantt.chart.bars.getAll()) {
+        for (const bar of this.chart.bars.getAll()) {
             bar.arrows = this._arrows.filter(
                 (arrow) => arrow.fromBar === bar || arrow.toBar === bar,
             );

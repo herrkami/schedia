@@ -5,8 +5,8 @@ import {
     format,
     formatDatetime,
     formatDuration,
-} from './time/temporal_utils';
-import { scheduledEnd, scheduledStart } from './core/index.js';
+} from '../time/temporal_utils';
+import { scheduledEnd, scheduledStart } from '../core/index.js';
 
 function getDecade(instant) {
     const pdt = toPlainDateTime(ensureInstant(instant));

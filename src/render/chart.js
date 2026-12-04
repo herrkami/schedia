@@ -6,7 +6,7 @@ import {
     isRelativeOffset,
     applyRelativeOffset,
     Temporal,
-} from './time/temporal_utils';
+} from '../time/temporal_utils';
 import Arrows from './arrows';
 import Bars from './bars';
 import Grid from './grid';
@@ -26,15 +26,24 @@ import Viewport from './viewport';
  */
 export default class Chart {
     /**
-     * @param {Gantt} gantt - Reference to the Gantt instance
-     * @param {Core} core - Source of entries and edits
+     * @param {Object} deps
+     * @param {Core} deps.core - Source of entries and edits
+     * @param {Object} deps.options - Resolved display options
+     * @param {Object} deps.config - View mode, step and ignore config
+     * @param {Function} deps.emit - (name, payload) forwards host events
      */
-    constructor(gantt, core) {
-        this.gantt = gantt;
+    constructor({ core, options, config, emit }) {
         this.core = core;
+        this.options = options;
+        this.config = config;
+        this.emit = emit;
 
-        // DOM elements (set up in setupWrapper)
+        // DOM elements (set up in setupWrapper, the grid and the facade)
         this.$container = null;
+        this.$dateLabels = null;
+        this.$dateLabelsMajor = null;
+        this.$dateLabelsMinor = null;
+        this.$controls = null;
         this.$svg = null;
         this.$popup_wrapper = null;
         this.$extras = null;
@@ -146,7 +155,7 @@ export default class Chart {
         // Configure date limits
         this.configureDateLimits(options.bounds);
 
-        const extent = this.extent();
+        const extent = this.extentOrNow();
         if (this.hasRelativeDateLimits()) {
             this.resolveDateLimits(extent.start, extent.end);
         }
@@ -165,15 +174,15 @@ export default class Chart {
 
         // Initialize bars and arrows managers
         if (!this.bars) {
-            this.bars = new Bars(this.gantt, this.core);
+            this.bars = new Bars(this);
         }
         if (!this.arrows) {
-            this.arrows = new Arrows(this.gantt, this.core);
+            this.arrows = new Arrows(this);
         }
     }
 
     /** The core's extent, or now for both ends when there are no entries. */
-    extent() {
+    extentOrNow() {
         const now = Temporal.Now.instant();
         return this.core.extent() ?? { start: now, end: now };
     }
@@ -206,11 +215,7 @@ export default class Chart {
      */
     setupGrid(viewMode) {
         if (!this.grid) {
-            this.grid = new Grid({
-                chart: this,
-                gantt: this.gantt,
-                core: this.core,
-            });
+            this.grid = new Grid(this);
         }
         if (viewMode) {
             this.grid.setViewMode(viewMode);
@@ -353,12 +358,17 @@ export default class Chart {
         this.$adjust.innerHTML = '&larr;';
     }
 
+    /** Moves the bars of changed entries to their current schedule. */
+    refresh(ids) {
+        this.bars?.refresh(ids);
+    }
+
     /**
      * Clear all rendered content
      */
     clear() {
         this.$svg.innerHTML = '';
-        this.gantt.$dateLabels?.remove?.();
+        this.$dateLabels?.remove?.();
         this.$current_highlight?.remove?.();
         this.$current_ball_highlight?.remove?.();
         this.$extras?.remove?.();
@@ -408,8 +418,6 @@ export default class Chart {
      * @param {string|Temporal.Instant} date - Date to scroll to
      */
     scrollToDate(date) {
-        const gantt = this.gantt;
-
         if (this.hasNoDateLimits() && (!date || date === 'start')) {
             const { minBarStartPx } = this.bars.getExtentsPx();
             this.$container.scrollLeft = minBarStartPx;
@@ -417,9 +425,9 @@ export default class Chart {
         }
 
         if (!date || date === 'start') {
-            date = this.extent().start;
+            date = this.extentOrNow().start;
         } else if (date === 'end') {
-            date = this.extent().end;
+            date = this.extentOrNow().end;
         } else if (date === 'today') {
             return this.scrollToNow();
         } else if (typeof date === 'string') {
@@ -429,7 +437,7 @@ export default class Chart {
         const scrollPosPx = this.viewport.dateToX(ensureInstant(date));
 
         this.$container.scrollTo({
-            left: scrollPosPx - gantt.config.step.column_width / 6,
+            left: scrollPosPx - this.config.step.column_width / 6,
             behavior: 'smooth',
         });
 
@@ -440,18 +448,16 @@ export default class Chart {
      * Update the current major label highlight based on scroll position
      */
     updateCurrentMajorLabel() {
-        const gantt = this.gantt;
-
         if (this.$current) {
             this.$current.classList.remove('current-major');
         }
 
         const current_date = this.viewport.xToDate(this.$container.scrollLeft);
 
-        let current_label = gantt.config.view_mode.major_label(
+        let current_label = this.config.view_mode.major_label(
             current_date,
             null,
-            gantt.options.language,
+            this.options.language,
         );
 
         let $el = this.majorLabels.find(
@@ -462,10 +468,10 @@ export default class Chart {
             const next_date = this.viewport.xToDate(
                 this.$container.scrollLeft + $el.clientWidth,
             );
-            current_label = gantt.config.view_mode.major_label(
+            current_label = this.config.view_mode.major_label(
                 next_date,
                 null,
-                gantt.options.language,
+                this.options.language,
             );
             $el = this.majorLabels.find(
                 (el) => el.textContent === current_label,
@@ -501,14 +507,13 @@ export default class Chart {
      * @param {Object} opts - Popup options
      */
     showPopup(opts) {
-        const gantt = this.gantt;
-        if (gantt.options.popup === false) return;
+        if (this.options.popup === false) return;
 
         if (!this.popup) {
             this.popup = new Popup(
                 this.$popup_wrapper,
-                gantt.options.popup,
-                gantt,
+                this.options.popup,
+                this,
             );
         }
         this.popup.show(opts);
@@ -632,7 +637,6 @@ export default class Chart {
      * Bind scroll event handling (header tracking, adjust button, label movement)
      */
     bindScrollEvents() {
-        const gantt = this.gantt;
         let lastScrollLeftPx = 0;
 
         $.on(this.$container, 'scroll', (e) => {
@@ -641,10 +645,10 @@ export default class Chart {
 
             // Update current major label highlight
             const currentDate = this.viewport.xToDate(scrollLeftPx);
-            let currentLabel = gantt.config.view_mode.major_label(
+            let currentLabel = this.config.view_mode.major_label(
                 currentDate,
                 null,
-                gantt.options.language,
+                this.options.language,
             );
             let $el = this.majorLabels.find(
                 (el) => el.textContent === currentLabel,
@@ -654,10 +658,10 @@ export default class Chart {
                 const nextDate = this.viewport.xToDate(
                     scrollLeftPx + $el.clientWidth,
                 );
-                currentLabel = gantt.config.view_mode.major_label(
+                currentLabel = this.config.view_mode.major_label(
                     nextDate,
                     null,
-                    gantt.options.language,
+                    this.options.language,
                 );
                 $el = this.majorLabels.find(
                     (el) => el.textContent === currentLabel,
@@ -704,7 +708,7 @@ export default class Chart {
             }
 
             // Auto-move labels on scroll
-            if (dPx && gantt.options.auto_move_label) {
+            if (dPx && this.options.auto_move_label) {
                 for (const bar of this.bars.getAll()) {
                     bar.updateLabelPositionOnHorizontalScroll({
                         x: dPx,

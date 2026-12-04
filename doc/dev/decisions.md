@@ -194,3 +194,11 @@ The library's CSS is not wrapped in `@layer`.
 
 - Why: unlayered host styles beat layered ones regardless of specificity, so a host page's reset (e.g. Bootstrap's `button`/`select` rules) would restyle the chart's controls. Customization goes through the `--g-*` custom properties instead.
 - Rejected: `@layer tempogatchi` (easy overrides, but host resets win).
+
+### The renderer knows the chart, not the facade
+
+`src/render/` components take the `Chart`; the `Chart` takes `{ core, options, config, emit }`. It imports only `src/time/` and `src/core/`. The facade keeps its event emitter private and hands the chart an `emit` callback; it also owns bar refreshes.
+
+- Why: the renderer is testable and reusable without the facade, and host events leave through one callback.
+- Bars no longer subscribe to core `change`. The facade calls `chart.refresh(changed)`, except while a `load` or a structural edit is followed by a full render, so bars are not moved twice (and never onto stale rows).
+- Rejected: a `load` flag in the core's `change` payload (leaks a renderer concern into the core).

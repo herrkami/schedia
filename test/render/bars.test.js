@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { dragEdit } from '../src/bars.js';
-import { Core } from '../src/core/index.js';
-import { parseEntry } from '../src/spec/index.js';
-import { Temporal } from '../src/time/temporal_utils.js';
+import { dragEdit } from '../../src/render/bars.js';
+import { Core } from '../../src/core/index.js';
+import { parseEntry } from '../../src/spec/index.js';
+import { Temporal } from '../../src/time/temporal_utils.js';
 
 const tz = 'Europe/Berlin';
 const at = (iso) => Temporal.Instant.from(iso);

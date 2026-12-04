@@ -1,5 +1,5 @@
 import { $, createSVG, animateSVG } from './svg_utils';
-import { scheduledEnd, scheduledStart } from './core/index.js';
+import { scheduledEnd, scheduledStart } from '../core/index.js';
 
 // SVG ids must be unique per document and free of whitespace, unlike entry ids.
 let nextThumbnailId = 0;
@@ -12,12 +12,12 @@ let nextThumbnailId = 0;
  */
 export default class Bar {
     /**
-     * @param {Gantt} gantt - Reference to the Gantt instance
+     * @param {Chart} chart - The owning chart
      * @param {Object} entry - The core entry this bar draws
      * @param {number} row - Position of the entry in the state
      */
-    constructor(gantt, entry, row) {
-        this.gantt = gantt;
+    constructor(chart, entry, row) {
+        this.chart = chart;
         this.entry = entry;
         this.row = row;
         this.arrows = [];
@@ -105,7 +105,7 @@ export default class Bar {
         const y = this.getY();
         const width = this.getWidth();
         const height = this.getHeight();
-        const cornerRadius = this.gantt.options.bar_corner_radius;
+        const cornerRadius = this.chart.options.bar_corner_radius;
 
         this.$bar = createSVG('rect', {
             x,
@@ -135,7 +135,7 @@ export default class Bar {
         const x = this.getX();
         const y = this.getY();
         const height = this.getHeight();
-        const cornerRadius = this.gantt.options.bar_corner_radius;
+        const cornerRadius = this.chart.options.bar_corner_radius;
         const progressWidth = this.getProgressWidth();
 
         // Safari needs different corner radius
@@ -160,12 +160,12 @@ export default class Bar {
         }
 
         // Date highlight element in header
-        this.$date_highlight = this.gantt.chart.createElement({
+        this.$date_highlight = this.chart.createElement({
             classes: 'date-range-highlight hide',
             width: this.getWidth(),
             left: this.getX(),
         });
-        this.gantt.$dateLabelsMinor.prepend(this.$date_highlight);
+        this.chart.$dateLabelsMinor.prepend(this.$date_highlight);
 
         animateSVG(this.$bar_progress, 'width', 0, progressWidth);
     }
@@ -242,13 +242,13 @@ export default class Bar {
     }
 
     drawResizeHandles() {
-        if (this.entry.display.invalid || this.gantt.options.readonly) return;
+        if (this.entry.display.invalid || this.chart.options.readonly) return;
 
         const handleWidth = 3;
         const height = this.getHeight();
         this.handles = [];
 
-        if (!this.gantt.options.readonly_dates) {
+        if (!this.chart.options.readonly_dates) {
             // Right handle
             this.handles.push(
                 createSVG('rect', {
@@ -278,7 +278,7 @@ export default class Bar {
             );
         }
 
-        if (!this.gantt.options.readonly_progress) {
+        if (!this.chart.options.readonly_progress) {
             this.$handle_progress = createSVG('circle', {
                 cx: this.$bar_progress.getEndX(),
                 cy:
@@ -302,23 +302,23 @@ export default class Bar {
     // ─────────────────────────────────────────────────────────────────────────
 
     getX() {
-        return this.gantt.chart.viewport.dateToX(scheduledStart(this.entry));
+        return this.chart.viewport.dateToX(scheduledStart(this.entry));
     }
 
     getWidth() {
-        const { viewport } = this.gantt.chart;
+        const { viewport } = this.chart;
         return viewport.dateToX(scheduledEnd(this.entry)) - this.getX();
     }
 
     getY() {
-        const headerHeight = this.gantt.config.header_height;
-        const padding = this.gantt.options.padding;
-        const barHeight = this.gantt.options.bar_height;
+        const headerHeight = this.chart.config.header_height;
+        const padding = this.chart.options.padding;
+        const barHeight = this.chart.options.bar_height;
         return headerHeight + padding / 2 + this.row * (barHeight + padding);
     }
 
     getHeight() {
-        return this.gantt.options.bar_height;
+        return this.chart.options.bar_height;
     }
 
     getProgressWidth() {
@@ -356,7 +356,7 @@ export default class Bar {
     }
 
     updateProgressBarPosition() {
-        if (this.entry.display.invalid || this.gantt.options.readonly) return;
+        if (this.entry.display.invalid || this.chart.options.readonly) return;
 
         this.$bar_progress.setAttribute('x', this.$bar.getX());
         const barWidth = this.$bar.getWidth();
@@ -406,7 +406,7 @@ export default class Bar {
     }
 
     updateLabelPositionOnHorizontalScroll({ x, sx }) {
-        const container = this.gantt.chart.$container;
+        const container = this.chart.$container;
         const label = this.group.querySelector('.bar-label');
         const img = this.group.querySelector('.bar-img');
         const imgMask = this.bar_group.querySelector('.img_mask');
@@ -440,7 +440,7 @@ export default class Bar {
     }
 
     updateHandlePosition() {
-        if (this.entry.display.invalid || this.gantt.options.readonly) return;
+        if (this.entry.display.invalid || this.chart.options.readonly) return;
 
         const leftHandle = this.handle_group.querySelector('.handle.left');
         const rightHandle = this.handle_group.querySelector('.handle.right');
@@ -474,7 +474,7 @@ export default class Bar {
 
     setupClickEvent() {
         $.on(this.group, 'mouseover', (event) => {
-            this.gantt.emit('hover', {
+            this.chart.emit('hover', {
                 entry: this.entry,
                 x: event.screenX,
                 y: event.screenY,
@@ -483,14 +483,14 @@ export default class Bar {
         });
 
         // Click popup
-        if (this.gantt.options.popup_on === 'click') {
+        if (this.chart.options.popup_on === 'click') {
             $.on(this.group, 'mouseup', (e) => {
                 const posX = e.offsetX || e.layerX;
                 if (this.$handle_progress) {
                     const cx = +this.$handle_progress.getAttribute('cx');
                     if (cx > posX - 1 && cx < posX + 1) return;
                 }
-                this.gantt.chart.showPopup({
+                this.chart.showPopup({
                     x: e.offsetX || e.layerX,
                     y: e.offsetY || e.layerY,
                     entry: this.entry,
@@ -503,8 +503,8 @@ export default class Bar {
         let timeout;
         $.on(this.group, 'mouseenter', (e) => {
             timeout = setTimeout(() => {
-                if (this.gantt.options.popup_on === 'hover') {
-                    this.gantt.chart.showPopup({
+                if (this.chart.options.popup_on === 'hover') {
+                    this.chart.showPopup({
                         x: e.offsetX || e.layerX,
                         y: e.offsetY || e.layerY,
                         entry: this.entry,
@@ -517,25 +517,25 @@ export default class Bar {
 
         $.on(this.group, 'mouseleave', () => {
             clearTimeout(timeout);
-            if (this.gantt.options.popup_on === 'hover') {
-                this.gantt.chart.popup?.hide?.();
+            if (this.chart.options.popup_on === 'hover') {
+                this.chart.popup?.hide?.();
             }
             this.$date_highlight?.classList.add('hide');
         });
 
         // Click event
         $.on(this.group, 'click', () => {
-            this.gantt.emit('click', { entry: this.entry });
+            this.chart.emit('click', { entry: this.entry });
         });
 
         // Double click event
         $.on(this.group, 'dblclick', () => {
             if (this.action_completed) return;
             this.group.classList.remove('active');
-            if (this.gantt.chart.popup) {
-                this.gantt.chart.popup.parent.classList.remove('hide');
+            if (this.chart.popup) {
+                this.chart.popup.parent.classList.remove('hide');
             }
-            this.gantt.emit('double_click', { entry: this.entry });
+            this.chart.emit('double_click', { entry: this.entry });
         });
 
         // Touch double tap
@@ -552,10 +552,10 @@ export default class Bar {
 
             if (this.action_completed) return;
             this.group.classList.remove('active');
-            if (this.gantt.chart.popup) {
-                this.gantt.chart.popup.parent.classList.remove('hide');
+            if (this.chart.popup) {
+                this.chart.popup.parent.classList.remove('hide');
             }
-            this.gantt.emit('double_click', { entry: this.entry });
+            this.chart.emit('double_click', { entry: this.entry });
         });
     }
 

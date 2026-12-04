@@ -6,7 +6,7 @@ import {
     parseDuration,
     add,
     format,
-} from './time/temporal_utils';
+} from '../time/temporal_utils';
 import { $, createSVG } from './svg_utils';
 
 /**
@@ -23,15 +23,11 @@ import { $, createSVG } from './svg_utils';
  */
 export default class Grid {
     /**
-     * @param {Object} options
-     * @param {Chart} options.chart - Chart instance (owns viewport)
-     * @param {Gantt} options.gantt - Gantt instance for config and predicates
-     * @param {Core} options.core - Source of the row count
+     * @param {Chart} chart - Owns the viewport, options and config
      */
-    constructor(options) {
-        this.chart = options.chart;
-        this.gantt = options.gantt;
-        this.core = options.core;
+    constructor(chart) {
+        this.chart = chart;
+        this.core = chart.core;
 
         // Step configuration (visual grid rhythm)
         this.step = {
@@ -53,7 +49,7 @@ export default class Grid {
 
     /**
      * Update step configuration from view mode
-     * @param {Object} viewMode - View mode object from defaults
+     * @param {Object} viewMode - View mode object from view_modes
      */
     setViewMode(viewMode) {
         const duration = parseDuration(viewMode.step);
@@ -83,7 +79,7 @@ export default class Grid {
         }
 
         this.step.columnWidth =
-            viewMode.column_width || this.gantt.options.column_width || 45;
+            viewMode.column_width || this.chart.options.column_width || 45;
         this.step.duration = duration;
         this.viewMode = viewMode;
 
@@ -96,7 +92,7 @@ export default class Grid {
      * @private
      */
     _setupLabelFormats(viewMode) {
-        const lang = this.gantt.options.language;
+        const lang = this.chart.options.language;
 
         let major = viewMode.major_label;
         let minor = viewMode.minor_label;
@@ -178,20 +174,20 @@ export default class Grid {
         const x = this.chart.viewport.dateToX(instant);
 
         const dateFormat =
-            this.viewMode.date_format || this.gantt.options.date_format;
+            this.viewMode.date_format || this.chart.options.date_format;
 
         return {
             instant,
             date: instant, // backward compatibility
             formattedDate: this._sanitize(
-                format(instant, dateFormat, this.gantt.options.language),
+                format(instant, dateFormat, this.chart.options.language),
             ),
             columnWidth: this.step.columnWidth,
             x,
             majorText: this.labelFormat.major(instant, lastInstant),
             minorText: this.labelFormat.minor(instant, lastInstant),
             majorY: 17,
-            minorY: this.gantt.options.date_labels_major_height + 5,
+            minorY: this.chart.options.date_labels_major_height + 5,
         };
     }
 
@@ -208,8 +204,8 @@ export default class Grid {
         this.layer = layer;
         this.$container = this.chart.$container;
 
-        const gantt = this.gantt;
-        const opts = gantt.options;
+        const chart = this.chart;
+        const opts = chart.options;
         const totalWidth = this.chart.viewport.getSvgWidthPx();
         const gridHeight = this._calculateGridHeight();
         const headerHeight =
@@ -271,20 +267,20 @@ export default class Grid {
         }
 
         // Date label containers
-        gantt.$dateLabels = this._createElement({
+        chart.$dateLabels = this._createElement({
             width: totalWidth,
             classes: 'date-labels',
             appendTo: this.$container,
         });
 
-        gantt.$dateLabelsMajor = this._createElement({
+        chart.$dateLabelsMajor = this._createElement({
             classes: 'date-labels-major',
-            appendTo: gantt.$dateLabels,
+            appendTo: chart.$dateLabels,
         });
 
-        gantt.$dateLabelsMinor = this._createElement({
+        chart.$dateLabelsMinor = this._createElement({
             classes: 'date-labels-minor',
-            appendTo: gantt.$dateLabels,
+            appendTo: chart.$dateLabels,
         });
     }
 
@@ -293,7 +289,7 @@ export default class Grid {
      * @private
      */
     _calculateGridHeight() {
-        const opts = this.gantt.options;
+        const opts = this.chart.options;
         const headerHeight =
             opts.date_labels_minor_height + opts.date_labels_major_height + 10;
 
@@ -316,7 +312,7 @@ export default class Grid {
      * @param {Array<Temporal.Instant>} dates - Dates to render labels for
      */
     renderDateLabels(dates) {
-        const gantt = this.gantt;
+        const chart = this.chart;
         let lastDateInfo = null;
 
         // When rendering a partial range, seed with the preceding date's info
@@ -339,7 +335,7 @@ export default class Grid {
                     left: info.x,
                     top: info.minorY,
                     classes: 'label-minor date_' + info.formattedDate,
-                    appendTo: gantt.$dateLabelsMinor,
+                    appendTo: chart.$dateLabelsMinor,
                 });
                 $el.innerText = info.minorText;
                 this._elements.push({
@@ -353,7 +349,7 @@ export default class Grid {
                     left: info.x,
                     top: info.majorY,
                     classes: 'label-major',
-                    appendTo: gantt.$dateLabelsMajor,
+                    appendTo: chart.$dateLabelsMajor,
                 });
                 $el.innerText = info.majorText;
                 this._elements.push({
@@ -370,14 +366,14 @@ export default class Grid {
      */
     renderTicks(dates) {
         if (
-            this.gantt.options.lines === 'none' ||
-            this.gantt.options.lines === 'horizontal'
+            this.chart.options.lines === 'none' ||
+            this.chart.options.lines === 'horizontal'
         )
             return;
 
         const headerHeight =
-            this.gantt.options.date_labels_minor_height +
-            this.gantt.options.date_labels_major_height +
+            this.chart.options.date_labels_minor_height +
+            this.chart.options.date_labels_major_height +
             10;
         const tickHeight = this.gridHeight - headerHeight;
 
@@ -405,22 +401,22 @@ export default class Grid {
      * @private
      */
     _renderHolidays(startDate, endDate) {
-        const gantt = this.gantt;
-        if (!gantt.options.holidays) return;
+        const chart = this.chart;
+        if (!chart.options.holidays) return;
 
         const labels = new Map();
         const oneDay = Temporal.Duration.from({ days: 1 });
         const headerHeight =
-            gantt.options.date_labels_minor_height +
-            gantt.options.date_labels_major_height +
+            chart.options.date_labels_minor_height +
+            chart.options.date_labels_major_height +
             10;
 
-        for (const color in gantt.options.holidays) {
-            let checkHighlight = gantt.options.holidays[color];
+        for (const color in chart.options.holidays) {
+            let checkHighlight = chart.options.holidays[color];
 
             if (checkHighlight === 'weekend') {
                 checkHighlight =
-                    gantt.options.is_weekend ||
+                    chart.options.is_weekend ||
                     ((instant) => {
                         const pdt = toPlainDateTime(ensureInstant(instant));
                         return pdt.dayOfWeek === 6 || pdt.dayOfWeek === 7;
@@ -448,7 +444,7 @@ export default class Grid {
                     );
                     if (f) extraFunc = f;
 
-                    const holidayInstants = gantt.options.holidays[color]
+                    const holidayInstants = chart.options.holidays[color]
                         .filter((k) => typeof k !== 'function')
                         .map((k) => {
                             if (k.name) {
@@ -493,14 +489,14 @@ export default class Grid {
                     const dFormatted = format(
                         d,
                         'YYYY-MM-DD',
-                        gantt.options.language,
+                        chart.options.language,
                     ).replace(' ', '_');
 
                     const labelText = labels.get(d.toString());
                     if (labelText) {
                         const labelEl = this._createElement({
                             classes: 'holiday-label label_' + dFormatted,
-                            appendTo: gantt.$extras,
+                            appendTo: chart.$extras,
                         });
                         labelEl.textContent = labelText;
                         this._elements.push({
@@ -551,14 +547,14 @@ export default class Grid {
      * @private
      */
     _renderIgnoredRegions(startDate, endDate) {
-        const gantt = this.gantt;
+        const chart = this.chart;
 
         const headerHeight =
-            gantt.options.date_labels_minor_height +
-            gantt.options.date_labels_major_height +
+            chart.options.date_labels_minor_height +
+            chart.options.date_labels_major_height +
             10;
         const height =
-            (gantt.options.bar_height + gantt.options.padding) *
+            (chart.options.bar_height + chart.options.padding) *
             this.core.state.entries.length;
 
         this.ensureHatchPattern();
@@ -602,10 +598,10 @@ export default class Grid {
      * Must be called after renderRange so date labels exist for highlight.
      */
     renderCurrentDateMarker() {
-        const gantt = this.gantt;
+        const chart = this.chart;
         const headerHeight =
-            gantt.options.date_labels_minor_height +
-            gantt.options.date_labels_major_height +
+            chart.options.date_labels_minor_height +
+            chart.options.date_labels_major_height +
             10;
 
         const now = Temporal.Now.instant();
@@ -643,7 +639,7 @@ export default class Grid {
             width: 6,
             height: 6,
             classes: 'current-ball-highlight',
-            appendTo: gantt.$dateLabels,
+            appendTo: chart.$dateLabels,
         });
     }
 
@@ -652,7 +648,7 @@ export default class Grid {
      * @returns {[Temporal.Instant, Element] | null}
      */
     getClosestGridDate() {
-        const gantt = this.gantt;
+        const chart = this.chart;
         const now = Temporal.Now.instant();
 
         // Check against date limits if they exist
@@ -665,12 +661,12 @@ export default class Grid {
         }
 
         const dateFormat =
-            this.viewMode.date_format || gantt.options.date_format;
+            this.viewMode.date_format || chart.options.date_format;
         let current = now;
         let el = this.$container.querySelector(
             '.date_' +
                 this._sanitize(
-                    format(current, dateFormat, gantt.options.language),
+                    format(current, dateFormat, chart.options.language),
                 ),
         );
 
@@ -681,7 +677,7 @@ export default class Grid {
             el = this.$container.querySelector(
                 '.date_' +
                     this._sanitize(
-                        format(current, dateFormat, gantt.options.language),
+                        format(current, dateFormat, chart.options.language),
                     ),
             );
             c++;
@@ -690,7 +686,7 @@ export default class Grid {
         const formattedDate = format(
             current,
             dateFormat,
-            gantt.options.language,
+            chart.options.language,
         );
         return [ensureInstant(formattedDate + ' '), el];
     }
@@ -746,14 +742,14 @@ export default class Grid {
      * @private
      */
     _isIgnored(instant) {
-        const gantt = this.gantt;
+        const chart = this.chart;
         return (
-            gantt.config.ignored_dates.some(
+            chart.config.ignored_dates.some(
                 (k) =>
                     Temporal.Instant.compare(ensureInstant(k), instant) === 0,
             ) ||
-            (gantt.config.ignored_function &&
-                gantt.config.ignored_function(instant))
+            (chart.config.ignored_function &&
+                chart.config.ignored_function(instant))
         );
     }
 

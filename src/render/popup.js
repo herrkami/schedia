@@ -8,12 +8,12 @@ export default class Popup {
     /**
      * @param {HTMLElement} parent - Container element for the popup
      * @param {Function} popupFunc - Function that populates popup content
-     * @param {Gantt} gantt - Reference to the Gantt instance
+     * @param {Chart} chart - Passed on to the popup function and actions
      */
-    constructor(parent, popupFunc, gantt) {
+    constructor(parent, popupFunc, chart) {
         this.parent = parent;
         this.popupFunc = popupFunc;
-        this.gantt = gantt;
+        this.chart = chart;
 
         this.init();
     }
@@ -47,7 +47,7 @@ export default class Popup {
         const html = this.popupFunc({
             entry,
             target,
-            chart: this.gantt,
+            chart: this.chart,
             get_title: () => this.title,
             set_title: (title) => (this.title.innerHTML = title),
             get_subtitle: () => this.subtitle,
@@ -60,7 +60,7 @@ export default class Popup {
                 this.actions.appendChild(action);
                 if (typeof html === 'function') html = html(entry);
                 action.innerHTML = html;
-                action.onclick = (e) => func(entry, this.gantt, e);
+                action.onclick = (e) => func(entry, this.chart, e);
             },
         });
 

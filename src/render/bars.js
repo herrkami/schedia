@@ -1,7 +1,7 @@
 import { $ } from './svg_utils';
 import Bar from './bar';
-import { scheduledEnd, scheduledStart } from './core/index.js';
-import { durationBetween } from './time/temporal_utils';
+import { scheduledEnd, scheduledStart } from '../core/index.js';
+import { durationBetween } from '../time/temporal_utils';
 
 /**
  * The request ending a drag. `instant` is the snapped new start for `move` and
@@ -26,20 +26,17 @@ export function dragEdit(type, entry, instant, timeZone) {
  */
 export default class Bars {
     /**
-     * @param {Gantt} gantt - Reference to the Gantt instance
-     * @param {Core} core - Source of entries and edits
+     * @param {Chart} chart - The owning chart
      */
-    constructor(gantt, core) {
-        this.gantt = gantt;
-        this.core = core;
+    constructor(chart) {
+        this.chart = chart;
+        this.core = chart.core;
         this._bars = [];
         this._byEntryId = new Map();
 
         // Drag/resize state
         this._dragState = null;
         this.dragging = null; // null = not dragging, false = drag started, true = actually dragging
-
-        core.on('change', ({ changed }) => this.refresh(changed));
     }
 
     /**
@@ -50,7 +47,7 @@ export default class Bars {
         this.clear();
 
         for (const [row, entry] of this.core.state.entries.entries()) {
-            const bar = new Bar(this.gantt, entry, row);
+            const bar = new Bar(this.chart, entry, row);
             layer.appendChild(bar.group);
             this._bars.push(bar);
             this._byEntryId.set(entry.id, bar);
@@ -186,7 +183,7 @@ export default class Bars {
      * @private
      */
     _startDrag(e, element) {
-        const { options } = this.gantt;
+        const { options } = this.chart;
         const barWrapper = $.closest('.bar-wrapper', element);
         if (!barWrapper) return;
 
@@ -207,7 +204,7 @@ export default class Bars {
             return;
         }
 
-        this.gantt.chart.hidePopup();
+        this.chart.hidePopup();
 
         this._dragState = {
             type,
@@ -239,9 +236,9 @@ export default class Bars {
         }
         if (!state.dragging) return;
 
-        this.gantt.chart.hidePopup();
+        this.chart.hidePopup();
 
-        const { viewport } = this.gantt.chart;
+        const { viewport } = this.chart;
         const snapped = (x) => this.core.snap(viewport.xToDate(x));
         const { type, bar, ox, owidth } = state;
 
@@ -267,7 +264,7 @@ export default class Bars {
         const state = this._dragState;
         if (!state) return;
 
-        this.gantt.chart.$container
+        this.chart.$container
             .querySelector('.visible')
             ?.classList?.remove?.('visible');
 

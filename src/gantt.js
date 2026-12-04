@@ -13,9 +13,9 @@ import {
     parseState,
 } from './spec/index.js';
 
-import Chart from './chart';
+import Chart from './render/chart';
 
-import { DEFAULT_OPTIONS, DEFAULT_VIEW_MODES } from './defaults';
+import { DEFAULT_OPTIONS, DEFAULT_VIEW_MODES } from './render/view_modes';
 
 import './styles/gantt.css';
 
@@ -55,6 +55,8 @@ export function parseEdit(edit, state) {
 export default class Gantt {
     #events = new Emitter();
     #loadProblems = [];
+    // Set while a full render follows, so changed bars are not moved twice.
+    #rebuilding = false;
 
     constructor(wrapper, stateSpec, options) {
         this.config = {};
@@ -62,9 +64,10 @@ export default class Gantt {
         this.core.on('change', (payload) => {
             const problems = [...this.#loadProblems, ...payload.problems];
             this.#loadProblems = [];
-            this.emit('change', { ...payload, problems });
+            this.#emit('change', { ...payload, problems });
+            if (!this.#rebuilding) this.chart.refresh(payload.changed);
         });
-        this.core.on('reject', (payload) => this.emit('reject', payload));
+        this.core.on('reject', (payload) => this.#emit('reject', payload));
 
         this.setupOptions(options);
         this.setupChart(wrapper);
@@ -74,7 +77,12 @@ export default class Gantt {
     }
 
     setupChart(wrapper) {
-        this.chart = new Chart(this, this.core);
+        this.chart = new Chart({
+            core: this.core,
+            options: this.options,
+            config: this.config,
+            emit: (name, payload) => this.#emit(name, payload),
+        });
         this.chart.setupWrapper(wrapper);
 
         // Apply CSS variables to container
@@ -149,6 +157,8 @@ export default class Gantt {
 
     updateOptions(options) {
         this.setupOptions({ ...this.original_options, ...options });
+        this.chart.options = this.options;
+        this.chart.config = this.config;
         this.changeViewMode(undefined, true);
     }
 
@@ -156,7 +166,13 @@ export default class Gantt {
         const { timeZone, entries, problems } = parseState(stateSpec);
         for (const problem of problems) console.warn(problem.message, problem);
         this.#loadProblems = problems;
-        const scheduled = this.core.load({ timeZone, entries });
+        this.#rebuilding = true;
+        let scheduled;
+        try {
+            scheduled = this.core.load({ timeZone, entries });
+        } finally {
+            this.#rebuilding = false;
+        }
         for (const problem of scheduled.problems)
             console.warn(problem.message, problem);
         return { problems: [...problems, ...scheduled.problems] };
@@ -176,11 +192,18 @@ export default class Gantt {
     request(edit) {
         const parsed = parseEdit(edit, this.core.state);
         if (parsed.rejection) {
-            this.emit('reject', { edit, rejection: parsed.rejection });
+            this.#emit('reject', { edit, rejection: parsed.rejection });
             return { granted: false, rejection: parsed.rejection };
         }
-        const result = this.core.request(parsed.edit);
-        if (result.granted && STRUCTURAL_EDITS.includes(edit.type)) {
+        const structural = STRUCTURAL_EDITS.includes(edit.type);
+        this.#rebuilding = structural;
+        let result;
+        try {
+            result = this.core.request(parsed.edit);
+        } finally {
+            this.#rebuilding = false;
+        }
+        if (result.granted && structural) {
             this.render(true);
         }
         return result;
@@ -217,7 +240,7 @@ export default class Gantt {
             this.options.scroll_to = savedScrollTo;
         }
 
-        this.emit('view_change', { mode });
+        this.#emit('view_change', { mode });
     }
 
     updateViewMode(mode) {
@@ -288,7 +311,7 @@ export default class Gantt {
     }
 
     render(skipScrollReset = false) {
-        this.$controls = null;
+        this.chart.$controls = null;
         this.chart.render();
         this.renderControls();
 
@@ -302,15 +325,15 @@ export default class Gantt {
      * These are Gantt-level controls, not part of the chart visualization
      */
     renderControls() {
-        if (!this.$dateLabelsMajor) return;
+        if (!this.chart.$dateLabelsMajor) return;
 
         // Create or clear the controls container
-        if (!this.$controls) {
-            this.$controls = document.createElement('div');
-            this.$controls.classList.add('controls');
-            this.$dateLabelsMajor.prepend(this.$controls);
+        if (!this.chart.$controls) {
+            this.chart.$controls = document.createElement('div');
+            this.chart.$controls.classList.add('controls');
+            this.chart.$dateLabelsMajor.prepend(this.chart.$controls);
         }
-        this.$controls.innerHTML = '';
+        this.chart.$controls.innerHTML = '';
 
         // View mode select
         if (this.options.view_mode_select) {
@@ -336,7 +359,7 @@ export default class Gantt {
             $select.addEventListener('change', () => {
                 this.changeViewMode($select.value, true);
             });
-            this.$controls.appendChild($select);
+            this.chart.$controls.appendChild($select);
         }
 
         // Today button
@@ -345,7 +368,7 @@ export default class Gantt {
             $todayButton.classList.add('today-button');
             $todayButton.textContent = 'Today';
             $todayButton.onclick = () => this.scrollToNow();
-            this.$controls.prepend($todayButton);
+            this.chart.$controls.prepend($todayButton);
         }
     }
 
@@ -366,7 +389,7 @@ export default class Gantt {
         this.#events.off(name, fn);
     }
 
-    emit(name, payload) {
+    #emit(name, payload) {
         this.#events.emit(name, payload);
     }
 }

@@ -7,12 +7,12 @@ import { createSVG } from './svg_utils';
  */
 export default class Arrow {
     /**
-     * @param {Gantt} gantt - Reference to the Gantt instance
+     * @param {Chart} chart - The owning chart
      * @param {Bar} fromBar - The predecessor bar (dependency)
      * @param {Bar} toBar - The dependent bar
      */
-    constructor(gantt, fromBar, toBar) {
-        this.gantt = gantt;
+    constructor(chart, fromBar, toBar) {
+        this.chart = chart;
         this.fromBar = fromBar;
         this.toBar = toBar;
 
@@ -22,8 +22,8 @@ export default class Arrow {
 
     calculatePath() {
         const { fromBar, toBar } = this;
-        const padding = this.gantt.options.padding;
-        const curve = this.gantt.options.arrow_curve;
+        const padding = this.chart.options.padding;
+        const curve = this.chart.options.arrow_curve;
 
         // Start point: bottom center of fromBar, adjusted left if needed
         let startX = fromBar.$bar.getX() + fromBar.$bar.getWidth() / 2;
