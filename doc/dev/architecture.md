@@ -25,21 +25,37 @@ Converts between the readable, JSON-safe form and parsed entries.
 - `parseState(spec)` → `{ timeZone, entries, problems }`; `formatState(state)` → `StateSpec`. Invalid entries are skipped and reported; an invalid `timeZone` falls back to UTC.
 - `parseEntry(spec, timeZone)` → `{ entry }` or `{ problem }`; `formatEntry(entry, timeZone)`.
 - Entry fields: `id`, `name`, `kind` (`'task'`), `progress` (0-100), `display`, and one slot given inline (`effort`, `from`, `until`) or several in `planned: [...]`.
-- Bounds: `from` / `until` take a time (any `Temporal` type, ISO string, plain date) or a reference `'A.end'` / `'A.start'`; a list combines several, and an entry starts at the latest `from` bound. Every slot needs at least one fixed `from` time (`missing-start` otherwise). `until` at local midnight is inclusive (covers that day). `effort` is a duration (`'3h'`, `'1d 2h'`, `'PT3H'`).
+- Bounds: `from` / `until` take a time (any `Temporal` type, ISO string, plain date) or a reference `'A.end'` / `'A.start'`; a list combines several, and an entry starts at the latest `from` bound. Every slot needs at least one fixed `from` time (`missing-start` otherwise). `until` at local midnight is inclusive (covers that day). `effort` is a positive duration (`'3h'`, `'1d 2h'`, `'PT3H'`).
 - `values.js` holds the value converters (`parseTime`, `parseUntil`, `parseBound`, `formatEffort`, …).
 
 ### Core: `src/core/`
 
 `Core` facades State, Planner and Scheduler and emits `change` / `reject`. No DOM.
 
-- `State`: `timeZone` and `entries`, with `entry(id)`, `replaceAll`, `add`, `replace`, `remove`, `dependents(id)`, `dependencies()` (`{ from, to }` pairs, the arrows), `extent()`, and `order()`.
-    - `order()` returns `{ order, cyclic, members, blocked }`: a topological order of the references; `members` are the entries on a cycle, `blocked` the entries merely depending on one.
-    - `scheduledStart(entry)` / `scheduledEnd(entry)` read the first and last scheduled slot.
+- `State`: `timeZone` (default `DEFAULT_TIME_ZONE`, UTC) and `entries`, with `entry(id)`, `replaceAll`, `add`, `replace`, `remove`, `dependents(id)`, `dependencies()` (`{ from, to }` pairs, the arrows; a self-reference draws none), `extent()`, and `order()`.
+    - `order()` returns `{ order, cyclic, members, blocked }`: a topological order of the references; `members` are the entries in or between cycles, `blocked` the entries merely depending on them.
+- `scheduledStart(entry)` / `scheduledEnd(entry)`: module functions (exported from `core/index.js`, not State methods) reading the first and last scheduled slot.
 - `Planner`: the only writer of `planned` and `progress`. `apply(edit)` grants or rejects.
-    - Edits: `add`, `update`, `remove`, `progress`, `move`, `resize` (`{ type, id, from?, effort? }`).
-    - Rejections `{ code, message, ids }`: `duplicate-entry`, `unknown-entry`, `unknown-ref`, `cycle` (only for cycles the edit would newly create), `non-positive-effort`, `before-reference` (a `move` / `resize` start before a `from` reference).
+    - Edits:
+        - `move { id, from }`: `from` an `Instant`
+        - `resize { id, from?, effort? }`: at least one; `from` an `Instant`, `effort` a `Duration`
+        - `progress { id, progress }`: a finite number, clamped to 0-100
+        - `add { entry }`, `update { id, entry }`: parsed entries; `update` cannot change the id
+        - `remove { id }`: also drops the references to the removed entry from its dependents
+    - `move` and `resize` snap `from`; `resize` also snaps the end (`from + effort`) and stores the effort to the snapped end.
     - `snap(instant)` rounds to `snapDuration` (`setSnap`).
-    - `remove` drops the references to the removed entry from its dependents.
+
+Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejection }`.
+
+| Code                                              | From    | When                                                                            |
+| ------------------------------------------------- | ------- | ------------------------------------------------------------------------------- |
+| `invalid-spec`                                    | facade  | an `EntrySpec`, `from`, `effort` or `progress` value of the edit does not parse |
+| `invalid-edit`                                    | Planner | malformed edit: unknown type, missing or wrongly typed field                    |
+| `unknown-entry`, `duplicate-entry`, `unknown-ref` | Planner | as named                                                                        |
+| `cycle`                                           | Planner | `add` / `update` would create a new cycle (existing ones are load problems)     |
+| `non-positive-effort`                             | Planner | effort ≤ 0, also after snapping a resize                                        |
+| `before-reference`                                | Planner | a `move` / `resize` start before a `from` reference                             |
+
 - `schedule(state)` (Scheduler): the only writer of `scheduled`. Forward only: an entry starts at the latest of its `from` bounds and lasts its effort (`addDuration` in the state's time zone). Returns `{ changed, problems }` with problems `unknown-ref`, `missing-start`, `late` (end after an `until` bound) and `cycle`. Dependents follow a later predecessor and return to their own `from` when it moves back.
 - `snap(instant, duration, timeZone)`: calendar-aligned rounding by an ordered rule table (`snap.js`).
 - `Emitter` (`events.js`): `on`, `off`, `emit`.
@@ -57,7 +73,7 @@ Converts between the readable, JSON-safe form and parsed entries.
 
 #### Viewport: coordinate authority
 
-- `dateToX(instant)`, `xToDate(px)`, `pxFromDuration`, `durationFromPx`, `pxBetweenDates`.
+- `dateToX(instant)`, `xToDate(px)`.
 - Coordinates: `anchorDate` (earliest scheduled start, floored to the step unit) maps to `svgCenterPx` (10 000). The SVG is a fixed `2 × svgCenterPx` wide; native scrolling stays untouched.
 - Scale: `msPerPixel` from column width and step (`setScale`).
 - Buffer policy: the pixel range `[scrollLeft − margin, scrollLeft + clientWidth + margin]` (margin = 2 × clientWidth) that should hold grid elements; `needsBufferUpdate` triggers when less than half a viewport of margin remains.
@@ -68,7 +84,7 @@ Background, rows, headers (major/minor labels), ticks, holiday and ignored-regio
 
 #### Bars
 
-`Bars` owns the collection and drag state (`dragging`) and binds drag, resize and progress events. During a drag it previews positions with `core.snap`; on drop it sends one request (`move` / `resize` / `progress`) to the core. `Bar` is purely visual: positions come from Viewport and it never mutates entries. A rejected request puts the bar back.
+`Bars` owns the collection and drag state and binds drag, resize and progress events. During a drag it previews positions with `core.snap`; on drop it sends one request (`move` / `resize` / `progress`) to the core. `Bar` is purely visual: positions come from Viewport and it never mutates entries. A rejected request puts the bar back.
 
 #### Arrows, Popup
 
@@ -78,16 +94,16 @@ Background, rows, headers (major/minor labels), ticks, holiday and ignored-regio
 
 `Gantt(wrapper, stateSpec, options)` creates the Core and the Chart, parses specs, and keeps options and view modes. Coordinates; does not implement.
 
-- State: `setState(stateSpec)` (replace everything, returns `{ problems }`), `getState()` (`StateSpec`), `request(edit)` (add / update / remove / progress / move / resize; `add` and `update` carry an `EntrySpec`, a partial `update` is merged onto the current entry; returns `{ granted, ... }`).
+- State: `setState(stateSpec)` (replace everything, returns `{ problems }`), `getState()` (`StateSpec`), `request(edit)` (the Planner's edit shapes, but `add` and `update` carry an `EntrySpec`, a partial `update` is merged onto the current entry, and `from` / `effort` may be spec values; returns `{ granted, ... }`).
 - Chart: `updateOptions`, `changeViewMode`, `scrollToDate`, `scrollToNow`.
 - Events (`on`, `off`): `change` (`{ changed, problems }`), `reject` (`{ edit, rejection }`), `click`, `double_click`, `hover`, `view_change`.
 - Functional configuration: options, view mode, language, date format, ignored dates (`config.ignored_function`, `config.ignored_dates`); view-mode select and today button (`renderControls`).
 
 ## Data flow
 
-**Load:** spec → `parseState` → `Core.load({ timeZone, entries })` → `schedule` → `change` event → facade renders the chart.
+**Load:** spec → `parseState` (validates; invalid entries skipped with a problem) → `Core.load({ timeZone, entries })` (trusts them) → `schedule` → core `change` → the facade holds it (no `chart.refresh` while rebuilding) → `changeViewMode()` renders the chart → the facade emits `change`.
 
-**Edit / drag:** `Bars` previews with `core.snap` → on drop `core.request(edit)` → Planner grants or rejects → granted: `schedule` → `change` (`changed` ids) → facade `chart.refresh(changed)`, or a full render after `add` / `remove` / `update`; rejected: `reject` event → bar returns to its scheduled position.
+**Edit / drag:** `Bars` previews with `core.snap` → on drop `core.request(edit)` → Planner grants or rejects → granted: `schedule` → `change` (`changed` ids) → facade `chart.refresh(changed)` then emits `change`, or after `add` / `remove` / `update` a full render, then `change`; rejected: `reject` event → bar returns to its scheduled position.
 
 **Render:** Chart `setup()` (Viewport, Grid, Bars, Arrows) → `render()`: background → bars → arrows → initial buffer → `grid.renderRange` → current-date marker.
 

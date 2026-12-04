@@ -112,6 +112,27 @@ Spec and edit errors are `{ code, message, ids }`: a non-object `StateSpec`, an 
 - Why: a host feeding user data should not need try/catch around a chart; one bad entry should not hide the rest.
 - Rejected: throwing on invalid specs.
 
+### Load validation lives in the spec layer; `Core.load` trusts its entries
+
+`parseEntry` rejects everything a loaded entry must not carry, including a non-positive `effort` (`invalid-spec`); the entry is skipped. `Core.load` writes the entries it gets without checking them.
+
+- Why: the core takes parsed entries only (see above), so the spec layer is the one place that sees the raw input; checking again in `load` would duplicate the Planner's rules for a path that never receives specs.
+- Rejected: running each loaded entry through the Planner (`load` would reject instead of reporting, and a cycle or unknown reference must load to be shown as a problem).
+
+### Malformed edits are rejected as `invalid-edit`
+
+The Planner rejects an edit with an unknown type, a missing field or a wrongly typed value (`from` not an `Instant`, `effort` not a `Duration`, `progress` not a finite number) with `invalid-edit`. The facade parses `from`, `effort` and `progress` first and reports values that do not parse as `invalid-spec`; missing values reach the Planner.
+
+- Why: a bad edit from a direct `Core` user must neither throw nor store a value the Scheduler cannot use. `invalid-spec` names input the spec layer could not read; `invalid-edit` names an edit object of the wrong shape.
+- Rejected: reusing `invalid-spec` in the core (the core knows no specs); throwing on unknown edit types.
+
+### The Planner snaps the end of a resize
+
+A `resize` snaps `from` and also `from + effort` (in `state.timeZone`); it stores the effort from the start to the snapped end. An effort that snaps to zero is `non-positive-effort`.
+
+- Why: every `move` / `resize` is snapped, and the drag preview already snaps the end; storing the raw effort left bars ending between snap boundaries.
+- Rejected: snapping the effort as a duration (a day-long snap would not align the end to midnight when the start is not on one).
+
 ### `durationBetween` counts forward
 
 It uses `start.until(end, { largestUnit: 'day' })`, not `end.since(start)`.
@@ -169,7 +190,7 @@ Not decided in detail; the direction is agreed. Built in four steps, each design
 - **Context**: `{ id, name, availability: TimeSet = always, capacity = ∞ }`. A project, a person and a room are all contexts; a task lists several (`contexts: [ids]`). Only finite capacity competes for time. Allowed time for a task = its window ∩ the availability of its contexts. The renderer may group rows by context or hatch a context's unavailable time.
 - **Scheduler pipeline:** exact propagation (earliest / latest, slack, conflicts, critical path) → swappable policy (order choices) → fixed placement (fills effort into free capacity).
 - **Planner** is the only writer of `planned`, as Scheduler is of `scheduled`: drags and API edits are requests it grants or rejects with a reason. A drag that contradicts a reference (B before A's end when B starts after A) is rejected.
-- Dependents follow a later predecessor but stay put when it moves earlier (their own `from` still holds). Options for Planner and Scheduler policies may come later.
+- Dependents follow a later predecessor and move back with it when it moves earlier, down to their own fixed `from` and no further. Options for Planner and Scheduler policies may come later.
 - Deferred: `offset: 'auto'` between references (produced inconsistent results); capacity varying over time; nested contexts; Mermaid-like sections in the renderer.
 - Rejected: one generic "timeslot" entity for tasks and availability (supply and demand share the interval shape, not their fields; they meet in time sets and in fixed appointments). Calling contexts "tracks" or "resources" (a project is not a resource; a person is not a track).
 - Supersedes the three-layer task model (`constraints` / `overrides` / `state` with `pinned`).
