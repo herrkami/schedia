@@ -87,7 +87,7 @@ Dependency arrows indexed by source and target task; task detail popup.
 
 ## Utilities
 
-- `src/temporal_utils.js`: parsing with fallbacks, the short duration format (`1d`, `2h`, `30min`; ISO 8601 planned), arithmetic (`add`, `diff`, `floor`), relative offsets, multi-language formatting. Re-exports `Temporal` from `temporal-polyfill`.
+- `src/temporal_utils.js`: parsing with fallbacks, durations in short format (`1d`, `2h`, `30min`, compound `1d 2h`) or ISO 8601, arithmetic (`add`, `diff`, `floor`), relative offsets, multi-language formatting. Re-exports `Temporal` from `temporal-polyfill`.
 - `src/svg_utils.js`: SVG element creation, DOM helpers (`$`), animation.
 - `src/defaults.js`: view modes (Hour, Quarter Day, Half Day, Day, Week, Month, Year) and default options.
 
