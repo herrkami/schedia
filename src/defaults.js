@@ -1,4 +1,11 @@
-import { toPlainDateTime, ensureInstant, add, format, formatDatetime, formatDuration } from './temporal_utils';
+import {
+    toPlainDateTime,
+    ensureInstant,
+    add,
+    format,
+    formatDatetime,
+    formatDuration,
+} from './temporal_utils';
 
 function getDecade(instant) {
     const pdt = toPlainDateTime(ensureInstant(instant));
@@ -11,7 +18,11 @@ function formatWeek(instant, lastInstant, lang) {
     let endOfWeek = add(instant, 6, 'day');
     const endPdt = toPlainDateTime(endOfWeek);
     let endFormat = endPdt.month !== pdt.month ? 'D MMM' : 'D';
-    let beginFormat = !lastInstant || toPlainDateTime(ensureInstant(lastInstant)).month !== pdt.month ? 'D MMM' : 'D';
+    let beginFormat =
+        !lastInstant ||
+        toPlainDateTime(ensureInstant(lastInstant)).month !== pdt.month
+            ? 'D MMM'
+            : 'D';
     return `${format(instant, beginFormat, lang)} - ${format(endOfWeek, endFormat, lang)}`;
 }
 
@@ -23,7 +34,9 @@ const DEFAULT_VIEW_MODES = [
         minor_label: 'HH',
         major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
-            const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
+            const lastPdt = lastInstant
+                ? toPlainDateTime(ensureInstant(lastInstant))
+                : null;
             return !lastPdt || pdt.day !== lastPdt.day
                 ? format(instant, 'D MMMM', lang)
                 : '';
@@ -37,7 +50,9 @@ const DEFAULT_VIEW_MODES = [
         minor_label: 'HH',
         major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
-            const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
+            const lastPdt = lastInstant
+                ? toPlainDateTime(ensureInstant(lastInstant))
+                : null;
             return !lastPdt || pdt.day !== lastPdt.day
                 ? format(instant, 'D MMM', lang)
                 : '';
@@ -51,7 +66,9 @@ const DEFAULT_VIEW_MODES = [
         minor_label: 'HH',
         major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
-            const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
+            const lastPdt = lastInstant
+                ? toPlainDateTime(ensureInstant(lastInstant))
+                : null;
             return !lastPdt || pdt.day !== lastPdt.day
                 ? !lastPdt || pdt.month !== lastPdt.month
                     ? format(instant, 'D MMM', lang)
@@ -66,14 +83,18 @@ const DEFAULT_VIEW_MODES = [
         date_format: 'YYYY-MM-DD',
         minor_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
-            const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
+            const lastPdt = lastInstant
+                ? toPlainDateTime(ensureInstant(lastInstant))
+                : null;
             return !lastPdt || pdt.day !== lastPdt.day
                 ? format(instant, 'D', lang)
                 : '';
         },
         major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
-            const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
+            const lastPdt = lastInstant
+                ? toPlainDateTime(ensureInstant(lastInstant))
+                : null;
             return !lastPdt || pdt.month !== lastPdt.month
                 ? format(instant, 'MMMM', lang)
                 : '';
@@ -91,7 +112,9 @@ const DEFAULT_VIEW_MODES = [
         minor_label: formatWeek,
         major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
-            const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
+            const lastPdt = lastInstant
+                ? toPlainDateTime(ensureInstant(lastInstant))
+                : null;
             return !lastPdt || pdt.month !== lastPdt.month
                 ? format(instant, 'MMMM', lang)
                 : '';
@@ -110,7 +133,9 @@ const DEFAULT_VIEW_MODES = [
         minor_label: 'MMMM',
         major_label: (instant, lastInstant, lang) => {
             const pdt = toPlainDateTime(ensureInstant(instant));
-            const lastPdt = lastInstant ? toPlainDateTime(ensureInstant(lastInstant)) : null;
+            const lastPdt = lastInstant
+                ? toPlainDateTime(ensureInstant(lastInstant))
+                : null;
             return !lastPdt || pdt.year !== lastPdt.year
                 ? format(instant, 'YYYY', lang)
                 : '';
@@ -127,7 +152,9 @@ const DEFAULT_VIEW_MODES = [
         column_width: 120,
         date_format: 'YYYY',
         major_label: (instant, lastInstant, _lang) =>
-            !lastInstant || getDecade(instant) !== getDecade(lastInstant) ? getDecade(instant) : '',
+            !lastInstant || getDecade(instant) !== getDecade(lastInstant)
+                ? getDecade(instant)
+                : '',
         minor_label: 'YYYY',
         snap_at: '30d',
     },
@@ -170,10 +197,10 @@ const DEFAULT_OPTIONS = {
         // Calculate precise duration using Temporal Duration
         const taskEnd = toPlainDateTime(ctx.task.end);
         const taskStart = toPlainDateTime(ctx.task.start);
-        const precise_duration = formatDuration(
-            taskEnd.since(taskStart),
-            { showMilliseconds: false, maxUnits: 4 },
-        );
+        const precise_duration = formatDuration(taskEnd.since(taskStart), {
+            showMilliseconds: false,
+            maxUnits: 4,
+        });
 
         let details = `<strong>Start:</strong> ${start_time}<br/>`;
         details += `<strong>End:</strong> ${end_time}<br/>`;

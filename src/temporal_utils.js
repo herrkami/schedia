@@ -80,15 +80,15 @@ export function parseDuration(durationStr) {
     const unit = matches[2];
 
     const unitMap = {
-        'y': { years: value },
-        'mo': { months: value },
-        'm': { months: value },
-        'w': { weeks: value },
-        'd': { days: value },
-        'h': { hours: value },
-        'min': { minutes: value },
-        's': { seconds: value },
-        'ms': { milliseconds: value },
+        y: { years: value },
+        mo: { months: value },
+        m: { months: value },
+        w: { weeks: value },
+        d: { days: value },
+        h: { hours: value },
+        min: { minutes: value },
+        s: { seconds: value },
+        ms: { milliseconds: value },
     };
 
     return Temporal.Duration.from(unitMap[unit] || { days: 1 });
@@ -112,15 +112,15 @@ export function parseDurationString(durationStr) {
     const unitAbbrev = matches[2];
 
     const unitMap = {
-        'y': 'year',
-        'mo': 'month',
-        'm': 'month',
-        'w': 'week',
-        'd': 'day',
-        'h': 'hour',
-        'min': 'minute',
-        's': 'second',
-        'ms': 'millisecond',
+        y: 'year',
+        mo: 'month',
+        m: 'month',
+        w: 'week',
+        d: 'day',
+        h: 'hour',
+        min: 'minute',
+        s: 'second',
+        ms: 'millisecond',
     };
 
     return { value, unit: unitMap[unitAbbrev] || 'day' };
@@ -134,7 +134,11 @@ export function parseDurationString(durationStr) {
  * @param {RegExp} timeSeparator
  * @returns {Temporal.Instant}
  */
-export function parseInstant(input, dateSeparator = '-', timeSeparator = /[.:]/) {
+export function parseInstant(
+    input,
+    dateSeparator = '-',
+    timeSeparator = /[.:]/,
+) {
     if (input instanceof Temporal.Instant) {
         return input;
     }
@@ -154,7 +158,10 @@ export function parseInstant(input, dateSeparator = '-', timeSeparator = /[.:]/)
         if (normalized.includes('T') || normalized.includes('Z')) {
             try {
                 // If it looks like an instant (has Z or timezone offset)
-                if (normalized.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(normalized)) {
+                if (
+                    normalized.endsWith('Z') ||
+                    /[+-]\d{2}:\d{2}$/.test(normalized)
+                ) {
                     return Temporal.Instant.from(normalized);
                 }
                 // Otherwise parse as PlainDateTime and convert
@@ -168,7 +175,10 @@ export function parseInstant(input, dateSeparator = '-', timeSeparator = /[.:]/)
         // Manual parsing for custom formats
         const parts = input.trim().split(' ');
         const dateParts = parts[0].split(dateSeparator).map(Number);
-        const timeParts = parts[1] && parts[1].trim() ? parts[1].split(timeSeparator).map(Number) : [];
+        const timeParts =
+            parts[1] && parts[1].trim()
+                ? parts[1].split(timeSeparator).map(Number)
+                : [];
 
         const year = dateParts[0];
         const month = dateParts[1] || 1;
@@ -179,7 +189,13 @@ export function parseInstant(input, dateSeparator = '-', timeSeparator = /[.:]/)
         const millisecond = timeParts[3] || 0;
 
         const pdt = Temporal.PlainDateTime.from({
-            year, month, day, hour, minute, second, millisecond
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            millisecond,
         });
         return pdt.toZonedDateTime(DEFAULT_TIMEZONE).toInstant();
     }
@@ -232,7 +248,9 @@ export function add(instant, qty, scale) {
 
     // Build duration object with pluralized key
     const pluralScale = scale.endsWith('s') ? scale : scale + 's';
-    const duration = Temporal.Duration.from({ [pluralScale]: parseInt(qty, 10) });
+    const duration = Temporal.Duration.from({
+        [pluralScale]: parseInt(qty, 10),
+    });
 
     const newPdt = pdt.add(duration);
     return toInstant(newPdt);
@@ -250,20 +268,40 @@ export function floor(instant, scale) {
     let truncated;
     switch (scale) {
         case 'year':
-            truncated = pdt.with({ month: 1, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0 });
+            truncated = pdt.with({
+                month: 1,
+                day: 1,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                millisecond: 0,
+            });
             break;
         case 'month':
-            truncated = pdt.with({ day: 1, hour: 0, minute: 0, second: 0, millisecond: 0 });
+            truncated = pdt.with({
+                day: 1,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                millisecond: 0,
+            });
             break;
         case 'week': {
             // Get to start of week (assuming Monday is first day)
             const dayOfWeek = pdt.dayOfWeek; // 1 = Monday, 7 = Sunday
             const daysToSubtract = dayOfWeek - 1;
-            truncated = pdt.subtract({ days: daysToSubtract }).with({ hour: 0, minute: 0, second: 0, millisecond: 0 });
+            truncated = pdt
+                .subtract({ days: daysToSubtract })
+                .with({ hour: 0, minute: 0, second: 0, millisecond: 0 });
             break;
         }
         case 'day':
-            truncated = pdt.with({ hour: 0, minute: 0, second: 0, millisecond: 0 });
+            truncated = pdt.with({
+                hour: 0,
+                minute: 0,
+                second: 0,
+                millisecond: 0,
+            });
             break;
         case 'hour':
             truncated = pdt.with({ minute: 0, second: 0, millisecond: 0 });
@@ -304,25 +342,30 @@ export function now() {
  * @param {string} lang - Language code for month names
  * @returns {string}
  */
-export function format(instant, formatStr = 'YYYY-MM-DD HH:mm:ss.SSS', lang = 'en') {
+export function format(
+    instant,
+    formatStr = 'YYYY-MM-DD HH:mm:ss.SSS',
+    lang = 'en',
+) {
     const inst = ensureInstant(instant);
     const pdt = toPlainDateTime(inst);
 
     // Get localized month names directly from PlainDateTime
     const monthName = pdt.toLocaleString(lang, { month: 'long' });
-    const monthNameCapitalized = monthName.charAt(0).toUpperCase() + monthName.slice(1);
+    const monthNameCapitalized =
+        monthName.charAt(0).toUpperCase() + monthName.slice(1);
 
     const formatMap = {
-        'YYYY': String(pdt.year),
-        'MM': String(pdt.month).padStart(2, '0'),
-        'DD': String(pdt.day).padStart(2, '0'),
-        'D': String(pdt.day),
-        'HH': String(pdt.hour).padStart(2, '0'),
-        'mm': String(pdt.minute).padStart(2, '0'),
-        'ss': String(pdt.second).padStart(2, '0'),
-        'SSS': String(pdt.millisecond).padStart(3, '0'),
-        'MMMM': monthNameCapitalized,
-        'MMM': pdt.toLocaleString(lang, { month: 'short' }),
+        YYYY: String(pdt.year),
+        MM: String(pdt.month).padStart(2, '0'),
+        DD: String(pdt.day).padStart(2, '0'),
+        D: String(pdt.day),
+        HH: String(pdt.hour).padStart(2, '0'),
+        mm: String(pdt.minute).padStart(2, '0'),
+        ss: String(pdt.second).padStart(2, '0'),
+        SSS: String(pdt.millisecond).padStart(3, '0'),
+        MMMM: monthNameCapitalized,
+        MMM: pdt.toLocaleString(lang, { month: 'short' }),
     };
 
     let result = formatStr;
@@ -379,7 +422,10 @@ export function formatDuration(duration, options = {}) {
     } = options;
 
     // Handle zero duration
-    const sign = Temporal.Duration.compare(duration, Temporal.Duration.from({ seconds: 0 }));
+    const sign = Temporal.Duration.compare(
+        duration,
+        Temporal.Duration.from({ seconds: 0 }),
+    );
     if (sign === 0) return shortForm ? '0ms' : '0 milliseconds';
     if (sign < 0) return '-' + formatDuration(duration.negated(), options);
 
@@ -391,7 +437,15 @@ export function formatDuration(duration, options = {}) {
     });
 
     const parts = [];
-    const unitOrder = ['years', 'months', 'weeks', 'days', 'hours', 'minutes', 'seconds'];
+    const unitOrder = [
+        'years',
+        'months',
+        'weeks',
+        'days',
+        'hours',
+        'minutes',
+        'seconds',
+    ];
     if (showMilliseconds) unitOrder.push('milliseconds');
 
     for (const unit of unitOrder) {
@@ -400,7 +454,9 @@ export function formatDuration(duration, options = {}) {
             const singular = unit.slice(0, -1);
             const label = shortForm
                 ? UNIT_SHORT_FORMS[singular]
-                : (value === 1 ? singular : unit);
+                : value === 1
+                  ? singular
+                  : unit;
             const separator = shortForm ? '' : ' ';
             parts.push(`${value}${separator}${label}`);
         }
@@ -453,7 +509,9 @@ export function formatDatetime(instant, options = {}) {
     }
 
     if (showMilliseconds && milliseconds > 0) {
-        timeParts.push(`${milliseconds} ${milliseconds === 1 ? 'millisecond' : 'milliseconds'}`);
+        timeParts.push(
+            `${milliseconds} ${milliseconds === 1 ? 'millisecond' : 'milliseconds'}`,
+        );
     }
 
     if (maxTimeUnits && timeParts.length > maxTimeUnits) {
@@ -462,7 +520,12 @@ export function formatDatetime(instant, options = {}) {
 
     // Handle special cases - when all time components are zero
     if (timeParts.length === 0) {
-        if (hours === 0 && minutes === 0 && seconds === 0 && milliseconds === 0) {
+        if (
+            hours === 0 &&
+            minutes === 0 &&
+            seconds === 0 &&
+            milliseconds === 0
+        ) {
             timeParts.push('midnight');
         } else if (showMilliseconds) {
             timeParts.push('0 milliseconds');

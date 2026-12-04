@@ -48,19 +48,41 @@ export default class Arrow {
         if (toBar.$bar.getX() <= fromBar.$bar.getX() + padding) {
             // Complex path: need to go around
             this.path = this.computeComplexPath(
-                startX, startY, endX, endY,
-                padding, curve, fromIsBelowTo, clockwise, toBar
+                startX,
+                startY,
+                endX,
+                endY,
+                padding,
+                curve,
+                fromIsBelowTo,
+                clockwise,
+                toBar,
             );
         } else {
             // Simple path: direct vertical then horizontal
             this.path = this.computeSimplePath(
-                startX, startY, endX, endY,
-                curve, fromIsBelowTo, clockwise
+                startX,
+                startY,
+                endX,
+                endY,
+                curve,
+                fromIsBelowTo,
+                clockwise,
             );
         }
     }
 
-    computeComplexPath(startX, startY, endX, endY, padding, curve, fromIsBelowTo, clockwise, toBar) {
+    computeComplexPath(
+        startX,
+        startY,
+        endX,
+        endY,
+        padding,
+        curve,
+        fromIsBelowTo,
+        clockwise,
+        toBar,
+    ) {
         let adjustedCurve = curve;
         let down1 = padding / 2 - adjustedCurve;
 
@@ -87,7 +109,15 @@ export default class Arrow {
             l -5 5`;
     }
 
-    computeSimplePath(startX, startY, endX, endY, curve, fromIsBelowTo, clockwise) {
+    computeSimplePath(
+        startX,
+        startY,
+        endX,
+        endY,
+        curve,
+        fromIsBelowTo,
+        clockwise,
+    ) {
         let adjustedCurve = curve;
 
         if (endX < startX + adjustedCurve) {
@@ -95,7 +125,9 @@ export default class Arrow {
         }
 
         // Offset positions the vertical line endpoint so the arc lands at the right Y
-        const offset = fromIsBelowTo ? endY + adjustedCurve : endY - adjustedCurve;
+        const offset = fromIsBelowTo
+            ? endY + adjustedCurve
+            : endY - adjustedCurve;
 
         return `
             M ${startX} ${startY}

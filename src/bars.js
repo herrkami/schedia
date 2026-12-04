@@ -84,7 +84,8 @@ export default class Bars {
      * @returns {{ minBarStartPx: number, maxBarStartPx: number, maxBarEndPx: number }}
      */
     getExtentsPx() {
-        if (!this._bars.length) return { minBarStartPx: 0, maxBarStartPx: 0, maxBarEndPx: 0 };
+        if (!this._bars.length)
+            return { minBarStartPx: 0, maxBarStartPx: 0, maxBarEndPx: 0 };
 
         let { x, width } = this._bars[0].group.getBBox();
         let minBarStartPx = x;
@@ -95,7 +96,8 @@ export default class Bars {
             const bbox = bar.group.getBBox();
             if (bbox.x < minBarStartPx) minBarStartPx = bbox.x;
             if (bbox.x > maxBarStartPx) maxBarStartPx = bbox.x;
-            if (bbox.x + bbox.width > maxBarEndPx) maxBarEndPx = bbox.x + bbox.width;
+            if (bbox.x + bbox.width > maxBarEndPx)
+                maxBarEndPx = bbox.x + bbox.width;
         }
 
         return { minBarStartPx, maxBarStartPx, maxBarEndPx };
@@ -318,7 +320,8 @@ export default class Bars {
         $.on(svg, 'mousemove', (e) => {
             if (!progressState) return;
 
-            const { $bar_progress, startX, owidth, minDx, maxDx, bar } = progressState;
+            const { $bar_progress, startX, owidth, minDx, maxDx, bar } =
+                progressState;
             const currentX = e.offsetX || e.layerX;
             let dx = currentX - startX;
 

@@ -1,5 +1,12 @@
 import { $, createSVG } from './svg_utils';
-import { parseInstant, ensureInstant, floor, isRelativeOffset, applyRelativeOffset, Temporal } from './temporal_utils';
+import {
+    parseInstant,
+    ensureInstant,
+    floor,
+    isRelativeOffset,
+    applyRelativeOffset,
+    Temporal,
+} from './temporal_utils';
 import Arrows from './arrows';
 import Bars from './bars';
 import Grid from './grid';
@@ -45,8 +52,8 @@ export default class Chart {
         this.popup = null;
 
         // Date limits configuration - scroll limits
-        this.dateLimitsConfig = null;  // Raw config (may contain relative offsets)
-        this.dateLimits = { minDate: undefined, maxDate: undefined };  // Resolved absolute limits
+        this.dateLimitsConfig = null; // Raw config (may contain relative offsets)
+        this.dateLimits = { minDate: undefined, maxDate: undefined }; // Resolved absolute limits
 
         // Major label elements for scroll tracking
         this.majorLabels = [];
@@ -79,7 +86,7 @@ export default class Chart {
         } else {
             throw new TypeError(
                 'Frappe Gantt only supports usage of a string CSS selector,' +
-                " HTML DOM element or SVG DOM element for the 'element' parameter",
+                    " HTML DOM element or SVG DOM element for the 'element' parameter",
             );
         }
 
@@ -142,14 +149,17 @@ export default class Chart {
         if (this.hasRelativeDateLimits() && options.taskExtent) {
             this.resolveDateLimits(
                 options.taskExtent.earliestStart,
-                options.taskExtent.latestEnd
+                options.taskExtent.latestEnd,
             );
         }
 
         // Set up viewport (pure coordinate calculator).
         // anchorDate = content start (floored earliest task date).
         // This places the first task at pixel svgCenterPx.
-        const anchorDate = floor(options.taskExtent.earliestStart, this._stepConfig.unit);
+        const anchorDate = floor(
+            options.taskExtent.earliestStart,
+            this._stepConfig.unit,
+        );
         this.setupViewport({
             anchorDate,
             columnWidthPx: options.columnWidth,
@@ -183,7 +193,7 @@ export default class Chart {
             this.viewport.setScale(
                 options.columnWidthPx,
                 options.stepInterval,
-                options.stepUnit
+                options.stepUnit,
             );
             this.viewport.setAnchorDate(options.anchorDate);
         } else {
@@ -245,12 +255,16 @@ export default class Chart {
         // Resolve absolute limits now; relative limits will be resolved later
         if (this.dateLimitsConfig.min !== undefined) {
             if (!this._isRelativeDateLimit(this.dateLimitsConfig.min)) {
-                this.dateLimits.minDate = ensureInstant(this.dateLimitsConfig.min);
+                this.dateLimits.minDate = ensureInstant(
+                    this.dateLimitsConfig.min,
+                );
             }
         }
         if (this.dateLimitsConfig.max !== undefined) {
             if (!this._isRelativeDateLimit(this.dateLimitsConfig.max)) {
-                this.dateLimits.maxDate = ensureInstant(this.dateLimitsConfig.max);
+                this.dateLimits.maxDate = ensureInstant(
+                    this.dateLimitsConfig.max,
+                );
             }
         }
     }
@@ -269,8 +283,10 @@ export default class Chart {
      */
     hasRelativeDateLimits() {
         if (!this.dateLimitsConfig) return false;
-        return this._isRelativeDateLimit(this.dateLimitsConfig.min) ||
-            this._isRelativeDateLimit(this.dateLimitsConfig.max);
+        return (
+            this._isRelativeDateLimit(this.dateLimitsConfig.min) ||
+            this._isRelativeDateLimit(this.dateLimitsConfig.max)
+        );
     }
 
     /**
@@ -282,10 +298,16 @@ export default class Chart {
         if (!this.dateLimitsConfig) return;
 
         if (this._isRelativeDateLimit(this.dateLimitsConfig.min)) {
-            this.dateLimits.minDate = applyRelativeOffset(this.dateLimitsConfig.min, earliestStart);
+            this.dateLimits.minDate = applyRelativeOffset(
+                this.dateLimitsConfig.min,
+                earliestStart,
+            );
         }
         if (this._isRelativeDateLimit(this.dateLimitsConfig.max)) {
-            this.dateLimits.maxDate = applyRelativeOffset(this.dateLimitsConfig.max, latestEnd);
+            this.dateLimits.maxDate = applyRelativeOffset(
+                this.dateLimitsConfig.max,
+                latestEnd,
+            );
         }
     }
 
@@ -294,7 +316,10 @@ export default class Chart {
      * @returns {boolean}
      */
     hasNoDateLimits() {
-        return this.dateLimitsConfig === null || this.dateLimitsConfig === undefined;
+        return (
+            this.dateLimitsConfig === null ||
+            this.dateLimitsConfig === undefined
+        );
     }
 
     // =========================================================================
@@ -374,7 +399,7 @@ export default class Chart {
         this.grid.renderCurrentDateMarker();
 
         this.majorLabels = Array.from(
-            this.$container.querySelectorAll('.label-major')
+            this.$container.querySelectorAll('.label-major'),
         );
     }
 
@@ -435,14 +460,16 @@ export default class Chart {
 
         if ($el) {
             const next_date = this.viewport.xToDate(
-                this.$container.scrollLeft + $el.clientWidth
+                this.$container.scrollLeft + $el.clientWidth,
             );
             current_label = gantt.config.view_mode.major_label(
                 next_date,
                 null,
                 gantt.options.language,
             );
-            $el = this.majorLabels.find((el) => el.textContent === current_label);
+            $el = this.majorLabels.find(
+                (el) => el.textContent === current_label,
+            );
         }
 
         if ($el) {
@@ -546,7 +573,9 @@ export default class Chart {
     _onBufferScroll() {
         if (!this.viewport.needsBufferUpdate(this.$container)) return;
 
-        const { oldRange, newRange } = this.viewport.updateBufferRange(this.$container);
+        const { oldRange, newRange } = this.viewport.updateBufferRange(
+            this.$container,
+        );
         const viewport = this.viewport;
 
         // Remove elements outside the new buffer
@@ -572,7 +601,9 @@ export default class Chart {
 
         // Left delta: new buffer extends further left than old
         if (newRange.startPx < oldRange.startPx) {
-            const exclusiveEnd = Temporal.Instant.fromEpochMilliseconds(oldStartMs - 1);
+            const exclusiveEnd = Temporal.Instant.fromEpochMilliseconds(
+                oldStartMs - 1,
+            );
             if (Temporal.Instant.compare(newStartDate, exclusiveEnd) <= 0) {
                 this.grid.renderRange(newStartDate, exclusiveEnd);
             }
@@ -580,7 +611,9 @@ export default class Chart {
 
         // Right delta: new buffer extends further right than old
         if (newRange.endPx > oldRange.endPx) {
-            const exclusiveStart = Temporal.Instant.fromEpochMilliseconds(oldEndMs + 1);
+            const exclusiveStart = Temporal.Instant.fromEpochMilliseconds(
+                oldEndMs + 1,
+            );
             if (Temporal.Instant.compare(exclusiveStart, newEndDate) <= 0) {
                 this.grid.renderRange(exclusiveStart, newEndDate);
             }
@@ -591,7 +624,7 @@ export default class Chart {
 
         // Update major labels reference (labels may have changed)
         this.majorLabels = Array.from(
-            this.$container.querySelectorAll('.label-major')
+            this.$container.querySelectorAll('.label-major'),
         );
     }
 
@@ -613,16 +646,22 @@ export default class Chart {
                 null,
                 gantt.options.language,
             );
-            let $el = this.majorLabels.find((el) => el.textContent === currentLabel);
+            let $el = this.majorLabels.find(
+                (el) => el.textContent === currentLabel,
+            );
 
             if ($el) {
-                const nextDate = this.viewport.xToDate(scrollLeftPx + $el.clientWidth);
+                const nextDate = this.viewport.xToDate(
+                    scrollLeftPx + $el.clientWidth,
+                );
                 currentLabel = gantt.config.view_mode.major_label(
                     nextDate,
                     null,
                     gantt.options.language,
                 );
-                $el = this.majorLabels.find((el) => el.textContent === currentLabel);
+                $el = this.majorLabels.find(
+                    (el) => el.textContent === currentLabel,
+                );
             }
 
             if ($el && $el !== this.$current) {
@@ -636,19 +675,29 @@ export default class Chart {
             lastScrollLeftPx = scrollLeftPx;
 
             // Update adjust button visibility
-            const { minBarStartPx, maxBarStartPx, maxBarEndPx } = this.bars.getExtentsPx();
+            const { minBarStartPx, maxBarStartPx, maxBarEndPx } =
+                this.bars.getExtentsPx();
 
             if (scrollLeftPx > maxBarEndPx + 100) {
                 this.$adjust.innerHTML = '&larr;';
                 this.$adjust.classList.remove('hide');
                 this.$adjust.onclick = () => {
-                    this.$container.scrollTo({ left: maxBarStartPx, behavior: 'smooth' });
+                    this.$container.scrollTo({
+                        left: maxBarStartPx,
+                        behavior: 'smooth',
+                    });
                 };
-            } else if (scrollLeftPx + e.currentTarget.offsetWidth < minBarStartPx - 100) {
+            } else if (
+                scrollLeftPx + e.currentTarget.offsetWidth <
+                minBarStartPx - 100
+            ) {
                 this.$adjust.innerHTML = '&rarr;';
                 this.$adjust.classList.remove('hide');
                 this.$adjust.onclick = () => {
-                    this.$container.scrollTo({ left: minBarStartPx, behavior: 'smooth' });
+                    this.$container.scrollTo({
+                        left: minBarStartPx,
+                        behavior: 'smooth',
+                    });
                 };
             } else {
                 this.$adjust.classList.add('hide');

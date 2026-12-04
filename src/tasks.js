@@ -78,7 +78,8 @@ export class Task {
         else spec.start = this.start.toString();
 
         if (this._original.end) spec.end = this._original.end;
-        else if (this._original.duration) spec.duration = this._original.duration;
+        else if (this._original.duration)
+            spec.duration = this._original.duration;
         else spec.end = this.end.toString();
 
         if (this.dependencies.length > 0) {
@@ -152,7 +153,8 @@ export default class Tasks {
         // Copy optional visual properties
         if (rawTask.custom_class) data.custom_class = rawTask.custom_class;
         if (rawTask.color) data.color = rawTask.color;
-        if (rawTask.color_progress) data.color_progress = rawTask.color_progress;
+        if (rawTask.color_progress)
+            data.color_progress = rawTask.color_progress;
         if (rawTask.thumbnail) data.thumbnail = rawTask.thumbnail;
         if (rawTask.invalid !== undefined) data.invalid = rawTask.invalid;
 
@@ -165,14 +167,20 @@ export default class Tasks {
                 .filter((d) => d);
         } else if (Array.isArray(rawTask.dependencies)) {
             deps = rawTask.dependencies
-                .map((d) => (typeof d === 'string' ? d.trim().replaceAll(' ', '_') : `${d}`))
+                .map((d) =>
+                    typeof d === 'string'
+                        ? d.trim().replaceAll(' ', '_')
+                        : `${d}`,
+                )
                 .filter((d) => d);
         }
         data.dependencies = deps;
 
         // Validate and parse start
         if (!rawTask.start) {
-            console.error(`task "${rawTask.name}" (ID: "${rawTask.id}") doesn't have a start date`);
+            console.error(
+                `task "${rawTask.name}" (ID: "${rawTask.id}") doesn't have a start date`,
+            );
             return null;
         }
         data.start = parseInstant(rawTask.start);
@@ -207,19 +215,25 @@ export default class Tasks {
 
         // Validate end exists
         if (!data.end) {
-            console.error(`task "${rawTask.name}" (ID: "${rawTask.id}") has neither end date nor duration`);
+            console.error(
+                `task "${rawTask.name}" (ID: "${rawTask.id}") has neither end date nor duration`,
+            );
             return null;
         }
 
         // Validate start/end order
         if (Temporal.Instant.compare(data.end, data.start) < 0) {
-            console.error(`start of task can't be after end of task: in task "${rawTask.name}" (ID: "${rawTask.id}")`);
+            console.error(
+                `start of task can't be after end of task: in task "${rawTask.name}" (ID: "${rawTask.id}")`,
+            );
             return null;
         }
 
         // Validate duration limit
         if (diff(data.end, data.start, 'year') > 10) {
-            console.error(`the duration of task "${rawTask.name}" (ID: "${rawTask.id}") is too long (above ten years)`);
+            console.error(
+                `the duration of task "${rawTask.name}" (ID: "${rawTask.id}") is too long (above ten years)`,
+            );
             return null;
         }
 
@@ -227,8 +241,12 @@ export default class Tasks {
 
         // If end has no time component, assume full day
         const taskEndPdt = toPlainDateTime(data.end);
-        if (taskEndPdt.hour === 0 && taskEndPdt.minute === 0 &&
-            taskEndPdt.second === 0 && taskEndPdt.millisecond === 0) {
+        if (
+            taskEndPdt.hour === 0 &&
+            taskEndPdt.minute === 0 &&
+            taskEndPdt.second === 0 &&
+            taskEndPdt.millisecond === 0
+        ) {
             data.end = add(data.end, 24, 'hour');
         }
 
@@ -309,7 +327,9 @@ export default class Tasks {
     getDependencies(id) {
         const task = this.get(id);
         if (!task) return [];
-        return task.dependencies.map((depId) => this.get(depId)).filter(Boolean);
+        return task.dependencies
+            .map((depId) => this.get(depId))
+            .filter(Boolean);
     }
 
     add(rawTask) {
@@ -390,14 +410,18 @@ export default class Tasks {
     getOldestStart() {
         if (this.isEmpty()) return Temporal.Now.instant();
         return this._tasks.reduce((oldest, task) => {
-            return Temporal.Instant.compare(task.start, oldest) < 0 ? task.start : oldest;
+            return Temporal.Instant.compare(task.start, oldest) < 0
+                ? task.start
+                : oldest;
         }, this._tasks[0].start);
     }
 
     getLatestEnd() {
         if (this.isEmpty()) return Temporal.Now.instant();
         return this._tasks.reduce((latest, task) => {
-            return Temporal.Instant.compare(task.end, latest) > 0 ? task.end : latest;
+            return Temporal.Instant.compare(task.end, latest) > 0
+                ? task.end
+                : latest;
         }, this._tasks[0].end);
     }
 

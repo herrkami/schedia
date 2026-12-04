@@ -97,7 +97,9 @@ export default class Gantt {
                             return pdt.dayOfWeek === 6 || pdt.dayOfWeek === 7;
                         };
                     } else {
-                        this.config.ignored_dates.push(ensureInstant(option + ' '));
+                        this.config.ignored_dates.push(
+                            ensureInstant(option + ' '),
+                        );
                     }
                 }
             }
@@ -151,9 +153,9 @@ export default class Gantt {
     }
 
     /**
-    * Load a new task list
-    * @param {Array} taskList - List of task specifications
-    */
+     * Load a new task list
+     * @param {Array} taskList - List of task specifications
+     */
     loadTaskList(taskList) {
         this.tasks.load(taskList);
     }
@@ -175,7 +177,10 @@ export default class Gantt {
         return this.tasks.export();
     }
 
-    changeViewMode(mode = this.options.view_mode, maintainScrollPosition = false) {
+    changeViewMode(
+        mode = this.options.view_mode,
+        maintainScrollPosition = false,
+    ) {
         if (typeof mode === 'string') {
             mode = this.options.view_modes.find((d) => d.name === mode);
         }
@@ -183,7 +188,9 @@ export default class Gantt {
         // Save scroll position before changing
         let savedDate, savedScrollTo;
         if (maintainScrollPosition && this.chart.viewport) {
-            savedDate = this.chart.viewport.xToDate(this.chart.$container.scrollLeft);
+            savedDate = this.chart.viewport.xToDate(
+                this.chart.$container.scrollLeft,
+            );
             savedScrollTo = this.options.scroll_to;
             this.options.scroll_to = null;
         }
@@ -196,7 +203,8 @@ export default class Gantt {
 
         // Restore scroll position
         if (maintainScrollPosition && savedDate) {
-            this.chart.$container.scrollLeft = this.chart.viewport.dateToX(savedDate);
+            this.chart.$container.scrollLeft =
+                this.chart.viewport.dateToX(savedDate);
             this.options.scroll_to = savedScrollTo;
         }
 
@@ -210,7 +218,9 @@ export default class Gantt {
 
         // Validate step duration
         if (value <= 0) {
-            console.warn(`Invalid step duration: ${value} ${unit}. Using default step of 1 day.`);
+            console.warn(
+                `Invalid step duration: ${value} ${unit}. Using default step of 1 day.`,
+            );
             this.config.step.interval = 1;
             this.config.step.unit = 'day';
         }
@@ -220,7 +230,9 @@ export default class Gantt {
 
         // Validate column width
         if (this.config.step.column_width <= 0) {
-            console.warn(`Invalid column width: ${this.config.step.column_width}. Using default value of 45.`);
+            console.warn(
+                `Invalid column width: ${this.config.step.column_width}. Using default value of 45.`,
+            );
             this.config.step.column_width = 45;
         }
 
@@ -394,7 +406,6 @@ export default class Gantt {
             this.options['on_' + event].apply(this, args);
         }
     }
-
 }
 
 Gantt.VIEW_MODE = {

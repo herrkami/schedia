@@ -49,7 +49,9 @@ export default class Bar {
 
     prepareWrappers() {
         this.group = createSVG('g', {
-            class: 'bar-wrapper' + (this.task.custom_class ? ' ' + this.task.custom_class : ''),
+            class:
+                'bar-wrapper' +
+                (this.task.custom_class ? ' ' + this.task.custom_class : ''),
             'data-id': this.task.uid,
         });
         this.bar_group = createSVG('g', {
@@ -270,7 +272,9 @@ export default class Bar {
         if (!this.gantt.options.readonly_progress) {
             this.$handle_progress = createSVG('circle', {
                 cx: this.$bar_progress.getEndX(),
-                cy: this.$bar_progress.getY() + this.$bar_progress.getHeight() / 2,
+                cy:
+                    this.$bar_progress.getY() +
+                    this.$bar_progress.getHeight() / 2,
                 r: 4.5,
                 class: 'handle progress',
                 append_to: this.handle_group,
@@ -300,7 +304,11 @@ export default class Bar {
         const headerHeight = this.gantt.config.header_height;
         const padding = this.gantt.options.padding;
         const barHeight = this.gantt.options.bar_height;
-        return headerHeight + padding / 2 + this.task._index * (barHeight + padding);
+        return (
+            headerHeight +
+            padding / 2 +
+            this.task._index * (barHeight + padding)
+        );
     }
 
     getHeight() {
@@ -380,9 +388,15 @@ export default class Bar {
             if (img) {
                 img.setAttribute('x', bar.getX() + padding);
                 imgMask?.setAttribute('x', bar.getX() + padding);
-                label.setAttribute('x', bar.getX() + barWidth / 2 + xOffsetLabelImg);
+                label.setAttribute(
+                    'x',
+                    bar.getX() + barWidth / 2 + xOffsetLabelImg,
+                );
             } else {
-                label.setAttribute('x', bar.getX() + barWidth / 2 - labelWidth / 2);
+                label.setAttribute(
+                    'x',
+                    bar.getX() + barWidth / 2 - labelWidth / 2,
+                );
             }
         }
     }
@@ -408,7 +422,11 @@ export default class Bar {
                 img.setAttribute('x', newImgX);
                 imgMask?.setAttribute('x', newImgX);
             }
-        } else if (newLabelX - imgWidth > this.$bar.getX() && x < 0 && labelEndX > viewportCentral) {
+        } else if (
+            newLabelX - imgWidth > this.$bar.getX() &&
+            x < 0 &&
+            labelEndX > viewportCentral
+        ) {
             label.setAttribute('x', newLabelX);
             if (img) {
                 img.setAttribute('x', newImgX);
@@ -455,7 +473,12 @@ export default class Bar {
 
         // Hover event
         $.on(this.group, 'mouseover', (e) => {
-            this.gantt.triggerEvent('hover', [this.task, e.screenX, e.screenY, e]);
+            this.gantt.triggerEvent('hover', [
+                this.task,
+                e.screenX,
+                e.screenY,
+                e,
+            ]);
         });
 
         // Click popup
@@ -488,7 +511,9 @@ export default class Bar {
                         target: this.$bar,
                     });
                 }
-                this.gantt.chart.$container.querySelector(`.highlight-${taskId}`)?.classList.remove('hide');
+                this.gantt.chart.$container
+                    .querySelector(`.highlight-${taskId}`)
+                    ?.classList.remove('hide');
             }, 200);
         });
 
@@ -497,7 +522,9 @@ export default class Bar {
             if (this.gantt.options.popup_on === 'hover') {
                 this.gantt.chart.popup?.hide?.();
             }
-            this.gantt.chart.$container.querySelector(`.highlight-${taskId}`)?.classList.add('hide');
+            this.gantt.chart.$container
+                .querySelector(`.highlight-${taskId}`)
+                ?.classList.add('hide');
         });
 
         // Click event

@@ -51,7 +51,8 @@ export default class Viewport {
     _updateScale() {
         const baseInstant = Temporal.Instant.fromEpochMilliseconds(0);
         const endInstant = add(baseInstant, this.stepInterval, this.stepUnit);
-        const msPerInterval = endInstant.epochMilliseconds - baseInstant.epochMilliseconds;
+        const msPerInterval =
+            endInstant.epochMilliseconds - baseInstant.epochMilliseconds;
         this.msPerPixel = msPerInterval / this.columnWidthPx;
     }
 
@@ -62,7 +63,8 @@ export default class Viewport {
      */
     dateToX(instant) {
         const inst = ensureInstant(instant);
-        const msOffset = inst.epochMilliseconds - this.anchorDate.epochMilliseconds;
+        const msOffset =
+            inst.epochMilliseconds - this.anchorDate.epochMilliseconds;
         return msOffset / this.msPerPixel + this.svgCenterPx;
     }
 
@@ -74,7 +76,7 @@ export default class Viewport {
     xToDate(x) {
         const msOffset = (x - this.svgCenterPx) * this.msPerPixel;
         return Temporal.Instant.fromEpochMilliseconds(
-            Math.round(this.anchorDate.epochMilliseconds + msOffset)
+            Math.round(this.anchorDate.epochMilliseconds + msOffset),
         );
     }
 
@@ -168,7 +170,10 @@ export default class Viewport {
         const svgWidth = this.getSvgWidthPx();
         this.bufferMarginPx = clientWidth * 2;
         this.bufferStartPx = Math.max(0, scrollLeft - this.bufferMarginPx);
-        this.bufferEndPx = Math.min(svgWidth, scrollLeft + clientWidth + this.bufferMarginPx);
+        this.bufferEndPx = Math.min(
+            svgWidth,
+            scrollLeft + clientWidth + this.bufferMarginPx,
+        );
     }
 
     /**
@@ -211,11 +216,20 @@ export default class Viewport {
         const scrollLeft = $container.scrollLeft;
         const clientWidth = $container.clientWidth;
         const svgWidth = this.getSvgWidthPx();
-        const oldRange = { startPx: this.bufferStartPx, endPx: this.bufferEndPx };
+        const oldRange = {
+            startPx: this.bufferStartPx,
+            endPx: this.bufferEndPx,
+        };
 
         this.bufferStartPx = Math.max(0, scrollLeft - this.bufferMarginPx);
-        this.bufferEndPx = Math.min(svgWidth, scrollLeft + clientWidth + this.bufferMarginPx);
+        this.bufferEndPx = Math.min(
+            svgWidth,
+            scrollLeft + clientWidth + this.bufferMarginPx,
+        );
 
-        return { oldRange, newRange: { startPx: this.bufferStartPx, endPx: this.bufferEndPx } };
+        return {
+            oldRange,
+            newRange: { startPx: this.bufferStartPx, endPx: this.bufferEndPx },
+        };
     }
 }

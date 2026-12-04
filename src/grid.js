@@ -80,7 +80,8 @@ export default class Grid {
             this.step.unit = 'day';
         }
 
-        this.step.columnWidth = viewMode.column_width || this.gantt.options.column_width || 45;
+        this.step.columnWidth =
+            viewMode.column_width || this.gantt.options.column_width || 45;
         this.step.duration = duration;
         this.viewMode = viewMode;
 
@@ -136,8 +137,12 @@ export default class Grid {
 
         // Calculate how many steps from anchor to start (can be negative)
         // Use the duration's total to get approximate step count
-        const msBetween = startDate.epochMilliseconds - anchorDate.epochMilliseconds;
-        const msPerStep = stepDuration.total({ unit: 'milliseconds', relativeTo: anchorPdt });
+        const msBetween =
+            startDate.epochMilliseconds - anchorDate.epochMilliseconds;
+        const msPerStep = stepDuration.total({
+            unit: 'milliseconds',
+            relativeTo: anchorPdt,
+        });
         const stepsFromAnchor = Math.floor(msBetween / msPerStep);
 
         // Jump to approximate position, one step back to ensure we don't miss boundary dates
@@ -170,13 +175,14 @@ export default class Grid {
 
         const x = this.chart.viewport.dateToX(instant);
 
-        const dateFormat = this.viewMode.date_format || this.gantt.options.date_format;
+        const dateFormat =
+            this.viewMode.date_format || this.gantt.options.date_format;
 
         return {
             instant,
             date: instant, // backward compatibility
             formattedDate: this._sanitize(
-                format(instant, dateFormat, this.gantt.options.language)
+                format(instant, dateFormat, this.gantt.options.language),
             ),
             columnWidth: this.step.columnWidth,
             x,
@@ -204,7 +210,8 @@ export default class Grid {
         const opts = gantt.options;
         const totalWidth = this.chart.viewport.getSvgWidthPx();
         const gridHeight = this._calculateGridHeight();
-        const headerHeight = opts.date_labels_minor_height + opts.date_labels_major_height + 10;
+        const headerHeight =
+            opts.date_labels_minor_height + opts.date_labels_major_height + 10;
         const rowHeight = opts.bar_height + opts.padding;
 
         this.gridHeight = gridHeight;
@@ -285,13 +292,15 @@ export default class Grid {
      */
     _calculateGridHeight() {
         const opts = this.gantt.options;
-        const headerHeight = opts.date_labels_minor_height + opts.date_labels_major_height + 10;
+        const headerHeight =
+            opts.date_labels_minor_height + opts.date_labels_major_height + 10;
 
         return Math.max(
             headerHeight +
-            opts.padding +
-            (opts.bar_height + opts.padding) * this.gantt.tasks.length - 10,
-            opts.container_height !== 'auto' ? opts.container_height : 0
+                opts.padding +
+                (opts.bar_height + opts.padding) * this.gantt.tasks.length -
+                10,
+            opts.container_height !== 'auto' ? opts.container_height : 0,
         );
     }
 
@@ -311,7 +320,9 @@ export default class Grid {
         // so major_label correctly detects month/year boundaries instead of
         // emitting a label at every range start.
         if (dates && dates.length > 0) {
-            const prevPdt = toPlainDateTime(dates[0]).subtract(this.step.duration);
+            const prevPdt = toPlainDateTime(dates[0]).subtract(
+                this.step.duration,
+            );
             const prevInstant = toInstant(prevPdt);
             lastDateInfo = this._getDateInfo(prevInstant, null);
         }
@@ -328,7 +339,10 @@ export default class Grid {
                     appendTo: gantt.$dateLabelsMinor,
                 });
                 $el.innerText = info.minorText;
-                this._elements.push({ epochMs: instant.epochMilliseconds, el: $el });
+                this._elements.push({
+                    epochMs: instant.epochMilliseconds,
+                    el: $el,
+                });
             }
 
             if (info.majorText) {
@@ -339,7 +353,10 @@ export default class Grid {
                     appendTo: gantt.$dateLabelsMajor,
                 });
                 $el.innerText = info.majorText;
-                this._elements.push({ epochMs: instant.epochMilliseconds, el: $el });
+                this._elements.push({
+                    epochMs: instant.epochMilliseconds,
+                    el: $el,
+                });
             }
         }
     }
@@ -349,11 +366,16 @@ export default class Grid {
      * @param {Array<Temporal.Instant>} dates - Step-aligned dates to render ticks for
      */
     renderTicks(dates) {
-        if (this.gantt.options.lines === 'none' ||
-            this.gantt.options.lines === 'horizontal') return;
+        if (
+            this.gantt.options.lines === 'none' ||
+            this.gantt.options.lines === 'horizontal'
+        )
+            return;
 
-        const headerHeight = this.gantt.options.date_labels_minor_height +
-                            this.gantt.options.date_labels_major_height + 10;
+        const headerHeight =
+            this.gantt.options.date_labels_minor_height +
+            this.gantt.options.date_labels_major_height +
+            10;
         const tickHeight = this.gridHeight - headerHeight;
 
         for (const instant of dates) {
@@ -385,14 +407,17 @@ export default class Grid {
 
         const labels = new Map();
         const oneDay = Temporal.Duration.from({ days: 1 });
-        const headerHeight = gantt.options.date_labels_minor_height +
-                            gantt.options.date_labels_major_height + 10;
+        const headerHeight =
+            gantt.options.date_labels_minor_height +
+            gantt.options.date_labels_major_height +
+            10;
 
         for (const color in gantt.options.holidays) {
             let checkHighlight = gantt.options.holidays[color];
 
             if (checkHighlight === 'weekend') {
-                checkHighlight = gantt.options.is_weekend ||
+                checkHighlight =
+                    gantt.options.is_weekend ||
                     ((instant) => {
                         const pdt = toPlainDateTime(ensureInstant(instant));
                         return pdt.dayOfWeek === 6 || pdt.dayOfWeek === 7;
@@ -404,13 +429,20 @@ export default class Grid {
             if (typeof checkHighlight === 'object') {
                 // Single named holiday object {date, name}
                 if (checkHighlight.name && checkHighlight.date) {
-                    const dateInstant = ensureInstant(checkHighlight.date + ' ');
+                    const dateInstant = ensureInstant(
+                        checkHighlight.date + ' ',
+                    );
                     labels.set(dateInstant.toString(), checkHighlight.name);
                     checkHighlight = (instant) =>
-                        Temporal.Instant.compare(dateInstant, ensureInstant(instant)) === 0;
+                        Temporal.Instant.compare(
+                            dateInstant,
+                            ensureInstant(instant),
+                        ) === 0;
                 } else if (Array.isArray(checkHighlight)) {
                     // Array of dates/objects
-                    const f = checkHighlight.find((k) => typeof k === 'function');
+                    const f = checkHighlight.find(
+                        (k) => typeof k === 'function',
+                    );
                     if (f) extraFunc = f;
 
                     const holidayInstants = gantt.options.holidays[color]
@@ -425,8 +457,13 @@ export default class Grid {
                         });
 
                     checkHighlight = (instant) =>
-                        holidayInstants.some((hi) =>
-                            Temporal.Instant.compare(hi, ensureInstant(instant)) === 0);
+                        holidayInstants.some(
+                            (hi) =>
+                                Temporal.Instant.compare(
+                                    hi,
+                                    ensureInstant(instant),
+                                ) === 0,
+                        );
                 }
             }
 
@@ -450,8 +487,11 @@ export default class Grid {
                     const nextX = this.chart.viewport.dateToX(nextDay);
                     const width = nextX - x;
                     const height = this.gridHeight - headerHeight;
-                    const dFormatted = format(d, 'YYYY-MM-DD', gantt.options.language)
-                        .replace(' ', '_');
+                    const dFormatted = format(
+                        d,
+                        'YYYY-MM-DD',
+                        gantt.options.language,
+                    ).replace(' ', '_');
 
                     const labelText = labels.get(d.toString());
                     if (labelText) {
@@ -460,7 +500,10 @@ export default class Grid {
                             appendTo: gantt.$extras,
                         });
                         labelEl.textContent = labelText;
-                        this._elements.push({ epochMs: d.epochMilliseconds, el: labelEl });
+                        this._elements.push({
+                            epochMs: d.epochMilliseconds,
+                            el: labelEl,
+                        });
                     }
 
                     const rectEl = createSVG('rect', {
@@ -472,7 +515,10 @@ export default class Grid {
                         style: `fill: ${color};`,
                         append_to: this.layer,
                     });
-                    this._elements.push({ epochMs: d.epochMilliseconds, el: rectEl });
+                    this._elements.push({
+                        epochMs: d.epochMilliseconds,
+                        el: rectEl,
+                    });
                 }
 
                 currentPdt = currentPdt.add(oneDay);
@@ -509,10 +555,13 @@ export default class Grid {
             gantt.config.ignored_positions = [];
         }
 
-        const headerHeight = gantt.options.date_labels_minor_height +
-                            gantt.options.date_labels_major_height + 10;
-        const height = (gantt.options.bar_height + gantt.options.padding) *
-                       gantt.tasks.length;
+        const headerHeight =
+            gantt.options.date_labels_minor_height +
+            gantt.options.date_labels_major_height +
+            10;
+        const height =
+            (gantt.options.bar_height + gantt.options.padding) *
+            gantt.tasks.length;
 
         this.ensureHatchPattern();
 
@@ -557,8 +606,10 @@ export default class Grid {
      */
     renderCurrentDateMarker() {
         const gantt = this.gantt;
-        const headerHeight = gantt.options.date_labels_minor_height +
-                            gantt.options.date_labels_major_height + 10;
+        const headerHeight =
+            gantt.options.date_labels_minor_height +
+            gantt.options.date_labels_major_height +
+            10;
 
         const now = Temporal.Now.instant();
 
@@ -616,10 +667,14 @@ export default class Grid {
             return null;
         }
 
-        const dateFormat = this.viewMode.date_format || gantt.options.date_format;
+        const dateFormat =
+            this.viewMode.date_format || gantt.options.date_format;
         let current = now;
         let el = this.$container.querySelector(
-            '.date_' + this._sanitize(format(current, dateFormat, gantt.options.language))
+            '.date_' +
+                this._sanitize(
+                    format(current, dateFormat, gantt.options.language),
+                ),
         );
 
         // Safety check to prevent infinite loop
@@ -627,12 +682,19 @@ export default class Grid {
         while (!el && c < this.step.interval) {
             current = add(current, -1, this.step.unit);
             el = this.$container.querySelector(
-                '.date_' + this._sanitize(format(current, dateFormat, gantt.options.language))
+                '.date_' +
+                    this._sanitize(
+                        format(current, dateFormat, gantt.options.language),
+                    ),
             );
             c++;
         }
 
-        const formattedDate = format(current, dateFormat, gantt.options.language);
+        const formattedDate = format(
+            current,
+            dateFormat,
+            gantt.options.language,
+        );
         return [ensureInstant(formattedDate + ' '), el];
     }
 
@@ -662,7 +724,7 @@ export default class Grid {
         const startMs = startDate.epochMilliseconds;
         const endMs = endDate.epochMilliseconds;
 
-        this._elements = this._elements.filter(item => {
+        this._elements = this._elements.filter((item) => {
             if (item.epochMs < startMs || item.epochMs > endMs) {
                 item.el.remove();
                 return false;
@@ -672,10 +734,12 @@ export default class Grid {
 
         // Rebuild ignored_positions from surviving elements
         this.gantt.config.ignored_positions = this._elements
-            .filter(item => item.el.classList?.contains('ignored-bar'))
-            .map(item => this.chart.viewport.dateToX(
-                Temporal.Instant.fromEpochMilliseconds(item.epochMs)
-            ));
+            .filter((item) => item.el.classList?.contains('ignored-bar'))
+            .map((item) =>
+                this.chart.viewport.dateToX(
+                    Temporal.Instant.fromEpochMilliseconds(item.epochMs),
+                ),
+            );
     }
 
     /**
@@ -695,9 +759,14 @@ export default class Grid {
      */
     _isIgnored(instant) {
         const gantt = this.gantt;
-        return gantt.config.ignored_dates.some(
-            (k) => Temporal.Instant.compare(ensureInstant(k), instant) === 0
-        ) || (gantt.config.ignored_function && gantt.config.ignored_function(instant));
+        return (
+            gantt.config.ignored_dates.some(
+                (k) =>
+                    Temporal.Instant.compare(ensureInstant(k), instant) === 0,
+            ) ||
+            (gantt.config.ignored_function &&
+                gantt.config.ignored_function(instant))
+        );
     }
 
     /**
@@ -713,7 +782,8 @@ export default class Grid {
      * Shows the label on hover with a short delay
      */
     bindHolidayLabels() {
-        const $highlights = this.$container.querySelectorAll('.holiday-highlight');
+        const $highlights =
+            this.$container.querySelectorAll('.holiday-highlight');
         for (let h of $highlights) {
             const label = this.$container.querySelector(
                 '.label_' + h.classList[1],
