@@ -46,7 +46,7 @@ Receives tasks and dates, returns dates. No DOM awareness.
 - `commitDateChange(task, start, end)`, `commitProgressChange(task, progress)`: mutate with change detection, fire `date_change` / `progress_change`.
 - `getAffectedTaskIds(id)`: dependency policy (`move_dependencies`).
 
-**Target:** constraint resolution (dependents follow predecessors), durations that skip ignored periods, separation of user constraints from derived values. See the open proposal in [decisions.md](decisions.md#open-proposal-three-layer-task-model).
+**Target:** planned/scheduled split, time sets, contexts and constraint propagation. See the open proposal in [decisions.md](decisions.md#open-proposal-entries-with-plannedscheduled-slots-time-sets-and-contexts).
 
 ### Chart — visual layer
 
