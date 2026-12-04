@@ -13,11 +13,11 @@ All times are `Temporal.Instant`, all intervals `Temporal.Duration`. Time zones 
 
 ### Always use `temporal-polyfill`
 
-`src/temporal_utils.js` imports `Temporal` from `temporal-polyfill` and re-exports it; no other module imports Temporal directly.
+`src/time/temporal_utils.js` imports `Temporal` from `temporal-polyfill` and re-exports it; no other module imports Temporal directly.
 
 - Why: as of 2026-12, Firefox (139+) and Chromium (144+) ship Temporal natively, but stable Safari, and therefore every iOS browser, does not. One implementation everywhere avoids behaviour differences.
 - Rejected: `@js-temporal/polyfill` (the reference polyfill; larger). Native-with-fallback (`globalThis.Temporal ?? polyfill`): two implementations in the field.
-- Revisit when stable Safari ships Temporal; the switch is the one import in `temporal_utils.js`.
+- Revisit when stable Safari ships Temporal; the switch is the one import in `src/time/temporal_utils.js`.
 
 ### Short duration format alongside ISO 8601
 
@@ -35,12 +35,19 @@ Durations accept `1d`, `2h`, `30min`, … as well as ISO 8601 (`P1D`).
 
 ## Structure
 
-### Gantt / Tasks / Scheduler / Chart split
+### Spec layer / core / render / facade split
 
-Gantt orchestrates and owns the public API; Tasks holds data; Scheduler owns temporal logic; Chart owns DOM and rendering. Details in [architecture.md](architecture.md).
+The spec layer converts readable values; the core (State, Planner, Scheduler) is headless; the renderer draws; the facade `Gantt` wires them and owns options. Details in [architecture.md](architecture.md).
 
-- Why: the original monolithic `index.js` (1400+ lines) mixed pixel and time math, and `Bar` contained scheduling logic (`date_changed()`), so neither side could change alone.
+- Why: the original monolithic `index.js` (1400+ lines) mixed pixel and time math, and `Bar` contained scheduling logic, so neither side could change alone. The split lets the core run and be tested without a DOM.
 - Why bottom-up, one module at a time: the library stayed working after every step.
+
+### The core receives parsed entries only
+
+The facade runs `parseState` / `parseEntry`; `Core.load` and the Planner take entries made of `Temporal` values and references.
+
+- Why: the core imports only `src/time/`; it must not know the spec format, so the spec can change without touching it.
+- Rejected: parsing inside `Core.load` (the core would depend on `src/spec/`, and parse problems would mix with scheduling problems).
 
 ### Viewport is the coordinate authority
 
@@ -51,29 +58,71 @@ All time↔pixel conversion goes through Viewport (`dateToX`, `xToDate`). Positi
 
 ### Grid step ≠ snap
 
-Grid step is the visual rhythm (a line per day); snap is the interaction quantum (drag to hours). Grid step belongs to Chart/Grid, snap to Scheduler.
+Grid step is the visual rhythm (a line per day); snap is the interaction quantum (drag to hours). Grid step belongs to Chart/Grid; snap belongs to the Planner (`core.snap`), which rounds in `state.timeZone`, so a drag preview and the granted edit agree.
 
-- Why: a Week view that snaps to days must be possible.
+- Why: a Week view that snaps to days must be possible; snapping in the Planner keeps it testable without the DOM.
+
+### Snap rules are an ordered table, calendar-aligned
+
+`src/core/snap.js` holds `{ matches(shape), round(zdt, shape) }` rules; the first match wins. The duration's shape is months, days and time of day. Rules: years → year start; months > 0 → month start; `30d` → month start; `7d` / `1w` → ISO week start (Monday); whole days (including `PT24H`, `PT48H`) → local midnight; sub-day units (hour, minute, second, millisecond) → the nearest wall-clock boundary, chosen in epoch time so the result is idempotent across DST gaps and folds. A compound like `1d 2h` snaps at `2h`; a zero duration returns the instant.
+
+- Why: people mean calendar units (a week starts on Monday), and plain epoch-multiple rounding drifts across DST.
+- Why a table: a snap configuration can be offered later without changing the rounding code.
+- Rejected: rounding to multiples of the duration from the epoch or the anchor (misaligned weeks and months, DST drift).
 
 ### Temporal predicates in Gantt
 
 `isIgnored(instant)`, `isHighlighted(instant)` (and future categories such as deadlines or phase markers) belong in Gantt.
 
 - Why: Scheduler needs `isIgnored` for durations, Chart needs both for rendering; Gantt is their common owner.
-- Status: superseded by time sets (see the open proposal below); not implemented, Grid reads `gantt.config.ignored_function` directly.
+- Status: superseded by time sets (see the open proposal below); not implemented, Grid reads `config.ignored_function` directly.
 
-### Event handlers live in their components and receive the Gantt instance
+### Event handlers live in their components and receive the Chart
 
-E.g. bar drag is handled in Bars, which calls `gantt.chart.viewport` and `gantt.scheduler`.
+E.g. bar drag is handled in Bars, which calls `chart.viewport` and `chart.core`.
 
 - Why: the component tree is the interface.
 - Rejected: dedicated context objects passed to handlers.
 
-### Bar is purely visual; Scheduler mutates tasks
+### Planner writes `planned`, Scheduler writes `scheduled`
 
-Bar reads positions from Viewport and never changes task data. Scheduler methods take `Task` objects, not `Bar` objects.
+Bar reads positions from Viewport and never changes entries. A drag becomes a request to the Planner, the only writer of `planned` and `progress`; the Scheduler is the only writer of `scheduled`.
 
-- Why: keeps temporal logic testable without the DOM.
+- Why: keeps edit rules and temporal logic testable without the DOM, and makes every state change traceable to one writer.
+- Rejected: Bar or Scheduler mutating entries directly (the previous design).
+
+### Cycles: only members are problems, edits are rejected only when they create one
+
+`State.order()` returns `{ order, cyclic, members, blocked }`. Only true cycle members get the scheduler's `cycle` problem; entries merely blocked by a cycle are scheduled after the members and see their slots. The Planner rejects `cycle` only for members an `add` / `update` would newly create, so a loaded cycle does not block unrelated edits.
+
+- Why: one bad reference should not freeze the chart or hide the entries depending on it.
+- Rejected: rejecting every edit while any cycle exists; reporting all unordered entries as cycle members.
+
+### Planner `before-reference` checks `from` references only
+
+A `move` / `resize` that starts before a `from` reference is rejected. Overrunning an `until` is the scheduler's `late` problem; references to unknown entries are skipped.
+
+- Why: an `until` is a deadline the user may knowingly miss, and the chart should show that; a `from` is a dependency the drag must respect.
+- Rejected: rejecting `until` overruns (the drag would feel stuck at deadlines).
+
+### Invalid input yields problems, never exceptions
+
+Spec and edit errors are `{ code, message, ids }`: a non-object `StateSpec`, an invalid `timeZone` (falls back to UTC), non-list `entries` and a non-object `display` give `invalid-spec`. Load problems reach the host through the `change` event and the return value of `setState`.
+
+- Why: a host feeding user data should not need try/catch around a chart; one bad entry should not hide the rest.
+- Rejected: throwing on invalid specs.
+
+### `durationBetween` counts forward
+
+It uses `start.until(end, { largestUnit: 'day' })`, not `end.since(start)`.
+
+- Why: `since` counts back from the end and is off by an hour across a DST change, which breaks the round trip with `addDuration`.
+
+### `formatDuration` balances to days at most
+
+No `relativeTo`: months and years are never derived from the current date.
+
+- Why: popup text is deterministic and does not change with today's date.
 
 ### One `bounds` option replaces view-mode padding
 
@@ -103,7 +152,7 @@ Only grid elements that scale with timeline length (ticks, labels, holiday and i
 
 Not decided in detail; the direction is agreed. Built in four steps, each designed separately:
 
-1. Restructure into spec layer, State, Planner, Scheduler and renderer with planned/scheduled as the interfaces; scheduler trivial. Design: [specs/2026-12-04-core-split-design.md](specs/2026-12-04-core-split-design.md).
+1. Done: restructure into spec layer, State, Planner, Scheduler and renderer with planned/scheduled as the interfaces; scheduler trivial. Design: [specs/2026-12-04-core-split-design.md](specs/2026-12-04-core-split-design.md).
 2. Time sets; renderer highlights move onto them.
 3. References and constraint propagation.
 4. Contexts with capacity, and placement.
@@ -112,7 +161,7 @@ Not decided in detail; the direction is agreed. Built in four steps, each design
 - **Entries with `planned` vs `scheduled` slots, split by writer.** An entry is one chart row. `planned` (user via Planner only): PlannedSlots with effort, `from` / `until`, constraints, preferences. `scheduled` (Scheduler only): ScheduledSlots (`start`, `end`), each pointing to its PlannedSlot. The renderer reads `scheduled` and turns drags into `planned` edits. An entry crossing unavailable time gets several ScheduledSlots; the renderer draws the gaps.
 - **Spec** is the readable, JSON-safe form (`StateSpec`, `EntrySpec`) and mirrors the State; the spec layer converts it. No Frappe input format.
 - **State** is everything the core knows (entries, `timeZone`, later contexts and time sets). Rejected: "Model" (it describes, it does not model; the rules are in Planner and Scheduler), `SpecState` (the spec is the State's readable snapshot, not its source), `Plan` / `Schedule` (clash with `planned` / `scheduled`).
-- **`timeZone` is State-wide** (default UTC); *calendar* means only Temporal's calendar system, never availability.
+- **`timeZone` is State-wide** (default UTC); _calendar_ means only Temporal's calendar system, never availability.
 - **Progress is a recorded fact**, neither planned nor scheduled; the scheduler places only the remaining effort.
 - **`kind`**: `task`, `group` (spans its children via references, uses no capacity), `milestone`. Explicit, not inferred from zero effort.
 - **Dependencies are references** in `from` / `until` (`'A.end'` in the spec); arrows are derived from them.
@@ -120,10 +169,10 @@ Not decided in detail; the direction is agreed. Built in four steps, each design
 - **Context**: `{ id, name, availability: TimeSet = always, capacity = ∞ }`. A project, a person and a room are all contexts; a task lists several (`contexts: [ids]`). Only finite capacity competes for time. Allowed time for a task = its window ∩ the availability of its contexts. The renderer may group rows by context or hatch a context's unavailable time.
 - **Scheduler pipeline:** exact propagation (earliest / latest, slack, conflicts, critical path) → swappable policy (order choices) → fixed placement (fills effort into free capacity).
 - **Planner** is the only writer of `planned`, as Scheduler is of `scheduled`: drags and API edits are requests it grants or rejects with a reason. A drag that contradicts a reference (B before A's end when B starts after A) is rejected.
-- Dependents follow a later predecessor but stay put when it moves earlier (their own `from` still holds); `move_dependencies` is dropped. Options for Planner and Scheduler policies may come later.
+- Dependents follow a later predecessor but stay put when it moves earlier (their own `from` still holds). Options for Planner and Scheduler policies may come later.
 - Deferred: `offset: 'auto'` between references (produced inconsistent results); capacity varying over time; nested contexts; Mermaid-like sections in the renderer.
 - Rejected: one generic "timeslot" entity for tasks and availability (supply and demand share the interval shape, not their fields; they meet in time sets and in fixed appointments). Calling contexts "tracks" or "resources" (a project is not a resource; a person is not a track).
-- Supersedes the three-layer task model (`constraints` / `overrides` / `state` with `pinned`); `Task._original` and `toSpec()` cover export until step 1.
+- Supersedes the three-layer task model (`constraints` / `overrides` / `state` with `pinned`).
 
 ## Tooling
 
@@ -201,4 +250,5 @@ The library's CSS is not wrapped in `@layer`.
 
 - Why: the renderer is testable and reusable without the facade, and host events leave through one callback.
 - Bars no longer subscribe to core `change`. The facade calls `chart.refresh(changed)`, except while a `load` or a structural edit is followed by a full render, so bars are not moved twice (and never onto stale rows).
+- The `popup` function and its action callbacks now receive the Chart, not the Gantt (public behaviour change).
 - Rejected: a `load` flag in the core's `change` payload (leaks a renderer concern into the core).

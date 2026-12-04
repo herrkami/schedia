@@ -14,12 +14,14 @@ tempogatchi is a JavaScript library for beautiful, highly customizable Gantt cha
 
 ## Works today
 
-- **Temporal throughout.** Internally, every point in time is a `Temporal.Instant` and every interval a `Temporal.Duration`. Task dates accept `Temporal.Instant`, `Temporal.ZonedDateTime`, `Temporal.PlainDateTime` (interpreted as UTC), `Date`, epoch milliseconds, or ISO strings.
-- **Inclusive end dates.** An end without time covers that day: `start: '2026-03-02', end: '2026-03-06'` is five days, the same as `duration: '5d'`.
-- **Readable durations.** Task durations and snap intervals accept a short format (`'3h'`, `'6d'`, `'1d 2h'`) or ISO 8601 (`'PT3H'`).
+- **Temporal throughout.** Internally, every point in time is a `Temporal.Instant` and every interval a `Temporal.Duration`. Times in the spec accept `Temporal` objects and ISO strings (a date or a date-time), interpreted in the chart's `timeZone` (default UTC).
+- **Readable spec.** A chart is `{ timeZone?, entries: [...] }`. An entry has `id`, `name`, `from` (start), `effort` (length) and optionally `until` (deadline) and `progress`. `from` and `until` can also be lists mixing times and references to another entry (`'A.end'`, `'A.start'`); `from` needs at least one fixed time.
+- **Inclusive `until`.** An `until` without time covers that day: `from: '2026-03-02', until: '2026-03-06'` is a deadline at the end of March 6.
+- **Dependents follow.** An entry with `from: ['2026-03-07', 'A.end']` starts at the latest of its bounds: it moves later when A ends later, and returns to its own date when A moves back. Dragging a bar sends an edit that is granted or rejected; see the `change` and `reject` events.
+- **Readable durations.** Efforts and snap intervals accept a short format (`'3h'`, `'6d'`, `'1d 2h'`) or ISO 8601 (`'PT3H'`).
 - **Flexible time scales.** Built-in views from Hour to Year; custom view modes can go down to milliseconds.
 - **Highlighted and ignored periods.** Weekends and holidays are highlighted; ignored dates are hatched out.
-- **Interaction.** Drag and resize bars, edit progress, snap to configurable intervals. Dependency arrows connect tasks, and dependent tasks move along with the task you drag.
+- **Interaction.** Drag and resize bars, edit progress, snap to calendar-aligned intervals. Dependency arrows are drawn from references.
 - **Scroll limits.** `bounds` restricts the timeline to absolute dates or to offsets around the tasks (`{ min: '-2d', max: '+5d' }`).
 - **Light and dark themes.** The chart follows the page's `color-scheme`; a `dark` or `light` class on the wrapper element forces one. Colors are `--g-*` CSS custom properties you can override.
 
@@ -27,7 +29,7 @@ tempogatchi is a JavaScript library for beautiful, highly customizable Gantt cha
 
 - Time scales from centuries down to microseconds.
 - Time categories (working hours, weekends, holidays, …) with per-task rules: a task can pause over the weekend, or move to the next day if it no longer fits into today's working hours.
-- A scheduler that resolves dependencies and arranges consecutive tasks to meet deadlines.
+- A scheduler that arranges consecutive tasks to meet deadlines.
 - Explicit time zone and calendar handling.
 
 ## Try it
@@ -46,18 +48,35 @@ The demo is [index.html](index.html). A minimal chart:
 <script type="module">
     import Gantt from './src/index.js';
 
-    const tasks = [
-        { id: 'design', name: 'Redesign website', start: '2026-03-02', end: '2026-03-06', progress: 40 },
-        { id: 'content', name: 'Write new content', start: '2026-03-07', duration: '6d', dependencies: 'design' },
+    const entries = [
+        {
+            id: 'design',
+            name: 'Redesign website',
+            from: '2026-03-02',
+            until: '2026-03-06',
+            effort: '5d',
+            progress: 40,
+        },
+        {
+            id: 'content',
+            name: 'Write new content',
+            from: ['2026-03-07', 'design.end'],
+            effort: '6d',
+        },
     ];
 
-    new Gantt('#gantt', tasks, { view_mode: 'Day' });
+    const gantt = new Gantt('#gantt', { entries }, { view_mode: 'Day' });
+
+    gantt.on('change', ({ changed, problems }) =>
+        console.log([...changed], problems),
+    );
+    gantt.on('reject', ({ rejection }) => console.warn(rejection.message));
 </script>
 ```
 
 ## Configuration and internals
 
-- Options and view modes, with their defaults: [src/defaults.js](src/defaults.js)
+- Options and view modes, with their defaults: [src/render/view_modes.js](src/render/view_modes.js)
 - Architecture: [doc/dev/architecture.md](doc/dev/architecture.md)
 - Design decisions: [doc/dev/decisions.md](doc/dev/decisions.md)
 

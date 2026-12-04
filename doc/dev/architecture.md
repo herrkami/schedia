@@ -2,64 +2,63 @@
 
 tempogatchi is a fork of Frappe Gantt: an ES-module Gantt chart library in vanilla JavaScript, rendered as SVG, with all time handling in Temporal.
 
-Sections marked **Target** describe intended structure the code does not reach yet.
+## Layers
+
+```
+spec layer  src/spec/     readable StateSpec / EntrySpec  ⇄  parsed entries
+core        src/core/     State, Planner, Scheduler, snap; headless
+render      src/render/   Chart and its components; knows the core, not the facade
+facade      src/gantt.js  Gantt: options, view modes, controls, host events
+time        src/time/     Temporal helpers; the only importer of temporal-polyfill
+```
+
+Imports point downward only: `core/` and `spec/` import `time/`; `render/` imports `time/` and `core/`; `gantt.js` imports all of them. The core never sees strings, only parsed entries (`Temporal.Instant`, `Temporal.Duration`, references).
+
+Vocabulary: an **entry** is one chart row. Its `planned` slots are what the user asked for (written by the Planner only); its `scheduled` slots are where it ends up (written by the Scheduler only). Problems are `{ code, message, ids }`; invalid input yields problems, never an exception.
 
 ## Components
 
-```
-Gantt                 src/index.js
-├── Tasks             src/tasks.js      (Task, Tasks)
-├── Scheduler         src/scheduler.js
-└── Chart             src/chart.js
-    ├── Viewport      src/viewport.js
-    ├── Grid          src/grid.js
-    ├── Bars          src/bars.js       (Bars, Bar in src/bar.js)
-    ├── Arrows        src/arrows.js     (Arrows, Arrow in src/arrow.js)
-    └── Popup         src/popup.js
-```
+### Spec layer: `src/spec/`
 
-The tree describes ownership, not visibility. Every component holds the Gantt instance and reaches others through it (`gantt.chart.viewport`, `gantt.scheduler`, …).
+Converts between the readable, JSON-safe form and parsed entries.
 
-### Gantt — orchestrator
+- `parseState(spec)` → `{ timeZone, entries, problems }`; `formatState(state)` → `StateSpec`. Invalid entries are skipped and reported; an invalid `timeZone` falls back to UTC.
+- `parseEntry(spec, timeZone)` → `{ entry }` or `{ problem }`; `formatEntry(entry, timeZone)`.
+- Entry fields: `id`, `name`, `kind` (`'task'`), `progress` (0-100), `display`, and one slot given inline (`effort`, `from`, `until`) or several in `planned: [...]`.
+- Bounds: `from` / `until` take a time (any `Temporal` type, ISO string, plain date) or a reference `'A.end'` / `'A.start'`; a list combines several, and an entry starts at the latest `from` bound. Every slot needs at least one fixed `from` time (`missing-start` otherwise). `until` at local midnight is inclusive (covers that day). `effort` is a duration (`'3h'`, `'1d 2h'`, `'PT3H'`).
+- `values.js` holds the value converters (`parseTime`, `parseUntil`, `parseBound`, `formatEffort`, …).
 
-Coordinates; does not implement.
+### Core: `src/core/`
 
-- Public API: `addTask`, `removeTask`, `updateTask`, `setTasks`, `getTasks`, `getTask`, `getBar`, `updateOptions`, `scrollToDate`, `scrollToNow`, `showPopup`, `hidePopup`, `on`, `off`.
-- Functional configuration: options, view mode, language, date format, ignored dates (`config.ignored_function`, `config.ignored_dates`).
-- Global controls: view-mode select and today button (`renderControls`).
-- Event bus: `triggerEvent(name, args)` calls `options['on_' + name]`.
+`Core` facades State, Planner and Scheduler and emits `change` / `reject`. No DOM.
 
-**Target:** temporal predicates `isIgnored(instant)` and `isHighlighted(instant)` live in Gantt, so Scheduler and Chart share them. Today Grid's `_isIgnored` reads `gantt.config` directly and holidays are resolved inside Grid.
+- `State`: `timeZone` and `entries`, with `entry(id)`, `replaceAll`, `add`, `replace`, `remove`, `dependents(id)`, `dependencies()` (`{ from, to }` pairs, the arrows), `extent()`, and `order()`.
+    - `order()` returns `{ order, cyclic, members, blocked }`: a topological order of the references; `members` are the entries on a cycle, `blocked` the entries merely depending on one.
+    - `scheduledStart(entry)` / `scheduledEnd(entry)` read the first and last scheduled slot.
+- `Planner`: the only writer of `planned` and `progress`. `apply(edit)` grants or rejects.
+    - Edits: `add`, `update`, `remove`, `progress`, `move`, `resize` (`{ type, id, from?, effort? }`).
+    - Rejections `{ code, message, ids }`: `duplicate-entry`, `unknown-entry`, `unknown-ref`, `cycle` (only for cycles the edit would newly create), `non-positive-effort`, `before-reference` (a `move` / `resize` start before a `from` reference).
+    - `snap(instant)` rounds to `snapDuration` (`setSnap`).
+    - `remove` drops the references to the removed entry from its dependents.
+- `schedule(state)` (Scheduler): the only writer of `scheduled`. Forward only: an entry starts at the latest of its `from` bounds and lasts its effort (`addDuration` in the state's time zone). Returns `{ changed, problems }` with problems `unknown-ref`, `missing-start`, `late` (end after an `until` bound) and `cycle`. Dependents follow a later predecessor and return to their own `from` when it moves back.
+- `snap(instant, duration, timeZone)`: calendar-aligned rounding by an ordered rule table (`snap.js`).
+- `Emitter` (`events.js`): `on`, `off`, `emit`.
 
-### Tasks — data layer
+### Render: `src/render/`
 
-Task storage, parsing, dependency graph. No visual or scheduling logic.
+#### Chart: visual layer
 
-- `Task`: `uid`, `name`, `start`, `end` (`Temporal.Instant`), `duration` (`Temporal.Duration`), `progress`, `dependencies`, visual fields; `_original` keeps the user's input for `toSpec()` export. An explicit `end` at midnight is inclusive (`end: '2026-03-06'` covers March 6); an end computed from `duration` is exact.
-- `Tasks`: `load`, `add`, `remove`, `update`, `get`, `getAll`, dependency queries (`getDependents`, `getAllDependentIds`, `getDependencies`), extent queries (`getExtent`, `getOldestStart`, `getLatestEnd`), `export`.
-
-### Scheduler — temporal logic
-
-Receives tasks and dates, returns dates. No DOM awareness.
-
-- `getSnapPosition(dx)`: quantizes a pixel drag delta to the snap duration (bridges pixels and time).
-- `commitDateChange(task, start, end)`, `commitProgressChange(task, progress)`: mutate with change detection, fire `date_change` / `progress_change`.
-- `getAffectedTaskIds(id)`: dependency policy (`move_dependencies`).
-
-**Target:** planned/scheduled split, time sets, contexts and constraint propagation. See the open proposal in [decisions.md](decisions.md#open-proposal-entries-with-plannedscheduled-slots-time-sets-and-contexts).
-
-### Chart — visual layer
-
-Owns the DOM container, SVG and its layers, graphical configuration, and rendering orchestration.
+`Chart({ core, options, config, emit })` owns the DOM container, SVG and its layers, graphical configuration and rendering orchestration. Host events (`click`, `double_click`, `hover`) leave through `emit`. Components take the `Chart` and read entries from `chart.core`.
 
 - SVG layers, bottom to top: `grid`, `arrow`, `progress`, `bar`.
-- Date limits (`options.bounds` → `dateLimits.minDate/maxDate`): absolute (`'2024-01-01'`) or relative to the task extent (`'-2d'` before earliest start, `'+5d'` after latest end). `null` means no limits. Today they only clamp which grid elements are drawn, not how far the user can scroll.
+- `refresh(changed)` moves the bars of the changed entries after a core `change`; `render()` rebuilds everything.
+- Date limits (`options.bounds` → `dateLimits.minDate/maxDate`): absolute (`'2024-01-01'`) or relative to the entry extent (`'-2d'` before the earliest start, `'+5d'` after the latest end). `null` means no limits. Today they only clamp which grid elements are drawn, not how far the user can scroll.
 - Scroll handling: `bindBufferScroll` (grid element lifecycle) and `bindScrollEvents` (current major label, adjust button, label auto-move).
 
-#### Viewport — coordinate authority
+#### Viewport: coordinate authority
 
 - `dateToX(instant)`, `xToDate(px)`, `pxFromDuration`, `durationFromPx`, `pxBetweenDates`.
-- Coordinates: `anchorDate` (earliest task start, floored to the step unit) maps to `svgCenterPx` (10 000). The SVG is a fixed `2 × svgCenterPx` wide; native scrolling stays untouched.
+- Coordinates: `anchorDate` (earliest scheduled start, floored to the step unit) maps to `svgCenterPx` (10 000). The SVG is a fixed `2 × svgCenterPx` wide; native scrolling stays untouched.
 - Scale: `msPerPixel` from column width and step (`setScale`).
 - Buffer policy: the pixel range `[scrollLeft − margin, scrollLeft + clientWidth + margin]` (margin = 2 × clientWidth) that should hold grid elements; `needsBufferUpdate` triggers when less than half a viewport of margin remains.
 
@@ -69,27 +68,38 @@ Background, rows, headers (major/minor labels), ticks, holiday and ignored-regio
 
 #### Bars
 
-`Bars` owns the collection and drag state (`dragging`), binds drag/resize/progress events, and delegates mutations to Scheduler. `Bar` is purely visual: all positions come from Viewport; it never mutates task data.
+`Bars` owns the collection and drag state (`dragging`) and binds drag, resize and progress events. During a drag it previews positions with `core.snap`; on drop it sends one request (`move` / `resize` / `progress`) to the core. `Bar` is purely visual: positions come from Viewport and it never mutates entries. A rejected request puts the bar back.
 
 #### Arrows, Popup
 
-Dependency arrows indexed by source and target task; task detail popup.
+`Arrows` draws one arrow per `core.dependencies()` pair. `Popup` shows entry details; the `popup` option and its action callbacks receive the `Chart`.
+
+### Facade: `src/gantt.js`
+
+`Gantt(wrapper, stateSpec, options)` creates the Core and the Chart, parses specs, and keeps options and view modes. Coordinates; does not implement.
+
+- State: `setState(stateSpec)` (replace everything, returns `{ problems }`), `getState()` (`StateSpec`), `request(edit)` (add / update / remove / progress / move / resize; `add` and `update` carry an `EntrySpec`, a partial `update` is merged onto the current entry; returns `{ granted, ... }`).
+- Chart: `updateOptions`, `changeViewMode`, `scrollToDate`, `scrollToNow`.
+- Events (`on`, `off`): `change` (`{ changed, problems }`), `reject` (`{ edit, rejection }`), `click`, `double_click`, `hover`, `view_change`.
+- Functional configuration: options, view mode, language, date format, ignored dates (`config.ignored_function`, `config.ignored_dates`); view-mode select and today button (`renderControls`).
 
 ## Data flow
 
-**Render:** Gantt `configureChart()` → Chart `setup()` (Viewport, Grid, Bars, Arrows) → Chart `render()`: background → bars → arrows → initial buffer → `grid.renderRange` → current-date marker.
+**Load:** spec → `parseState` → `Core.load({ timeZone, entries })` → `schedule` → `change` event → facade renders the chart.
 
-**Drag:** `Bars` drag handlers → `scheduler.getSnapPosition(dx)` → Bar updates position → on drop `Bar.computeStartEndFromPosition()` via `viewport.xToDate` → `scheduler.commitDateChange` for each of `scheduler.getAffectedTaskIds` → `date_change` event.
+**Edit / drag:** `Bars` previews with `core.snap` → on drop `core.request(edit)` → Planner grants or rejects → granted: `schedule` → `change` (`changed` ids) → facade `chart.refresh(changed)`, or a full render after `add` / `remove` / `update`; rejected: `reject` event → bar returns to its scheduled position.
 
-**View mode change:** Gantt updates `config.view_mode` and step → `configureChart()` (Viewport scale and anchor, Grid step and formats) → full re-render.
+**Render:** Chart `setup()` (Viewport, Grid, Bars, Arrows) → `render()`: background → bars → arrows → initial buffer → `grid.renderRange` → current-date marker.
+
+**View mode change:** facade updates `config.view_mode`, step and core snap → `configureChart()` (Viewport scale and anchor, Grid step and formats) → full re-render.
 
 **Scroll:** rAF-throttled `_onBufferScroll` → `viewport.needsBufferUpdate` → `viewport.updateBufferRange` → Grid removes elements outside the new range, renders the left/right deltas, clamped to date limits.
 
 ## Utilities
 
-- `src/temporal_utils.js`: parsing with fallbacks, durations in short format (`1d`, `2h`, `30min`, compound `1d 2h`) or ISO 8601, arithmetic (`add`, `diff`, `floor`), relative offsets, multi-language formatting. Re-exports `Temporal` from `temporal-polyfill`.
-- `src/svg_utils.js`: SVG element creation, DOM helpers (`$`), animation.
-- `src/defaults.js`: view modes (Hour, Quarter Day, Half Day, Day, Week, Month, Year) and default options.
+- `src/time/temporal_utils.js`: parsing with fallbacks, durations in short format (`1d`, `2h`, `30min`, compound `1d 2h`) or ISO 8601, arithmetic (`addDuration`, `durationBetween`, `floor`), relative offsets, multi-language formatting. Re-exports `Temporal` from `temporal-polyfill`.
+- `src/render/svg_utils.js`: SVG element creation, DOM helpers (`$`), animation.
+- `src/render/view_modes.js`: view modes (Hour, Quarter Day, Half Day, Day, Week, Month, Year) and default options.
 
 ## Styling
 
@@ -97,4 +107,4 @@ Dependency arrows indexed by source and target task; task detail popup.
 
 ## Build
 
-Vite library build from `src/index.js` → `dist/frappe-gantt.es.js`, `dist/frappe-gantt.umd.js`, `dist/frappe-gantt.css`. ESLint and Prettier on `src/` and `test/`. Vitest unit tests in `test/` (no DOM yet). GitHub Actions (`.github/workflows/ci.yml`) runs lint, format check, tests and build on pushes to `master` and on pull requests.
+Vite library build from `src/index.js` (exports `Gantt`, `Core` and the spec functions) → `dist/frappe-gantt.es.js`, `dist/frappe-gantt.umd.js`, `dist/frappe-gantt.css`. ESLint and Prettier on `src/` and `test/`. Vitest unit tests in `test/` (no DOM yet). GitHub Actions (`.github/workflows/ci.yml`) runs lint, format check, tests and build on pushes to `master` and on pull requests.
