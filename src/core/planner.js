@@ -1,4 +1,8 @@
-import { Temporal } from '../time/temporal_utils.js';
+import {
+    Temporal,
+    addDuration,
+    durationBetween,
+} from '../time/temporal_utils.js';
 import { snap } from './snap.js';
 import { State, referencesOf, scheduledEnd, scheduledStart } from './state.js';
 
@@ -211,13 +215,34 @@ export class Planner {
                 }
             }
         }
+        const begin = start ?? startOf(entry);
+        const snappedEffort =
+            effort && begin ? this.#snapEffort(begin, effort) : effort;
+        if (snappedEffort && snappedEffort.sign <= 0)
+            return this.#nonPositive(id);
         this.state.replace(
             withSlot(entry, {
                 ...slot,
                 from: start ? withFixedFrom(slot.from, start) : slot.from,
-                effort: effort ?? slot.effort,
+                effort: snappedEffort ?? slot.effort,
             }),
         );
         return grant(id);
     }
+
+    // The effort from `start` to the snapped end of `start + effort`.
+    #snapEffort(start, effort) {
+        const { timeZone } = this.state;
+        const end = this.snap(addDuration(start, effort, timeZone));
+        return durationBetween(start, end, timeZone);
+    }
+}
+
+// Where the entry starts now: its scheduled start, else its latest fixed `from`.
+function startOf(entry) {
+    const latest = (a, b) => (a && Temporal.Instant.compare(a, b) > 0 ? a : b);
+    return (
+        scheduledStart(entry) ??
+        entry.planned[0].from.filter(isFixed).reduce(latest, undefined)
+    );
 }

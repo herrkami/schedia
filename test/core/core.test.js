@@ -320,3 +320,47 @@ describe('Core malformed edits', () => {
         ).toBe('unknown-entry');
     });
 });
+
+describe('Core resize snap', () => {
+    test('resize snaps the end and derives the effort from it', () => {
+        const { core } = setup();
+        core.request({
+            type: 'resize',
+            id: 'A',
+            effort: Temporal.Duration.from('P2DT13H'),
+        });
+        expect(formatState(core.state).entries[0].effort).toBe('3d');
+        expect(core.state.entry('A').scheduled[0].end.toString()).toBe(
+            '2026-03-05T00:00:00Z',
+        );
+    });
+
+    test('resize snaps the end in the state time zone', () => {
+        const core = new Core({ timeZone: 'Europe/Berlin' });
+        core.load({
+            entries: [
+                parseEntry(
+                    { id: 'A', from: '2026-03-28', effort: '1d' },
+                    'Europe/Berlin',
+                ).entry,
+            ],
+        });
+        core.request({
+            type: 'resize',
+            id: 'A',
+            effort: Temporal.Duration.from('PT34H'),
+        });
+        expect(formatState(core.state).entries[0].effort).toBe('1d');
+    });
+
+    test('a resize that snaps to zero effort is rejected', () => {
+        const { core } = setup();
+        const result = core.request({
+            type: 'resize',
+            id: 'A',
+            effort: Temporal.Duration.from('PT5H'),
+        });
+        expect(result.rejection.code).toBe('non-positive-effort');
+        expect(formatState(core.state).entries[0].effort).toBe('2d');
+    });
+});
