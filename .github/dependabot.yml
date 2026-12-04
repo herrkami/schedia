@@ -9,8 +9,9 @@ updates:
       cooldown:
           default-days: 14
       groups:
-          npm:
-              patterns: ['*']
+          dev-tools:
+              dependency-type: development
+              update-types: [minor, patch]
     - package-ecosystem: github-actions
       directory: /
       schedule:
@@ -21,4 +22,4 @@ updates:
           default-days: 14
       groups:
           actions:
-              patterns: ['*']
+              update-types: [minor, patch]

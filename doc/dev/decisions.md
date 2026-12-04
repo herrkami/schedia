@@ -122,11 +122,20 @@ Not decided; recorded so the design is not lost.
 Upgrades pick the newest release that is at least two weeks old.
 
 - Why: gives the ecosystem time to catch broken or compromised releases.
-- Enforced by Dependabot (`.github/dependabot.yml`): monthly, one grouped pull request each for npm and GitHub Actions, `cooldown: default-days: 14`. Security updates ignore the cooldown.
+- Enforced by Dependabot (`.github/dependabot.yml`): monthly, `cooldown: default-days: 14`. Minor and patch updates of dev dependencies and of GitHub Actions each come as one grouped pull request; majors and runtime dependencies come separately. Security updates ignore the cooldown.
 - The CI workflow pins pnpm via `pnpm/action-setup`, not `packageManager` in `package.json`: with a pinned version, pnpm 12 writes `pnpm-lock.yaml` as two YAML documents, which GitHub's dependency graph cannot read (no Dependabot alerts or security updates).
 - Security updates are merged as soon as CI passes, without the two-week wait: the repository is public.
 - Dependabot commits use `commit-message: prefix: chore`, so its pull request titles follow the project's commit format.
-- Rejected: Renovate (needs a GitHub App). pnpm's `minimumReleaseAge` (only needed if Dependabot falls short).
+- Rejected: Renovate (needs a GitHub App).
+
+### Dependabot pull requests merge automatically when CI passes, within limits
+
+`.github/workflows/dependabot-automerge.yml` enables squash auto-merge for minor and patch updates, except `temporal-polyfill`. Majors and `temporal-polyfill` stay manual. A ruleset requires the CI `check` job before merging into `master`; repository admins bypass it, so direct pushes still work. A second ruleset forbids force-pushes to and deletion of `master` for everyone.
+
+- Why: dev tools and actions fail loudly in CI; `temporal-polyfill` ships to users and is only covered by parsing tests; majors often need code changes.
+- Known gap: security updates are not detected as such (`fetch-metadata`'s `alert-lookup` needs a personal access token). A security fix that is a major or touches `temporal-polyfill` waits for a manual merge; the Dependabot alert still notifies.
+- Known gap: merges done with the workflow's token do not trigger the `push` CI run on `master`; the pull request's CI run covers the same commit content.
+- Rejected: auto-merging everything (no tests for rendering or scheduling yet). A personal access token for `alert-lookup` (a long-lived secret for a small gain). pnpm's `minimumReleaseAge` (only needed if Dependabot falls short).
 
 ## Testing
 
