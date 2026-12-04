@@ -169,6 +169,12 @@ describe('parseEntry problems', () => {
         expect(found.message).toContain(field);
     });
 
+    test.each(['0d', '-P1D'])('effort %s must be positive', (effort) => {
+        const found = problemOf({ id: 'A', from: '2026-03-05', effort });
+        expect(found).toMatchObject({ code: 'invalid-spec', ids: ['A'] });
+        expect(found.message).toContain('effort: must be positive');
+    });
+
     test('only a reference in from gives missing-start', () => {
         const found = problemOf({ id: 'B', from: 'A.end', effort: '1d' });
         expect(found.code).toBe('missing-start');

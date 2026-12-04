@@ -17,6 +17,15 @@ describe('parseState', () => {
         expect(problems[0]).toMatchObject({ code: 'invalid-spec', ids: ['A'] });
     });
 
+    test('skips an entry with a non-positive effort', () => {
+        const zero = { id: 'Z', from: '2026-03-02', effort: '0d' };
+        const { entries, problems } = parseState({ entries: [zero, a] });
+        expect(entries.map((e) => e.id)).toEqual(['A']);
+        expect(problems).toEqual([
+            expect.objectContaining({ code: 'invalid-spec', ids: ['Z'] }),
+        ]);
+    });
+
     test('skips invalid entries and keeps the rest', () => {
         const { entries, problems } = parseState({
             entries: [{ id: 'X' }, a],

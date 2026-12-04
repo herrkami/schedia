@@ -30,6 +30,9 @@ function parseSlot(id, index, slotSpec, timeZone) {
             problem: invalid(id, `effort: invalid value ${slotSpec.effort}`),
         };
     }
+    if (effort.sign <= 0) {
+        return { problem: invalid(id, 'effort: must be positive') };
+    }
     const from = parseBounds(id, 'from', slotSpec.from, timeZone, 'from');
     if (from.problem) return from;
     const until = parseBounds(id, 'until', slotSpec.until, timeZone, 'until');
