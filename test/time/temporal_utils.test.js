@@ -69,4 +69,7 @@ describe('tryParseDuration', () => {
     test.each(['', '3x', 'soon'])('rejects %j', (s) =>
         expect(tryParseDuration(s)).toBeNull(),
     );
+    test.each([2, undefined, null, {}])('rejects non-string %j', (v) =>
+        expect(tryParseDuration(v)).toBeNull(),
+    );
 });

@@ -82,9 +82,10 @@ const DEFAULT_DURATION = { value: 1, unit: 'day' };
  * Parse a duration: ISO 8601 ("PT3H", "P1DT2H") or short format, optionally
  * compound ("3h", "1d 2h").
  * @param {string} durationStr
- * @returns {Temporal.Duration|null} null if invalid
+ * @returns {Temporal.Duration|null} null if invalid or not a string
  */
 export function tryParseDuration(durationStr) {
+    if (typeof durationStr !== 'string') return null;
     const str = durationStr.trim();
     try {
         if (/^[+-]?P/i.test(str)) return Temporal.Duration.from(str);
