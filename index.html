@@ -342,7 +342,6 @@
             import Gantt from './src/index.js';
             import {
                 toPlainDateTime,
-                ensureInstant,
                 Temporal,
             } from './src/time/temporal_utils.js';
 
@@ -616,8 +615,10 @@
                         ],
                         'custom-weekends': [
                             'is_weekend',
-                            (instant) => toPlainDateTime(ensureInstant(instant)).dayOfWeek === 5 ||
-                                         toPlainDateTime(ensureInstant(instant)).dayOfWeek === 6,
+                            (instant, timeZone) =>
+                                [5, 6].includes(
+                                    toPlainDateTime(instant, timeZone).dayOfWeek,
+                                ),
                         ]
                     },
                 ],
