@@ -159,7 +159,7 @@ export default class Gantt {
                     );
                     if (!predefined_mode)
                         console.error(
-                            `The view mode "${mode}" is not predefined in Frappe Gantt. Please define the view mode object instead.`,
+                            `The view mode "${mode}" is not predefined. Please define the view mode object instead.`,
                         );
 
                     return predefined_mode;

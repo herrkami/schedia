@@ -180,7 +180,6 @@ export default class Grid {
 
         return {
             instant,
-            date: instant, // backward compatibility
             formattedDate: this._sanitize(
                 format(
                     instant,
@@ -790,10 +789,13 @@ export default class Grid {
 
     /** Epoch ms of the ignored dates, parsed once per option set and zone. */
     _ignoredEpochs(dates, timeZone) {
-        if (this._ignored?.dates !== dates || this._ignored.zone !== timeZone) {
+        if (
+            this._ignored?.dates !== dates ||
+            this._ignored.timeZone !== timeZone
+        ) {
             this._ignored = {
                 dates,
-                zone: timeZone,
+                timeZone,
                 epochs: new Set(
                     dates.map(
                         (k) => ensureInstant(k, timeZone).epochMilliseconds,

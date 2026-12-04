@@ -100,8 +100,8 @@ export default class Chart {
             svg_element = element;
         } else {
             throw new TypeError(
-                'Frappe Gantt only supports usage of a string CSS selector,' +
-                    " HTML DOM element or SVG DOM element for the 'element' parameter",
+                "The 'element' parameter must be a CSS selector string," +
+                    ' an HTML DOM element or an SVG DOM element',
             );
         }
 

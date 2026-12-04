@@ -36,7 +36,6 @@ export default class Bars {
 
         // Drag/resize state
         this._dragState = null;
-        this.dragging = null; // null = not dragging, false = drag started, true = actually dragging
     }
 
     /**
@@ -88,15 +87,6 @@ export default class Bars {
     }
 
     /**
-     * Find bar matching predicate
-     * @param {Function} predicate
-     * @returns {Bar|undefined}
-     */
-    find(predicate) {
-        return this._bars.find(predicate);
-    }
-
-    /**
      * Clear all bars
      */
     clear() {
@@ -126,27 +116,6 @@ export default class Bars {
         }
 
         return { minBarStartPx, maxBarStartPx, maxBarEndPx };
-    }
-
-    get length() {
-        return this._bars.length;
-    }
-
-    /**
-     * Iterate over all bars
-     * @param {Function} callback
-     */
-    forEach(callback) {
-        this._bars.forEach(callback);
-    }
-
-    /**
-     * Map over all bars
-     * @param {Function} callback
-     * @returns {Array}
-     */
-    map(callback) {
-        return this._bars.map(callback);
     }
 
     // =========================================================================
@@ -215,8 +184,6 @@ export default class Bars {
             instant: null,
             dragging: false, // Becomes true after threshold movement
         };
-
-        this.dragging = false;
     }
 
     /**
@@ -232,7 +199,6 @@ export default class Bars {
         // Detect if actually dragging (threshold for click vs drag)
         if (!state.dragging && Math.abs(rawDx) > 10) {
             state.dragging = true;
-            this.dragging = true;
         }
         if (!state.dragging) return;
 
@@ -268,7 +234,6 @@ export default class Bars {
             .querySelector('.visible')
             ?.classList?.remove?.('visible');
 
-        this.dragging = null;
         this._dragState = null;
 
         const { type, bar, instant } = state;

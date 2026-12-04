@@ -107,29 +107,6 @@ export default class Viewport {
     }
 
     /**
-     * Calculate the pixel distance between two dates
-     * @param {Temporal.Instant} dateA
-     * @param {Temporal.Instant} dateB
-     * @returns {number} Pixel distance (positive if dateB > dateA)
-     */
-    pxBetweenDates(dateA, dateB) {
-        const msSpan = dateB.epochMilliseconds - dateA.epochMilliseconds;
-        return msSpan / this.msPerPixel;
-    }
-
-    /**
-     * Check if a date falls within a pixel range
-     * @param {Temporal.Instant} date
-     * @param {number} startPx - Start x coordinate
-     * @param {number} endPx - End x coordinate
-     * @returns {boolean}
-     */
-    isDateInPxRange(date, startPx, endPx) {
-        const x = this.dateToX(date);
-        return x >= startPx && x <= endPx;
-    }
-
-    /**
      * Get the total SVG width (fixed large value for scroll room)
      * @returns {number}
      */

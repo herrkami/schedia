@@ -263,7 +263,6 @@ const DEFAULT_OPTIONS = {
     readonly_dates: false,
     readonly: false,
     scroll_to: 'today',
-    show_expected_progress: false,
     today_button: true,
     view_mode: 'Day',
     view_mode_select: false,
