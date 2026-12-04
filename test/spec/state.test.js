@@ -46,6 +46,21 @@ describe('parseState problems', () => {
     });
 });
 
+describe('parseState entries', () => {
+    test.each([{}, 'x', 5, null])('non-list entries %j', (entries) => {
+        const result = parseState({ entries });
+        expect(result.entries).toEqual([]);
+        expect(result.problems).toEqual([
+            expect.objectContaining({ code: 'invalid-spec', ids: [] }),
+        ]);
+        expect(result.problems[0].message).toContain('entries');
+    });
+
+    test('missing entries is an empty state', () => {
+        expect(parseState({})).toMatchObject({ entries: [], problems: [] });
+    });
+});
+
 describe('formatState', () => {
     function roundTrip(spec) {
         const { timeZone, entries } = parseState(spec);

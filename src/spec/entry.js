@@ -71,6 +71,15 @@ export function parseEntry(spec, timeZone) {
         return { problem: invalid(id, 'progress: must be a number in 0-100') };
     }
 
+    const display = spec.display === undefined ? {} : spec.display;
+    if (
+        display === null ||
+        typeof display !== 'object' ||
+        Array.isArray(display)
+    ) {
+        return { problem: invalid(id, 'display: must be an object') };
+    }
+
     let slotSpecs;
     if (spec.planned !== undefined) {
         if (SLOT_KEYS.some((key) => spec[key] !== undefined)) {
@@ -105,7 +114,7 @@ export function parseEntry(spec, timeZone) {
             planned,
             scheduled: [],
             progress,
-            display: { ...spec.display },
+            display: { ...display },
         },
     };
 }

@@ -120,6 +120,17 @@ describe('display copies', () => {
     });
 });
 
+describe('display validation', () => {
+    test.each(['abc', 5, null, ['a']])('rejects display %j', (display) => {
+        const found = parseEntry(
+            { id: 'A', from: '2026-03-05', effort: '1d', display },
+            tz,
+        ).problem;
+        expect(found.code).toBe('invalid-spec');
+        expect(found.message).toContain('display');
+    });
+});
+
 describe('parseEntry problems', () => {
     const problemOf = (spec) => parseEntry(spec, tz).problem;
     const ok = { from: '2026-03-05', effort: '1d' };

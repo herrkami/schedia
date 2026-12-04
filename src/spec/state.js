@@ -25,6 +25,13 @@ export function parseState(spec) {
         timeZone = DEFAULT_TIME_ZONE;
     }
     const seen = new Set();
+    if (spec.entries !== undefined && !Array.isArray(spec.entries)) {
+        problems.push({
+            code: 'invalid-spec',
+            message: 'entries: must be a list',
+            ids: [],
+        });
+    }
     for (const entrySpec of Array.isArray(spec.entries) ? spec.entries : []) {
         const parsed = parseEntry(entrySpec, timeZone);
         if (parsed.problem) {
