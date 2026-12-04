@@ -24,6 +24,7 @@ All times are `Temporal.Instant`, all intervals `Temporal.Duration`. Time zones 
 Durations accept `1d`, `2h`, `30min`, … as well as ISO 8601 (`P1D`).
 
 - Why: readable in options and task specs.
+- Status: ISO 8601 is not parsed yet; `parseDurationString('PT3H')` falls back to one day.
 
 ## Structure
 
