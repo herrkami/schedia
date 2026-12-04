@@ -4,6 +4,8 @@ updates:
       directory: /
       schedule:
           interval: monthly
+      commit-message:
+          prefix: chore
       cooldown:
           default-days: 14
       groups:
@@ -13,6 +15,8 @@ updates:
       directory: /
       schedule:
           interval: monthly
+      commit-message:
+          prefix: chore
       cooldown:
           default-days: 14
       groups:
