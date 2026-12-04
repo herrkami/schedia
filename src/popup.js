@@ -1,7 +1,7 @@
 /**
- * Popup - Task detail popup component
+ * Popup - Entry detail popup component
  *
- * Displays task information on hover/click.
+ * Displays entry information on hover/click.
  * Content is customizable via popup_func.
  */
 export default class Popup {
@@ -34,18 +34,18 @@ export default class Popup {
     }
 
     /**
-     * Show the popup with task information
+     * Show the popup with entry information
      * @param {Object} opts - Display options
      * @param {number} opts.x - X position
      * @param {number} opts.y - Y position
-     * @param {Task} opts.task - Task to display
+     * @param {Object} opts.entry - Core entry to display
      * @param {Element} opts.target - Target element (bar)
      */
-    show({ x, y, task, target }) {
+    show({ x, y, entry, target }) {
         this.actions.innerHTML = '';
 
         const html = this.popupFunc({
-            task,
+            entry,
             target,
             chart: this.gantt,
             get_title: () => this.title,
@@ -58,9 +58,9 @@ export default class Popup {
                 const action = document.createElement('button');
                 action.className = 'action-btn';
                 this.actions.appendChild(action);
-                if (typeof html === 'function') html = html(task);
+                if (typeof html === 'function') html = html(entry);
                 action.innerHTML = html;
-                action.onclick = (e) => func(task, this.gantt, e);
+                action.onclick = (e) => func(entry, this.gantt, e);
             },
         });
 

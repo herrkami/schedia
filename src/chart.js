@@ -27,9 +27,11 @@ import Viewport from './viewport';
 export default class Chart {
     /**
      * @param {Gantt} gantt - Reference to the Gantt instance
+     * @param {Core} core - Source of entries and edits
      */
-    constructor(gantt) {
+    constructor(gantt, core) {
         this.gantt = gantt;
+        this.core = core;
 
         // DOM elements (set up in setupWrapper)
         this.$container = null;
@@ -121,7 +123,6 @@ export default class Chart {
     /**
      * Set up all chart components
      * @param {Object} options
-     * @param {Object} options.taskExtent - Task time extent {earliestStart, latestEnd}
      * @param {number} options.columnWidth - Column width in pixels
      * @param {number} options.stepInterval - Step interval value
      * @param {string} options.stepUnit - Step unit (day, hour, etc.)
@@ -145,21 +146,13 @@ export default class Chart {
         // Configure date limits
         this.configureDateLimits(options.bounds);
 
-        // Resolve relative date limits from task extent
-        if (this.hasRelativeDateLimits() && options.taskExtent) {
-            this.resolveDateLimits(
-                options.taskExtent.earliestStart,
-                options.taskExtent.latestEnd,
-            );
+        const extent = this.extent();
+        if (this.hasRelativeDateLimits()) {
+            this.resolveDateLimits(extent.start, extent.end);
         }
 
-        // Set up viewport (pure coordinate calculator).
-        // anchorDate = content start (floored earliest task date).
-        // This places the first task at pixel svgCenterPx.
-        const anchorDate = floor(
-            options.taskExtent.earliestStart,
-            this._stepConfig.unit,
-        );
+        // Places the earliest entry at pixel svgCenterPx.
+        const anchorDate = floor(extent.start, this._stepConfig.unit);
         this.setupViewport({
             anchorDate,
             columnWidthPx: options.columnWidth,
@@ -172,11 +165,17 @@ export default class Chart {
 
         // Initialize bars and arrows managers
         if (!this.bars) {
-            this.bars = new Bars(this.gantt);
+            this.bars = new Bars(this.gantt, this.core);
         }
         if (!this.arrows) {
-            this.arrows = new Arrows(this.gantt);
+            this.arrows = new Arrows(this.gantt, this.core);
         }
+    }
+
+    /** The core's extent, or now for both ends when there are no entries. */
+    extent() {
+        const now = Temporal.Now.instant();
+        return this.core.extent() ?? { start: now, end: now };
     }
 
     /**
@@ -210,6 +209,7 @@ export default class Chart {
             this.grid = new Grid({
                 chart: this,
                 gantt: this.gantt,
+                core: this.core,
             });
         }
         if (viewMode) {
@@ -290,9 +290,9 @@ export default class Chart {
     }
 
     /**
-     * Resolve relative date limits from task extent
-     * @param {Temporal.Instant} earliestStart - Earliest task start
-     * @param {Temporal.Instant} latestEnd - Latest task end
+     * Resolve relative date limits from the entries' extent
+     * @param {Temporal.Instant} earliestStart
+     * @param {Temporal.Instant} latestEnd
      */
     resolveDateLimits(earliestStart, latestEnd) {
         if (!this.dateLimitsConfig) return;
@@ -376,7 +376,7 @@ export default class Chart {
         // Static structure — establishes SVG dimensions and clientWidth
         this.grid.renderBackground(this.layers.grid);
 
-        // Task visualization (not buffer-managed)
+        // Entry visualization (not buffer-managed)
         this.bars.render(this.layers.bar);
         this.arrows.render(this.layers.arrow);
 
@@ -417,9 +417,9 @@ export default class Chart {
         }
 
         if (!date || date === 'start') {
-            date = gantt.tasks.getExtent().earliestStart;
+            date = this.extent().start;
         } else if (date === 'end') {
-            date = gantt.tasks.getExtent().latestEnd;
+            date = this.extent().end;
         } else if (date === 'today') {
             return this.scrollToNow();
         } else if (typeof date === 'string') {
@@ -497,7 +497,7 @@ export default class Chart {
     }
 
     /**
-     * Show popup for a task
+     * Show popup for an entry
      * @param {Object} opts - Popup options
      */
     showPopup(opts) {
@@ -713,31 +713,6 @@ export default class Chart {
                 }
             }
         });
-    }
-
-    /**
-     * Get bar by task ID
-     * @param {string} id - Task UID
-     * @returns {Bar|undefined}
-     */
-    getBar(id) {
-        return this.bars.get(id);
-    }
-
-    /**
-     * Get all bars
-     * @returns {Bar[]}
-     */
-    getAllBars() {
-        return this.bars.getAll();
-    }
-
-    /**
-     * Get all arrows
-     * @returns {Arrow[]}
-     */
-    getAllArrows() {
-        return this.arrows.getAll();
     }
 
     /**

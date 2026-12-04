@@ -26,10 +26,12 @@ export default class Grid {
      * @param {Object} options
      * @param {Chart} options.chart - Chart instance (owns viewport)
      * @param {Gantt} options.gantt - Gantt instance for config and predicates
+     * @param {Core} options.core - Source of the row count
      */
     constructor(options) {
         this.chart = options.chart;
         this.gantt = options.gantt;
+        this.core = options.core;
 
         // Step configuration (visual grid rhythm)
         this.step = {
@@ -287,7 +289,7 @@ export default class Grid {
     }
 
     /**
-     * Calculate the grid height based on tasks
+     * Calculate the grid height from the number of entries
      * @private
      */
     _calculateGridHeight() {
@@ -298,7 +300,8 @@ export default class Grid {
         return Math.max(
             headerHeight +
                 opts.padding +
-                (opts.bar_height + opts.padding) * this.gantt.tasks.length -
+                (opts.bar_height + opts.padding) *
+                    this.core.state.entries.length -
                 10,
             opts.container_height !== 'auto' ? opts.container_height : 0,
         );
@@ -545,15 +548,10 @@ export default class Grid {
      * Render ignored regions within a date range.
      * @param {Temporal.Instant} startDate - Range start
      * @param {Temporal.Instant} endDate - Range end
-     * @param {boolean} [resetPositions=false] - Whether to reset ignored_positions array
      * @private
      */
-    _renderIgnoredRegions(startDate, endDate, resetPositions = false) {
+    _renderIgnoredRegions(startDate, endDate) {
         const gantt = this.gantt;
-
-        if (resetPositions) {
-            gantt.config.ignored_positions = [];
-        }
 
         const headerHeight =
             gantt.options.date_labels_minor_height +
@@ -561,7 +559,7 @@ export default class Grid {
             10;
         const height =
             (gantt.options.bar_height + gantt.options.padding) *
-            gantt.tasks.length;
+            this.core.state.entries.length;
 
         this.ensureHatchPattern();
 
@@ -578,7 +576,6 @@ export default class Grid {
             }
 
             const x = this.chart.viewport.dateToX(d);
-            gantt.config.ignored_positions.push(x);
 
             // Calculate width based on one day's span in current view
             const nextDay = add(d, 1, 'day');
@@ -731,15 +728,6 @@ export default class Grid {
             }
             return true;
         });
-
-        // Rebuild ignored_positions from surviving elements
-        this.gantt.config.ignored_positions = this._elements
-            .filter((item) => item.el.classList?.contains('ignored-bar'))
-            .map((item) =>
-                this.chart.viewport.dateToX(
-                    Temporal.Instant.fromEpochMilliseconds(item.epochMs),
-                ),
-            );
     }
 
     /**

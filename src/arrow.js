@@ -13,16 +13,15 @@ export default class Arrow {
      */
     constructor(gantt, fromBar, toBar) {
         this.gantt = gantt;
-        this.from_task = fromBar;
-        this.to_task = toBar;
+        this.fromBar = fromBar;
+        this.toBar = toBar;
 
         this.calculatePath();
         this.draw();
     }
 
     calculatePath() {
-        const fromBar = this.from_task;
-        const toBar = this.to_task;
+        const { fromBar, toBar } = this;
         const padding = this.gantt.options.padding;
         const curve = this.gantt.options.arrow_curve;
 
@@ -42,7 +41,7 @@ export default class Arrow {
         const endY = toBar.$bar.getY() + toBar.$bar.getHeight() / 2;
 
         // Direction: is fromBar below toBar?
-        const fromIsBelowTo = fromBar.task._index > toBar.task._index;
+        const fromIsBelowTo = fromBar.row > toBar.row;
         const clockwise = fromIsBelowTo ? 1 : 0;
 
         if (toBar.$bar.getX() <= fromBar.$bar.getX() + padding) {
@@ -142,8 +141,8 @@ export default class Arrow {
     draw() {
         this.element = createSVG('path', {
             d: this.path,
-            'data-from': this.from_task.task.uid,
-            'data-to': this.to_task.task.uid,
+            'data-from': this.fromBar.entry.id,
+            'data-to': this.toBar.entry.id,
         });
     }
 

@@ -1,0 +1,382 @@
+import {
+    ensureInstant,
+    toPlainDateTime,
+    parseDuration,
+    parseDurationString,
+} from './time/temporal_utils';
+import { Core } from './core/index.js';
+import { Emitter } from './core/events.js';
+import {
+    formatEntry,
+    formatState,
+    parseEntry,
+    parseState,
+} from './spec/index.js';
+
+import Chart from './chart';
+
+import { DEFAULT_OPTIONS, DEFAULT_VIEW_MODES } from './defaults';
+
+import './styles/gantt.css';
+
+const SLOT_KEYS = ['effort', 'from', 'until'];
+// Edits that can change rows or references, so the whole chart is rebuilt.
+const STRUCTURAL_EDITS = ['add', 'remove', 'update'];
+
+/**
+ * Turns a facade edit into a core edit: an `add` / `update` EntrySpec is
+ * parsed, a partial `update` merged onto the current entry first.
+ * @returns {{edit: object}|{rejection: object}}
+ */
+export function parseEdit(edit, state) {
+    let spec;
+    if (edit.type === 'add') {
+        spec = edit.entry;
+    } else if (edit.type === 'update') {
+        const current = state.entry(edit.id);
+        if (!current) return { edit: { type: 'update', id: edit.id } };
+        const base = formatEntry(current, state.timeZone);
+        if (edit.entry?.planned !== undefined) {
+            for (const key of SLOT_KEYS) delete base[key];
+        }
+        spec = { ...base, ...edit.entry, id: edit.id };
+    } else {
+        return { edit };
+    }
+    const parsed = parseEntry(spec, state.timeZone);
+    if (parsed.problem) {
+        const { message, ids } = parsed.problem;
+        return { rejection: { code: 'invalid-spec', message, ids } };
+    }
+    return { edit: { ...edit, entry: parsed.entry } };
+}
+
+/** Provisional facade: owns the core, the chart, options and view modes. */
+export default class Gantt {
+    #events = new Emitter();
+    #loadProblems = [];
+
+    constructor(wrapper, stateSpec, options) {
+        this.config = {};
+        this.core = new Core();
+        this.core.on('change', (payload) => {
+            const problems = [...this.#loadProblems, ...payload.problems];
+            this.#loadProblems = [];
+            this.emit('change', { ...payload, problems });
+        });
+        this.core.on('reject', (payload) => this.emit('reject', payload));
+
+        this.setupOptions(options);
+        this.setupChart(wrapper);
+        this.#load(stateSpec);
+        this.changeViewMode();
+        this.bindEvents();
+    }
+
+    setupChart(wrapper) {
+        this.chart = new Chart(this, this.core);
+        this.chart.setupWrapper(wrapper);
+
+        // Apply CSS variables to container
+        const CSS_VARIABLES = {
+            'grid-height': 'container_height',
+            'bar-height': 'bar_height',
+            'date-labels-minor-height': 'date_labels_minor_height',
+            'date-labels-major-height': 'date_labels_major_height',
+        };
+        for (let name in CSS_VARIABLES) {
+            let setting = this.options[CSS_VARIABLES[name]];
+            if (setting !== 'auto')
+                this.chart.$container.style.setProperty(
+                    '--gv-' + name,
+                    setting + 'px',
+                );
+        }
+    }
+
+    setupOptions(options) {
+        this.original_options = options;
+        if (options?.view_modes) {
+            options.view_modes = options.view_modes.map((mode) => {
+                if (typeof mode === 'string') {
+                    const predefined_mode = DEFAULT_VIEW_MODES.find(
+                        (d) => d.name === mode,
+                    );
+                    if (!predefined_mode)
+                        console.error(
+                            `The view mode "${mode}" is not predefined in Frappe Gantt. Please define the view mode object instead.`,
+                        );
+
+                    return predefined_mode;
+                }
+                return mode;
+            });
+            // automatically set the view mode to the first option
+            options.view_mode = options.view_modes[0];
+        }
+        this.options = { ...DEFAULT_OPTIONS, ...options };
+
+        this.config = {
+            ignored_dates: [],
+            step: {},
+        };
+
+        if (typeof this.options.ignore !== 'function') {
+            if (typeof this.options.ignore === 'string')
+                this.options.ignore = [this.options.ignore];
+            for (let option of this.options.ignore) {
+                if (typeof option === 'function') {
+                    this.config.ignored_function = option;
+                    continue;
+                }
+                if (typeof option === 'string') {
+                    if (option === 'weekend') {
+                        this.config.ignored_function = (instant) => {
+                            const pdt = toPlainDateTime(ensureInstant(instant));
+                            return pdt.dayOfWeek === 6 || pdt.dayOfWeek === 7;
+                        };
+                    } else {
+                        this.config.ignored_dates.push(
+                            ensureInstant(option + ' '),
+                        );
+                    }
+                }
+            }
+        } else {
+            this.config.ignored_function = this.options.ignore;
+        }
+    }
+
+    updateOptions(options) {
+        this.setupOptions({ ...this.original_options, ...options });
+        this.changeViewMode(undefined, true);
+    }
+
+    #load(stateSpec) {
+        const { timeZone, entries, problems } = parseState(stateSpec);
+        for (const problem of problems) console.warn(problem.message, problem);
+        this.#loadProblems = problems;
+        const scheduled = this.core.load({ timeZone, entries });
+        for (const problem of scheduled.problems)
+            console.warn(problem.message, problem);
+        return { problems: [...problems, ...scheduled.problems] };
+    }
+
+    /** Replaces the whole state; problems are reported, never thrown. */
+    setState(stateSpec) {
+        const result = this.#load(stateSpec);
+        this.changeViewMode();
+        return result;
+    }
+
+    getState() {
+        return formatState(this.core.state);
+    }
+
+    request(edit) {
+        const parsed = parseEdit(edit, this.core.state);
+        if (parsed.rejection) {
+            this.emit('reject', { edit, rejection: parsed.rejection });
+            return { granted: false, rejection: parsed.rejection };
+        }
+        const result = this.core.request(parsed.edit);
+        if (result.granted && STRUCTURAL_EDITS.includes(edit.type)) {
+            this.render(true);
+        }
+        return result;
+    }
+
+    changeViewMode(
+        mode = this.options.view_mode,
+        maintainScrollPosition = false,
+    ) {
+        if (typeof mode === 'string') {
+            mode = this.options.view_modes.find((d) => d.name === mode);
+        }
+
+        // Save scroll position before changing
+        let savedDate, savedScrollTo;
+        if (maintainScrollPosition && this.chart.viewport) {
+            savedDate = this.chart.viewport.xToDate(
+                this.chart.$container.scrollLeft,
+            );
+            savedScrollTo = this.options.scroll_to;
+            this.options.scroll_to = null;
+        }
+
+        this.options.view_mode = mode.name;
+        this.config.view_mode = mode;
+        this.updateViewMode(mode);
+        this.configureChart();
+        this.render();
+
+        // Restore scroll position
+        if (maintainScrollPosition && savedDate) {
+            this.chart.$container.scrollLeft =
+                this.chart.viewport.dateToX(savedDate);
+            this.options.scroll_to = savedScrollTo;
+        }
+
+        this.emit('view_change', { mode });
+    }
+
+    updateViewMode(mode) {
+        let { value, unit } = parseDurationString(mode.step);
+        this.config.step.interval = value;
+        this.config.step.unit = unit;
+
+        // Validate step duration
+        if (value <= 0) {
+            console.warn(
+                `Invalid step duration: ${value} ${unit}. Using default step of 1 day.`,
+            );
+            this.config.step.interval = 1;
+            this.config.step.unit = 'day';
+        }
+
+        this.config.step.column_width =
+            this.options.column_width || mode.column_width || 45;
+
+        // Validate column width
+        if (this.config.step.column_width <= 0) {
+            console.warn(
+                `Invalid column width: ${this.config.step.column_width}. Using default value of 45.`,
+            );
+            this.config.step.column_width = 45;
+        }
+
+        this.config.header_height =
+            this.options.date_labels_minor_height +
+            this.options.date_labels_major_height +
+            10;
+
+        const snapAt = this.options.snap_at || mode.snap_at || '1d';
+        this.core.setSnap(
+            parseDuration(snapAt === 'unit' ? mode.step : snapAt),
+        );
+    }
+
+    configureChart() {
+        this.chart.setup({
+            columnWidth: this.config.step.column_width,
+            stepInterval: this.config.step.interval,
+            stepUnit: this.config.step.unit,
+            bounds: this.options.bounds,
+            viewMode: this.config.view_mode,
+        });
+
+        this.config.date_format =
+            this.config.view_mode.date_format || this.options.date_format;
+    }
+
+    bindEvents() {
+        const chart = this.chart;
+
+        // Grid click to unselect
+        chart.bindGridClick();
+
+        // Holiday label hover
+        chart.grid.bindHolidayLabels();
+
+        // Bar drag/resize
+        chart.bars.bindDragEvents(chart.$svg);
+        chart.bars.bindProgressEvents(chart.$svg);
+
+        // Scroll behavior — buffer-managed element lifecycle
+        chart.bindBufferScroll();
+        chart.bindScrollEvents();
+    }
+
+    render(skipScrollReset = false) {
+        this.$controls = null;
+        this.chart.render();
+        this.renderControls();
+
+        if (!skipScrollReset) {
+            this.scrollToDate(this.options.scroll_to);
+        }
+    }
+
+    /**
+     * Render global controls (view mode select, today button)
+     * These are Gantt-level controls, not part of the chart visualization
+     */
+    renderControls() {
+        if (!this.$dateLabelsMajor) return;
+
+        // Create or clear the controls container
+        if (!this.$controls) {
+            this.$controls = document.createElement('div');
+            this.$controls.classList.add('controls');
+            this.$dateLabelsMajor.prepend(this.$controls);
+        }
+        this.$controls.innerHTML = '';
+
+        // View mode select
+        if (this.options.view_mode_select) {
+            const $select = document.createElement('select');
+            $select.classList.add('viewmode-select');
+
+            const $placeholder = document.createElement('option');
+            $placeholder.selected = true;
+            $placeholder.disabled = true;
+            $placeholder.textContent = 'Mode';
+            $select.appendChild($placeholder);
+
+            for (const mode of this.options.view_modes) {
+                const $option = document.createElement('option');
+                $option.value = mode.name;
+                $option.textContent = mode.name;
+                if (mode.name === this.config.view_mode.name) {
+                    $option.selected = true;
+                }
+                $select.appendChild($option);
+            }
+
+            $select.addEventListener('change', () => {
+                this.changeViewMode($select.value, true);
+            });
+            this.$controls.appendChild($select);
+        }
+
+        // Today button
+        if (this.options.today_button) {
+            const $todayButton = document.createElement('button');
+            $todayButton.classList.add('today-button');
+            $todayButton.textContent = 'Today';
+            $todayButton.onclick = () => this.scrollToNow();
+            this.$controls.prepend($todayButton);
+        }
+    }
+
+    scrollToDate(date) {
+        this.chart.scrollToDate(date);
+    }
+
+    scrollToNow() {
+        this.chart.scrollToNow();
+    }
+
+    /** Events: change, reject, click, double_click, hover, view_change. */
+    on(name, fn) {
+        this.#events.on(name, fn);
+    }
+
+    off(name, fn) {
+        this.#events.off(name, fn);
+    }
+
+    emit(name, payload) {
+        this.#events.emit(name, payload);
+    }
+}
+
+Gantt.VIEW_MODE = {
+    HOUR: DEFAULT_VIEW_MODES[0],
+    QUARTER_DAY: DEFAULT_VIEW_MODES[1],
+    HALF_DAY: DEFAULT_VIEW_MODES[2],
+    DAY: DEFAULT_VIEW_MODES[3],
+    WEEK: DEFAULT_VIEW_MODES[4],
+    MONTH: DEFAULT_VIEW_MODES[5],
+    YEAR: DEFAULT_VIEW_MODES[6],
+};

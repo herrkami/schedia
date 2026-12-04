@@ -340,16 +340,11 @@
         </script>
         <script type="module">
             import Gantt from './src/index.js';
-            import {toPlainDateTime, ensureInstant, Temporal} from './src/time/temporal_utils.js'
-
-            const rawToday = new Date();
-            const today =
-                Date.UTC(
-                    rawToday.getFullYear(),
-                    rawToday.getMonth(),
-                    rawToday.getDate(),
-                ) +
-                new Date().getTimezoneOffset() * 60000;
+            import {
+                toPlainDateTime,
+                ensureInstant,
+                Temporal,
+            } from './src/time/temporal_utils.js';
 
             function random(begin = 10, end = 90, multiple = 10) {
                 let k;
@@ -359,182 +354,172 @@
                 return k;
             }
 
-            const daysSince = (dx) => new Date(today + dx * 86400000);
-            let tasks = [
+            const daysSince = (dx) =>
+                Temporal.Now.plainDateISO().add({ days: dx }).toString();
+
+            const entries = [
                 {
-                    start: daysSince(-2),
-                    end: daysSince(2),
-                    name: 'Redesign website',
                     id: 'Task 0',
+                    name: 'Redesign website',
+                    from: daysSince(-2),
+                    effort: '5d',
                     progress: random(),
                 },
                 {
-                    start: daysSince(3),
-                    duration: '6d',
-                    name: 'Write new content',
                     id: 'Task 1',
+                    name: 'Write new content',
+                    from: [daysSince(3), 'Task 0'],
+                    effort: '6d',
                     progress: random(),
-                    important: true,
-                    dependencies: 'Task 0',
                 },
                 {
-                    start: daysSince(4),
-                    duration: '2d',
-                    name: 'Apply new styles',
                     id: 'Task 2',
+                    name: 'Apply new styles',
+                    from: daysSince(4),
+                    effort: '2d',
                     progress: random(),
                 },
                 {
-                    start: daysSince(-4),
-                    end: daysSince(0),
-                    name: 'Review',
                     id: 'Task 3',
+                    name: 'Review',
+                    from: daysSince(-4),
+                    effort: '5d',
                     progress: random(),
                 },
             ];
 
-            const tasksSpread = [
+            const entriesSpread = [
                 {
-                    name: 'Redesign website',
-                    start: daysSince(-2),
-                    end: daysSince(4),
                     id: 'Task 0',
+                    name: 'Redesign website',
+                    from: daysSince(-2),
+                    effort: '7d',
                     progress: random(),
                 },
                 {
-                    name: 'Write new content',
-                    start: daysSince(-1),
-                    duration: '3h',
                     id: 'Task 1',
+                    name: 'Write new content',
+                    from: daysSince(-1),
+                    effort: '3h',
                     progress: random(),
-                    important: true,
                 },
                 {
-                    name: 'Review',
-                    start: daysSince(2),
-                    duration: '3h',
                     id: 'Task 3',
+                    name: 'Review',
+                    from: daysSince(2),
+                    effort: '3h',
                     progress: random(),
                 },
                 {
+                    id: 'Task 4',
                     name: 'Publish',
-                    start: daysSince(3),
-                    duration: '1d',
-                    id: 'Task 4',
+                    from: daysSince(3),
+                    effort: '1d',
                     progress: random(),
                 },
             ];
 
-            const tasksDependencies = [
+            const entriesDependencies = [
                 {
-                    start: daysSince(-2),
-                    end: daysSince(2),
-                    name: 'Redesign website',
                     id: 'Task 0',
+                    name: 'Redesign website',
+                    from: daysSince(-2),
+                    effort: '5d',
                     progress: random(),
                 },
                 {
-                    start: daysSince(3),
-                    duration: '6d',
-                    name: 'Write new content',
                     id: 'Task 1',
+                    name: 'Write new content',
+                    from: [daysSince(3), 'Task 0'],
+                    effort: '6d',
                     progress: random(),
-                    dependencies: 'Task 0',
-                    important: true,
                 },
                 {
-                    start: daysSince(4),
-                    duration: '2d',
-                    name: 'Apply new styles',
                     id: 'Task 2',
+                    name: 'Apply new styles',
+                    from: daysSince(4),
+                    effort: '2d',
                     progress: random(),
                 },
                 {
-                    start: daysSince(-4),
-                    end: daysSince(0),
-                    name: 'Review',
                     id: 'Task 3',
-                    custom_class: 'readonly',
+                    name: 'Review',
+                    from: daysSince(-4),
+                    effort: '5d',
                     progress: random(),
+                    display: { custom_class: 'readonly' },
                 },
             ];
-            let tasksMany = [
+            const entriesMany = [
                 {
-                    start: daysSince(-7),
-                    end: daysSince(-5),
-                    name: 'Initial brainstorming',
                     id: 'Task 0',
+                    name: 'Initial brainstorming',
+                    from: daysSince(-7),
+                    effort: '3d',
                     progress: random(),
                 },
                 {
-                    start: daysSince(-3),
-                    end: daysSince(1),
-                    name: 'Develop wireframe',
                     id: 'Task 1',
+                    name: 'Develop wireframe',
+                    from: [daysSince(-3), 'Task 0'],
+                    effort: '5d',
                     progress: random(),
-                    dependencies: 'Task 0',
                 },
                 {
-                    start: daysSince(-1),
-                    duration: '4d',
-                    name: 'Client meeting',
                     id: 'Task 2',
+                    name: 'Client meeting',
+                    from: daysSince(-1),
+                    effort: '4d',
                     progress: random(),
-                    important: true,
                 },
                 {
-                    start: daysSince(1),
-                    duration: '7d',
-                    name: 'Create prototype',
                     id: 'Task 3',
-                    dependencies: 'Task 2',
+                    name: 'Create prototype',
+                    from: [daysSince(1), 'Task 2'],
+                    effort: '7d',
                     progress: random(),
                 },
                 {
-                    start: daysSince(3),
-                    duration: '5d',
-                    name: 'Test design with users',
-                    dependencies: 'Task 2',
                     id: 'Task 4',
+                    name: 'Test design with users',
+                    from: [daysSince(3), 'Task 2'],
+                    effort: '5d',
                     progress: random(),
-                    important: true,
                 },
                 {
-                    start: daysSince(5),
-                    end: daysSince(10),
-                    name: 'Write technical documentation',
                     id: 'Task 5',
+                    name: 'Write technical documentation',
+                    from: daysSince(5),
+                    effort: '6d',
                     progress: random(),
                 },
                 {
-                    start: daysSince(8),
-                    duration: '3d',
-                    name: 'Prepare demo',
                     id: 'Task 6',
+                    name: 'Prepare demo',
+                    from: daysSince(8),
+                    effort: '3d',
                     progress: random(),
                 },
                 {
-                    start: daysSince(10),
-                    end: daysSince(12),
-                    name: 'Final client review',
                     id: 'Task 7',
+                    name: 'Final client review',
+                    from: daysSince(10),
+                    effort: '3d',
                     progress: random(),
-                    important: true,
                 },
                 {
-                    start: daysSince(14),
-                    duration: '6d',
-                    name: 'Implement feedback',
                     id: 'Task 8',
+                    name: 'Implement feedback',
+                    from: daysSince(14),
+                    effort: '6d',
                     progress: random(),
                 },
                 {
-                    start: daysSince(16),
-                    duration: '4d',
-                    name: 'Launch website',
                     id: 'Task 9',
+                    name: 'Launch website',
+                    from: daysSince(16),
+                    effort: '4d',
                     progress: random(),
-                    important: true,
                 },
             ];
 
@@ -557,8 +542,8 @@
                 { name: 'Christmas', date: '2024-12-25' },
             ];
 
-            const mutablity = new Gantt('#mutability', tasks);
-            const sideheader = new Gantt('#sideheader', tasksSpread, {
+            const mutablity = new Gantt('#mutability', { entries });
+            const sideheader = new Gantt('#sideheader', { entries: entriesSpread }, {
                 today_button: true,
                 view_mode_select: true,
                 holidays: null,
@@ -567,14 +552,14 @@
             // Experimental
             globalThis.gantt = mutablity;
 
-            const holidays = new Gantt('#holidays', tasksSpread, {
+            const holidays = new Gantt('#holidays', { entries: entriesSpread }, {
                 holidays: {
                     '#bfdbfe': [],
                     '#a3e635': HOLIDAYS,
                 },
             });
 
-            const ignore = new Gantt('#ignore', tasksSpread, {
+            const ignore = new Gantt('#ignore', { entries: entriesSpread }, {
                 ignore: ['weekend', ...HOLIDAYS.map((k) => k.date)],
                 holidays: null,
                 snap_at: '15min',
@@ -583,12 +568,12 @@
                 infinite_padding: true,
             });
 
-            const styling = new Gantt('#styling', tasksMany, {
+            const styling = new Gantt('#styling', { entries: entriesMany }, {
                 holidays: null,
                 scroll_to: daysSince(-10),
             });
 
-            const advanced = new Gantt('#advanced', tasksSpread, {
+            const advanced = new Gantt('#advanced', { entries: entriesSpread }, {
                 holidays: null,
                 view_mode_select: true,
                 snap_at: '1d',

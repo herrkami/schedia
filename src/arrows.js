@@ -9,37 +9,34 @@ import Arrow from './arrow';
 export default class Arrows {
     /**
      * @param {Gantt} gantt - Reference to the Gantt instance
+     * @param {Core} core - Source of the dependencies
      */
-    constructor(gantt) {
+    constructor(gantt, core) {
         this.gantt = gantt;
+        this.core = core;
         this._arrows = [];
         this._byFromId = new Map();
         this._byToId = new Map();
     }
 
     /**
-     * Create arrows for all task dependencies and append to the arrow layer
+     * Create arrows for all dependencies and append to the arrow layer
      * @param {SVGElement} layer - The SVG layer to append arrows to
      */
     render(layer) {
         this.clear();
 
-        for (const task of this.gantt.tasks.getAll()) {
-            for (const depId of task.dependencies) {
-                const dependency = this.gantt.tasks.get(depId);
-                if (!dependency) continue;
+        for (const { from, to } of this.core.dependencies()) {
+            const fromBar = this.gantt.chart.bars.get(from);
+            const toBar = this.gantt.chart.bars.get(to);
+            if (!fromBar || !toBar) continue;
 
-                const fromBar = this.gantt.chart.bars.get(depId);
-                const toBar = this.gantt.chart.bars.get(task.uid);
-                if (!fromBar || !toBar) continue;
+            const arrow = new Arrow(this.gantt, fromBar, toBar);
+            layer.appendChild(arrow.element);
 
-                const arrow = new Arrow(this.gantt, fromBar, toBar);
-                layer.appendChild(arrow.element);
-
-                this._arrows.push(arrow);
-                this._addToIndex(this._byFromId, depId, arrow);
-                this._addToIndex(this._byToId, task.uid, arrow);
-            }
+            this._arrows.push(arrow);
+            this._addToIndex(this._byFromId, from, arrow);
+            this._addToIndex(this._byToId, to, arrow);
         }
 
         // Map arrows to bars so bars can update them on move
@@ -55,41 +52,38 @@ export default class Arrows {
 
     _mapArrowsToBars() {
         for (const bar of this.gantt.chart.bars.getAll()) {
-            bar.arrows = this._arrows.filter((arrow) => {
-                return (
-                    arrow.from_task.task.uid === bar.task.uid ||
-                    arrow.to_task.task.uid === bar.task.uid
-                );
-            });
+            bar.arrows = this._arrows.filter(
+                (arrow) => arrow.fromBar === bar || arrow.toBar === bar,
+            );
         }
     }
 
     /**
-     * Get arrows originating from a task
-     * @param {string} taskId - Task UID
+     * Get arrows originating from an entry
+     * @param {string} id
      * @returns {Arrow[]}
      */
-    getFrom(taskId) {
-        return this._byFromId.get(taskId) || [];
+    getFrom(id) {
+        return this._byFromId.get(id) || [];
     }
 
     /**
-     * Get arrows pointing to a task
-     * @param {string} taskId - Task UID
+     * Get arrows pointing to an entry
+     * @param {string} id
      * @returns {Arrow[]}
      */
-    getTo(taskId) {
-        return this._byToId.get(taskId) || [];
+    getTo(id) {
+        return this._byToId.get(id) || [];
     }
 
     /**
-     * Get all arrows connected to a task (from or to)
-     * @param {string} taskId - Task UID
+     * Get all arrows connected to an entry (from or to)
+     * @param {string} id
      * @returns {Arrow[]}
      */
-    getConnected(taskId) {
-        const from = this.getFrom(taskId);
-        const to = this.getTo(taskId);
+    getConnected(id) {
+        const from = this.getFrom(id);
+        const to = this.getTo(id);
         return [...from, ...to];
     }
 

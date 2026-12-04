@@ -1,57 +1,70 @@
 import { $ } from './svg_utils';
 import Bar from './bar';
+import { scheduledEnd, scheduledStart } from './core/index.js';
+import { durationBetween } from './time/temporal_utils';
 
 /**
  * Bars - Collection manager for Bar objects
  *
  * Manages bar rendering, lookup, and drag/resize interactions.
- * Visual layer - delegates snapping and task updates to Scheduler.
+ * Drags preview with `core.snap` and end in one core request.
  */
 export default class Bars {
     /**
      * @param {Gantt} gantt - Reference to the Gantt instance
+     * @param {Core} core - Source of entries and edits
      */
-    constructor(gantt) {
+    constructor(gantt, core) {
         this.gantt = gantt;
+        this.core = core;
         this._bars = [];
-        this._byTaskId = new Map();
+        this._byEntryId = new Map();
 
         // Drag/resize state
         this._dragState = null;
         this.dragging = null; // null = not dragging, false = drag started, true = actually dragging
+
+        core.on('change', ({ changed }) => this.refresh(changed));
     }
 
     /**
-     * Create bars for all tasks and append to the bar layer
+     * Create one bar per entry and append them to the bar layer
      * @param {SVGElement} layer - The SVG layer to append bars to
      */
     render(layer) {
         this.clear();
 
-        for (const task of this.gantt.tasks.getAll()) {
-            const bar = new Bar(this.gantt, task);
+        for (const [row, entry] of this.core.state.entries.entries()) {
+            const bar = new Bar(this.gantt, entry, row);
             layer.appendChild(bar.group);
             this._bars.push(bar);
-            this._byTaskId.set(task.uid, bar);
+            this._byEntryId.set(entry.id, bar);
         }
     }
 
     /**
-     * Get bar by task ID
-     * @param {string} id - Task UID
-     * @returns {Bar|undefined}
+     * Moves the bars of the given entries, and their arrows, to the entries'
+     * current schedule. Ids without a bar (or bars without an entry) wait for
+     * the next full render.
+     * @param {Iterable<string>} ids
      */
-    get(id) {
-        return this._byTaskId.get(id);
+    refresh(ids) {
+        for (const id of ids) {
+            const bar = this.get(id);
+            const entry = this.core.state.entry(id);
+            if (!bar || !entry) continue;
+            bar.entry = entry;
+            bar.reposition();
+        }
     }
 
     /**
-     * Get bar by task index
-     * @param {number} index - Task index
+     * Get bar by entry ID
+     * @param {string} id
      * @returns {Bar|undefined}
      */
-    getByIndex(index) {
-        return this._bars[index];
+    get(id) {
+        return this._byEntryId.get(id);
     }
 
     /**
@@ -76,7 +89,7 @@ export default class Bars {
      */
     clear() {
         this._bars = [];
-        this._byTaskId.clear();
+        this._byEntryId.clear();
     }
 
     /**
@@ -158,48 +171,37 @@ export default class Bars {
      * @private
      */
     _startDrag(e, element) {
-        const gantt = this.gantt;
+        const { options } = this.gantt;
         const barWrapper = $.closest('.bar-wrapper', element);
         if (!barWrapper) return;
 
-        const parentBarId = barWrapper.getAttribute('data-id');
-        const parentBar = this.get(parentBarId);
-        if (!parentBar) return;
+        const bar = this.get(barWrapper.getAttribute('data-id'));
+        if (!bar) return;
 
-        // Determine drag type
-        let dragType = 'move';
+        let type = 'move';
         if (element.classList.contains('left')) {
-            dragType = 'resize-left';
+            type = 'resize-left';
             element.classList.add('visible');
         } else if (element.classList.contains('right')) {
-            dragType = 'resize-right';
+            type = 'resize-right';
             element.classList.add('visible');
         } else if (element.classList.contains('progress')) {
             // Progress is handled separately
             return;
+        } else if (options.readonly || options.readonly_dates) {
+            return;
         }
 
-        // Hide popup during drag
-        gantt.hidePopup();
-
-        // Collect affected bars (Scheduler determines dependency policy)
-        const barIds = gantt.scheduler.getAffectedTaskIds(parentBarId);
-        const bars = barIds.map((id) => this.get(id)).filter(Boolean);
-
-        // Store initial positions
-        for (const bar of bars) {
-            const $bar = bar.$bar;
-            $bar.ox = $bar.getX();
-            $bar.oy = $bar.getY();
-            $bar.owidth = $bar.getWidth();
-            $bar.finaldx = 0;
-        }
+        this.gantt.chart.hidePopup();
 
         this._dragState = {
-            type: dragType,
+            type,
+            bar,
             startX: e.offsetX || e.layerX,
-            parentBarId,
-            bars,
+            ox: bar.$bar.getX(),
+            owidth: bar.$bar.getWidth(),
+            from: null,
+            end: null,
             dragging: false, // Becomes true after threshold movement
         };
 
@@ -207,86 +209,94 @@ export default class Bars {
     }
 
     /**
-     * Handle mouse move during drag
+     * Preview the dragged bar at snapped positions; dependents stay put.
      * @private
      */
     _onDragMove(e) {
-        if (!this._dragState) return;
+        const state = this._dragState;
+        if (!state) return;
 
-        const gantt = this.gantt;
-        const { type, startX, parentBarId, bars } = this._dragState;
-        const currentX = e.offsetX || e.layerX;
-        const rawDx = currentX - startX;
+        const rawDx = (e.offsetX || e.layerX) - state.startX;
 
         // Detect if actually dragging (threshold for click vs drag)
-        if (!this._dragState.dragging && Math.abs(rawDx) > 10) {
-            this._dragState.dragging = true;
+        if (!state.dragging && Math.abs(rawDx) > 10) {
+            state.dragging = true;
             this.dragging = true;
         }
+        if (!state.dragging) return;
 
-        if (!this._dragState.dragging) return;
+        this.gantt.chart.hidePopup();
 
-        // Get snapped delta from Scheduler
-        const dx = gantt.scheduler.getSnapPosition(rawDx);
-        gantt.hidePopup();
+        const { viewport } = this.gantt.chart;
+        const snapped = (x) => this.core.snap(viewport.xToDate(x));
+        const { type, bar, ox, owidth } = state;
 
-        // Update each affected bar's visual position
-        for (const bar of bars) {
-            const $bar = bar.$bar;
-            $bar.finaldx = dx;
-
-            if (type === 'resize-left') {
-                if (bar.task.uid === parentBarId) {
-                    bar.updateBarPosition({
-                        x: $bar.ox + dx,
-                        width: $bar.owidth - dx,
-                    });
-                } else {
-                    bar.updateBarPosition({ x: $bar.ox + dx });
-                }
-            } else if (type === 'resize-right') {
-                if (bar.task.uid === parentBarId) {
-                    bar.updateBarPosition({ width: $bar.owidth + dx });
-                }
-            } else if (type === 'move') {
-                if (!gantt.options.readonly && !gantt.options.readonly_dates) {
-                    bar.updateBarPosition({ x: $bar.ox + dx });
-                }
-            }
+        if (type === 'move' || type === 'resize-left') {
+            state.from = snapped(ox + rawDx);
+            const x = viewport.dateToX(state.from);
+            bar.updateBarPosition(
+                type === 'move' ? { x } : { x, width: ox + owidth - x },
+            );
+        } else {
+            state.end = snapped(ox + owidth + rawDx);
+            bar.updateBarPosition({ width: viewport.dateToX(state.end) - ox });
         }
     }
 
     /**
-     * End drag operation and commit changes
+     * End the drag with one request; a rejected one snaps the bar back.
      * @private
      */
     _endDrag() {
-        if (!this._dragState) return;
+        const state = this._dragState;
+        if (!state) return;
 
-        const gantt = this.gantt;
-        const { bars } = this._dragState;
-
-        // Clear visible handle state
-        gantt.chart.$container
+        this.gantt.chart.$container
             .querySelector('.visible')
             ?.classList?.remove?.('visible');
 
-        // Commit changes for each bar
-        for (const bar of bars) {
-            const $bar = bar.$bar;
-            if (!$bar.finaldx) continue;
-
-            // Compute new dates from visual position
-            const { newStart, newEnd } = bar.computeStartEndFromPosition();
-
-            // Commit task update via Scheduler
-            gantt.scheduler.commitDateChange(bar.task, newStart, newEnd);
-
-            bar.setActionCompleted();
-        }
-
         this.dragging = null;
         this._dragState = null;
+
+        const edit = state.dragging && this._dragEdit(state);
+        if (edit) this._send(edit, state.bar);
+    }
+
+    /** @private */
+    _dragEdit({ type, bar, from, end }) {
+        const { entry } = bar;
+        const { timeZone } = this.core.state;
+        if (type === 'move') {
+            return from && { type: 'move', id: entry.id, from };
+        }
+        if (type === 'resize-left') {
+            return (
+                from && {
+                    type: 'resize',
+                    id: entry.id,
+                    from,
+                    effort: durationBetween(
+                        from,
+                        scheduledEnd(entry),
+                        timeZone,
+                    ),
+                }
+            );
+        }
+        return (
+            end && {
+                type: 'resize',
+                id: entry.id,
+                effort: durationBetween(scheduledStart(entry), end, timeZone),
+            }
+        );
+    }
+
+    /** @private */
+    _send(edit, bar) {
+        const result = this.core.request(edit);
+        if (result.granted) bar.setActionCompleted();
+        else bar.reposition();
     }
 
     /**
@@ -294,7 +304,6 @@ export default class Bars {
      * @param {SVGElement} svg - The SVG element to bind events to
      */
     bindProgressEvents(svg) {
-        const gantt = this.gantt;
         let progressState = null;
 
         $.on(svg, 'mousedown', '.handle.progress', (e, handle) => {
@@ -341,15 +350,15 @@ export default class Bars {
             }
 
             const { bar } = progressState;
-
-            // Compute new progress from visual position
-            const newProgress = bar.computeProgressFromPosition();
-
-            // Commit task update via Scheduler
-            gantt.scheduler.commitProgressChange(bar.task, newProgress);
-
-            bar.setActionCompleted();
             progressState = null;
+            this._send(
+                {
+                    type: 'progress',
+                    id: bar.entry.id,
+                    progress: bar.computeProgressFromPosition(),
+                },
+                bar,
+            );
         });
     }
 }

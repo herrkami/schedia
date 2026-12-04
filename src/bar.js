@@ -1,19 +1,25 @@
 import { $, createSVG, animateSVG } from './svg_utils';
+import { scheduledEnd, scheduledStart } from './core/index.js';
+
+// SVG ids must be unique per document and free of whitespace, unlike entry ids.
+let nextThumbnailId = 0;
 
 /**
- * Bar - Visual representation of a task in the Gantt chart
+ * Bar - Visual representation of an entry in the Gantt chart
  *
  * Pure visual layer - all positioning via Viewport, no temporal arithmetic.
- * Bar never modifies task data directly; fires callbacks for Gantt to handle.
+ * Bar never modifies entries; Bars sends the edits to the core.
  */
 export default class Bar {
     /**
      * @param {Gantt} gantt - Reference to the Gantt instance
-     * @param {Task} task - The task this bar represents
+     * @param {Object} entry - The core entry this bar draws
+     * @param {number} row - Position of the entry in the state
      */
-    constructor(gantt, task) {
+    constructor(gantt, entry, row) {
         this.gantt = gantt;
-        this.task = task;
+        this.entry = entry;
+        this.row = row;
         this.arrows = [];
         this.action_completed = false;
 
@@ -48,11 +54,10 @@ export default class Bar {
     }
 
     prepareWrappers() {
+        const { custom_class } = this.entry.display;
         this.group = createSVG('g', {
-            class:
-                'bar-wrapper' +
-                (this.task.custom_class ? ' ' + this.task.custom_class : ''),
-            'data-id': this.task.uid,
+            class: 'bar-wrapper' + (custom_class ? ' ' + custom_class : ''),
+            'data-id': this.entry.id,
         });
         this.bar_group = createSVG('g', {
             class: 'bar-group',
@@ -71,9 +76,11 @@ export default class Bar {
     refresh() {
         this.bar_group.innerHTML = '';
         this.handle_group.innerHTML = '';
+        this.$date_highlight?.remove();
 
-        if (this.task.custom_class) {
-            this.group.classList.add(this.task.custom_class);
+        const { custom_class } = this.entry.display;
+        if (custom_class) {
+            this.group.classList.add(custom_class);
         } else {
             this.group.classList = ['bar-wrapper'];
         }
@@ -88,7 +95,7 @@ export default class Bar {
         this.drawLabel();
         this.drawResizeHandles();
 
-        if (this.task.thumbnail) {
+        if (this.entry.display.thumbnail) {
             this.drawThumbnail();
         }
     }
@@ -111,11 +118,11 @@ export default class Bar {
             append_to: this.bar_group,
         });
 
-        if (this.task.color) {
-            this.$bar.style.fill = this.task.color;
+        if (this.entry.display.color) {
+            this.$bar.style.fill = this.entry.display.color;
         }
 
-        if (this.task.invalid) {
+        if (this.entry.display.invalid) {
             this.$bar.classList.add('bar-invalid');
         }
 
@@ -123,7 +130,7 @@ export default class Bar {
     }
 
     drawProgressBar() {
-        if (this.task.invalid) return;
+        if (this.entry.display.invalid) return;
 
         const x = this.getX();
         const y = this.getY();
@@ -148,13 +155,13 @@ export default class Bar {
             append_to: this.bar_group,
         });
 
-        if (this.task.color_progress) {
-            this.$bar_progress.style.fill = this.task.color_progress;
+        if (this.entry.display.color_progress) {
+            this.$bar_progress.style.fill = this.entry.display.color_progress;
         }
 
         // Date highlight element in header
         this.$date_highlight = this.gantt.chart.createElement({
-            classes: `date-range-highlight hide highlight-${this.task.uid}`,
+            classes: 'date-range-highlight hide',
             width: this.getWidth(),
             left: this.getX(),
         });
@@ -171,17 +178,17 @@ export default class Bar {
         const imageSize = height - 5;
 
         let labelX = x + width / 2;
-        if (this.task.thumbnail) {
+        if (this.entry.display.thumbnail) {
             labelX = x + imageSize + 5;
         }
 
-        createSVG('text', {
+        const label = createSVG('text', {
             x: labelX,
             y: y + height / 2,
-            innerHTML: this.task.name,
             class: 'bar-label',
             append_to: this.bar_group,
         });
+        label.textContent = this.entry.name;
 
         // Labels get BBox in the next tick
         requestAnimationFrame(() => this.updateLabelPosition());
@@ -194,13 +201,15 @@ export default class Bar {
         const imageSize = height - 5;
         const xOffset = 10;
         const yOffset = 2;
+        const maskId = `thumbnail-mask-${nextThumbnailId}`;
+        const clipId = `thumbnail-clip-${nextThumbnailId++}`;
 
         const defs = createSVG('defs', {
             append_to: this.bar_group,
         });
 
         createSVG('rect', {
-            id: 'rect_' + this.task.uid,
+            id: maskId,
             x: x + xOffset,
             y: y + yOffset,
             width: imageSize,
@@ -211,12 +220,12 @@ export default class Bar {
         });
 
         const clipPath = createSVG('clipPath', {
-            id: 'clip_' + this.task.uid,
+            id: clipId,
             append_to: defs,
         });
 
         createSVG('use', {
-            href: '#rect_' + this.task.uid,
+            href: '#' + maskId,
             append_to: clipPath,
         });
 
@@ -226,14 +235,14 @@ export default class Bar {
             width: imageSize,
             height: imageSize,
             class: 'bar-img',
-            href: this.task.thumbnail,
-            clipPath: 'clip_' + this.task.uid,
+            href: this.entry.display.thumbnail,
+            clipPath: clipId,
             append_to: this.bar_group,
         });
     }
 
     drawResizeHandles() {
-        if (this.task.invalid || this.gantt.options.readonly) return;
+        if (this.entry.display.invalid || this.gantt.options.readonly) return;
 
         const handleWidth = 3;
         const height = this.getHeight();
@@ -293,22 +302,19 @@ export default class Bar {
     // ─────────────────────────────────────────────────────────────────────────
 
     getX() {
-        return this.gantt.chart.viewport.dateToX(this.task.start);
+        return this.gantt.chart.viewport.dateToX(scheduledStart(this.entry));
     }
 
     getWidth() {
-        return this.gantt.chart.viewport.dateToX(this.task.end) - this.getX();
+        const { viewport } = this.gantt.chart;
+        return viewport.dateToX(scheduledEnd(this.entry)) - this.getX();
     }
 
     getY() {
         const headerHeight = this.gantt.config.header_height;
         const padding = this.gantt.options.padding;
         const barHeight = this.gantt.options.bar_height;
-        return (
-            headerHeight +
-            padding / 2 +
-            this.task._index * (barHeight + padding)
-        );
+        return headerHeight + padding / 2 + this.row * (barHeight + padding);
     }
 
     getHeight() {
@@ -316,24 +322,20 @@ export default class Bar {
     }
 
     getProgressWidth() {
-        const progress = Math.max(0, Math.min(100, this.task.progress || 0));
-        return (this.getWidth() * progress) / 100;
+        return (this.getWidth() * this.entry.progress) / 100;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Visual Updates (during drag/resize, before task update)
+    // Visual Updates (drag/resize preview, before the request)
     // ─────────────────────────────────────────────────────────────────────────
+
+    /** Moves the drawn bar to its entry's scheduled slot and progress. */
+    reposition() {
+        this.updateBarPosition({ x: this.getX(), width: this.getWidth() });
+    }
 
     updateBarPosition({ x = null, width = null }) {
         if (x !== null) {
-            // Validate against dependencies
-            const depXs = this.task.dependencies.map((dep) => {
-                const depBar = this.gantt.getBar(dep);
-                return depBar ? depBar.$bar.getX() : -Infinity;
-            });
-            const validX = depXs.every((depX) => x >= depX);
-            if (!validX) return;
-
             this.$bar.setAttribute('x', x);
             this.$date_highlight.style.left = x + 'px';
         }
@@ -351,12 +353,11 @@ export default class Bar {
     }
 
     updateProgressBarPosition() {
-        if (this.task.invalid || this.gantt.options.readonly) return;
+        if (this.entry.display.invalid || this.gantt.options.readonly) return;
 
         this.$bar_progress.setAttribute('x', this.$bar.getX());
         const barWidth = this.$bar.getWidth();
-        const progress = Math.max(0, Math.min(100, this.task.progress || 0));
-        const progressWidth = (barWidth * progress) / 100;
+        const progressWidth = (barWidth * this.entry.progress) / 100;
         this.$bar_progress.setAttribute('width', progressWidth);
     }
 
@@ -436,7 +437,7 @@ export default class Bar {
     }
 
     updateHandlePosition() {
-        if (this.task.invalid || this.gantt.options.readonly) return;
+        if (this.entry.display.invalid || this.gantt.options.readonly) return;
 
         const leftHandle = this.handle_group.querySelector('.handle.left');
         const rightHandle = this.handle_group.querySelector('.handle.right');
@@ -464,21 +465,18 @@ export default class Bar {
     // ─────────────────────────────────────────────────────────────────────────
 
     bind() {
-        if (this.task.invalid) return;
+        if (this.entry.display.invalid) return;
         this.setupClickEvent();
     }
 
     setupClickEvent() {
-        const taskId = this.task.uid;
-
-        // Hover event
-        $.on(this.group, 'mouseover', (e) => {
-            this.gantt.triggerEvent('hover', [
-                this.task,
-                e.screenX,
-                e.screenY,
-                e,
-            ]);
+        $.on(this.group, 'mouseover', (event) => {
+            this.gantt.emit('hover', {
+                entry: this.entry,
+                x: event.screenX,
+                y: event.screenY,
+                event,
+            });
         });
 
         // Click popup
@@ -488,12 +486,11 @@ export default class Bar {
                 if (this.$handle_progress) {
                     const cx = +this.$handle_progress.getAttribute('cx');
                     if (cx > posX - 1 && cx < posX + 1) return;
-                    if (this.gantt.bar_being_dragged) return;
                 }
-                this.gantt.showPopup({
+                this.gantt.chart.showPopup({
                     x: e.offsetX || e.layerX,
                     y: e.offsetY || e.layerY,
-                    task: this.task,
+                    entry: this.entry,
                     target: this.$bar,
                 });
             });
@@ -504,16 +501,14 @@ export default class Bar {
         $.on(this.group, 'mouseenter', (e) => {
             timeout = setTimeout(() => {
                 if (this.gantt.options.popup_on === 'hover') {
-                    this.gantt.showPopup({
+                    this.gantt.chart.showPopup({
                         x: e.offsetX || e.layerX,
                         y: e.offsetY || e.layerY,
-                        task: this.task,
+                        entry: this.entry,
                         target: this.$bar,
                     });
                 }
-                this.gantt.chart.$container
-                    .querySelector(`.highlight-${taskId}`)
-                    ?.classList.remove('hide');
+                this.$date_highlight?.classList.remove('hide');
             }, 200);
         });
 
@@ -522,14 +517,12 @@ export default class Bar {
             if (this.gantt.options.popup_on === 'hover') {
                 this.gantt.chart.popup?.hide?.();
             }
-            this.gantt.chart.$container
-                .querySelector(`.highlight-${taskId}`)
-                ?.classList.add('hide');
+            this.$date_highlight?.classList.add('hide');
         });
 
         // Click event
         $.on(this.group, 'click', () => {
-            this.gantt.triggerEvent('click', [this.task]);
+            this.gantt.emit('click', { entry: this.entry });
         });
 
         // Double click event
@@ -539,7 +532,7 @@ export default class Bar {
             if (this.gantt.chart.popup) {
                 this.gantt.chart.popup.parent.classList.remove('hide');
             }
-            this.gantt.triggerEvent('double_click', [this.task]);
+            this.gantt.emit('double_click', { entry: this.entry });
         });
 
         // Touch double tap
@@ -559,7 +552,7 @@ export default class Bar {
             if (this.gantt.chart.popup) {
                 this.gantt.chart.popup.parent.classList.remove('hide');
             }
-            this.gantt.triggerEvent('double_click', [this.task]);
+            this.gantt.emit('double_click', { entry: this.entry });
         });
     }
 

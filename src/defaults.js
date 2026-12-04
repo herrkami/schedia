@@ -6,6 +6,7 @@ import {
     formatDatetime,
     formatDuration,
 } from './time/temporal_utils';
+import { scheduledEnd, scheduledStart } from './core/index.js';
 
 function getDecade(instant) {
     const pdt = toPlainDateTime(ensureInstant(instant));
@@ -176,39 +177,30 @@ const DEFAULT_OPTIONS = {
     ignore: [],
     language: 'en',
     lines: 'both',
-    move_dependencies: true,
     padding: 18,
     popup: (ctx) => {
-        ctx.set_title(ctx.task.name);
-        if (ctx.task.description) ctx.set_subtitle(ctx.task.description);
-        else ctx.set_subtitle('');
+        const { entry } = ctx;
+        const start = scheduledStart(entry);
+        const end = scheduledEnd(entry);
+        ctx.set_title(entry.name);
+        ctx.set_subtitle('');
 
-        const start_time = formatDatetime(ctx.task.start, {
+        const datetimeFormat = {
             lang: ctx.chart.options.language,
             showMilliseconds: false,
             maxTimeUnits: 3,
-        });
-        const end_time = formatDatetime(ctx.task.end, {
-            lang: ctx.chart.options.language,
-            showMilliseconds: false,
-            maxTimeUnits: 3,
-        });
+        };
+        const duration = formatDuration(
+            toPlainDateTime(end).since(toPlainDateTime(start)),
+            { showMilliseconds: false, maxUnits: 4 },
+        );
 
-        // Calculate precise duration using Temporal Duration
-        const taskEnd = toPlainDateTime(ctx.task.end);
-        const taskStart = toPlainDateTime(ctx.task.start);
-        const precise_duration = formatDuration(taskEnd.since(taskStart), {
-            showMilliseconds: false,
-            maxUnits: 4,
-        });
-
-        let details = `<strong>Start:</strong> ${start_time}<br/>`;
-        details += `<strong>End:</strong> ${end_time}<br/>`;
-        details += `<strong>Duration:</strong> ${precise_duration}`;
-
-        details += `<br/><strong>Progress:</strong> ${Math.floor(ctx.task.progress * 100) / 100}%`;
-
-        ctx.set_details(details);
+        ctx.set_details(
+            `<strong>Start:</strong> ${formatDatetime(start, datetimeFormat)}<br/>` +
+                `<strong>End:</strong> ${formatDatetime(end, datetimeFormat)}<br/>` +
+                `<strong>Duration:</strong> ${duration}<br/>` +
+                `<strong>Progress:</strong> ${Math.floor(entry.progress * 100) / 100}%`,
+        );
     },
     popup_on: 'click',
     readonly_progress: false,
