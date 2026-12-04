@@ -98,8 +98,71 @@ describe('parseEdit', () => {
         });
     });
 
-    test('edits without an EntrySpec pass through unchanged', () => {
-        const edit = { type: 'progress', id: 'A', progress: 30 };
+    test('edits without values to parse pass through unchanged', () => {
+        for (const edit of [
+            { type: 'progress', id: 'A', progress: 30 },
+            { type: 'remove', id: 'A' },
+        ]) {
+            expect(parseEdit(edit, stateWith(A)).edit).toBe(edit);
+        }
+    });
+});
+
+describe('parseEdit values', () => {
+    const at = (iso) => Temporal.Instant.from(iso);
+    const parse = (edit) => parseEdit({ id: 'A', ...edit }, stateWith(A));
+
+    test.each([
+        ['a spec date', '2026-03-04'],
+        ['a plain date', Temporal.PlainDate.from('2026-03-04')],
+        ['an instant', at('2026-03-03T23:00:00Z')],
+    ])('move from %s is read in the state time zone', (_, from) => {
+        const { edit } = parse({ type: 'move', from });
+        expect(edit.from.equals(at('2026-03-03T23:00:00Z'))).toBe(true);
+    });
+
+    test.each([
+        ['a short string', '2d'],
+        ['an ISO string', 'P2D'],
+        ['a Duration', Temporal.Duration.from('P2D')],
+    ])('resize effort from %s becomes a Duration', (_, effort) => {
+        const { edit } = parse({ type: 'resize', effort });
+        expect(edit.effort).toBeInstanceOf(Temporal.Duration);
+        expect(edit.effort.toString()).toBe('P2D');
+        expect(edit.from).toBeUndefined();
+    });
+
+    test('resize parses from and effort together', () => {
+        const { edit } = parse({
+            type: 'resize',
+            from: '2026-03-04',
+            effort: '1d',
+        });
+        expect(edit.from.equals(at('2026-03-03T23:00:00Z'))).toBe(true);
+        expect(edit.effort.toString()).toBe('P1D');
+    });
+
+    test.each([
+        ['move from', { type: 'move', from: 'soon' }, 'from'],
+        ['move from number', { type: 'move', from: 5 }, 'from'],
+        ['resize from', { type: 'resize', from: 'A.end' }, 'from'],
+        ['resize effort', { type: 'resize', effort: 'soon' }, 'effort'],
+        ['resize effort number', { type: 'resize', effort: 2 }, 'effort'],
+        ['progress NaN', { type: 'progress', progress: NaN }, 'progress'],
+        ['progress string', { type: 'progress', progress: '30' }, 'progress'],
+        [
+            'progress infinite',
+            { type: 'progress', progress: Infinity },
+            'progress',
+        ],
+    ])('an invalid %s is an invalid-spec rejection', (_, edit, field) => {
+        const { rejection } = parse(edit);
+        expect(rejection).toMatchObject({ code: 'invalid-spec', ids: ['A'] });
+        expect(rejection.message).toContain(field);
+    });
+
+    test('missing values are left to the core', () => {
+        const edit = { type: 'move', id: 'A' };
         expect(parseEdit(edit, stateWith(A)).edit).toBe(edit);
     });
 });

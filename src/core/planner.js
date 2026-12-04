@@ -10,6 +10,40 @@ const reject = (code, message, ids) => ({
 const grant = (...ids) => ({ granted: true, changed: new Set(ids) });
 
 const isFixed = (bound) => bound instanceof Temporal.Instant;
+const isDuration = (value) => value instanceof Temporal.Duration;
+const isId = (value) => typeof value === 'string' && value !== '';
+const isEntry = (value) => isId(value?.id) && Array.isArray(value.planned);
+
+/** @returns {string|null} why the edit is malformed, null if well-formed */
+function malformation(edit) {
+    if (edit === null || typeof edit !== 'object') return 'not an object';
+    if (edit.type === 'add') {
+        return isEntry(edit.entry) ? null : 'add needs an entry';
+    }
+    if (!isId(edit.id)) return `${edit.type} needs an id`;
+    switch (edit.type) {
+        case 'remove':
+            return null;
+        case 'update':
+            return isEntry(edit.entry) ? null : 'update needs an entry';
+        case 'progress':
+            return Number.isFinite(edit.progress)
+                ? null
+                : 'progress must be a finite number';
+        case 'move':
+            return isFixed(edit.from) ? null : 'move needs from as an Instant';
+        case 'resize':
+            if (edit.from === undefined && edit.effort === undefined)
+                return 'resize needs from or effort';
+            if (edit.from !== undefined && !isFixed(edit.from))
+                return 'resize from must be an Instant';
+            if (edit.effort !== undefined && !isDuration(edit.effort))
+                return 'resize effort must be a Duration';
+            return null;
+        default:
+            return `unknown edit type ${edit.type}`;
+    }
+}
 
 // `from` with every fixed instant replaced by `instant`, references kept.
 function withFixedFrom(from, instant) {
@@ -47,6 +81,11 @@ export class Planner {
     /** Applies the edit without scheduling. */
     apply(edit) {
         const { state } = this;
+        const malformed = malformation(edit);
+        if (malformed) {
+            const ids = isId(edit?.id) ? [edit.id] : [];
+            return reject('invalid-edit', `invalid edit: ${malformed}`, ids);
+        }
         const known = state.entry(edit.id);
         if (edit.type === 'add') {
             if (state.entry(edit.entry.id)) {
@@ -76,8 +115,6 @@ export class Planner {
             case 'move':
             case 'resize':
                 return this.#reposition(known, edit);
-            default:
-                throw new Error(`unknown edit type ${edit.type}`);
         }
     }
 

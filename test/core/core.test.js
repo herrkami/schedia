@@ -267,3 +267,56 @@ describe('Core edge cases', () => {
         );
     });
 });
+
+describe('Core malformed edits', () => {
+    const at = (iso) => Temporal.Instant.from(iso);
+
+    test.each([
+        ['an unknown type', { type: 'shift', id: 'A' }],
+        ['no edit', null],
+        ['move without from', { type: 'move', id: 'A' }],
+        [
+            'move with a string from',
+            { type: 'move', id: 'A', from: '2026-03-04' },
+        ],
+        ['resize without from or effort', { type: 'resize', id: 'A' }],
+        [
+            'resize with a string effort',
+            { type: 'resize', id: 'A', effort: '2d' },
+        ],
+        [
+            'resize with a string from',
+            { type: 'resize', id: 'A', from: '2026-03-04', effort: undefined },
+        ],
+        ['progress NaN', { type: 'progress', id: 'A', progress: NaN }],
+        ['progress as a string', { type: 'progress', id: 'A', progress: '30' }],
+        ['add without an entry', { type: 'add' }],
+        ['update without an entry', { type: 'update', id: 'A' }],
+        ['remove without an id', { type: 'remove' }],
+    ])('%s is rejected as invalid-edit', (_, edit) => {
+        const { core, events } = setup();
+        const before = formatState(core.state);
+        let result;
+        expect(() => (result = core.request(edit))).not.toThrow();
+        expect(result.granted).toBe(false);
+        expect(result.rejection.code).toBe('invalid-edit');
+        expect(formatState(core.state)).toEqual(before);
+        expect(events.map(([name]) => name)).toEqual(['reject']);
+        // The state stays schedulable.
+        expect(
+            core.request({
+                type: 'move',
+                id: 'A',
+                from: at('2026-03-03T00:00:00Z'),
+            }).granted,
+        ).toBe(true);
+    });
+
+    test('a well-formed edit of an unknown entry is still unknown-entry', () => {
+        const { core } = setup();
+        expect(
+            core.request({ type: 'progress', id: 'X', progress: 10 }).rejection
+                .code,
+        ).toBe('unknown-entry');
+    });
+});

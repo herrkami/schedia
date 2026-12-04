@@ -1,8 +1,10 @@
 import {
+    Temporal,
     ensureInstant,
     toPlainDateTime,
     parseDuration,
     parseDurationString,
+    tryParseDuration,
 } from './time/temporal_utils';
 import { Core } from './core/index.js';
 import { Emitter } from './core/events.js';
@@ -11,6 +13,7 @@ import {
     formatState,
     parseEntry,
     parseState,
+    parseTime,
 } from './spec/index.js';
 
 import Chart from './render/chart';
@@ -23,16 +26,29 @@ const SLOT_KEYS = ['effort', 'from', 'until'];
 // Edits that can change rows or references, so the whole chart is rebuilt.
 const STRUCTURAL_EDITS = ['add', 'remove', 'update'];
 
+const invalidSpec = (message, ids) => ({
+    rejection: { code: 'invalid-spec', message, ids },
+});
+
 /**
  * Turns a facade edit into a core edit: an `add` / `update` EntrySpec is
- * parsed, a partial `update` merged onto the current entry first.
+ * parsed, a partial `update` merged onto the current entry first; `from`,
+ * `effort` and `progress` values are parsed. Missing values are left to the
+ * core.
  * @returns {{edit: object}|{rejection: object}}
  */
 export function parseEdit(edit, state) {
+    if (edit?.type === 'add' || edit?.type === 'update') {
+        return parseEntryEdit(edit, state);
+    }
+    return parseEditValues(edit, state.timeZone);
+}
+
+function parseEntryEdit(edit, state) {
     let spec;
     if (edit.type === 'add') {
         spec = edit.entry;
-    } else if (edit.type === 'update') {
+    } else {
         const current = state.entry(edit.id);
         if (!current) return { edit: { type: 'update', id: edit.id } };
         const base = formatEntry(current, state.timeZone);
@@ -40,15 +56,38 @@ export function parseEdit(edit, state) {
             for (const key of SLOT_KEYS) delete base[key];
         }
         spec = { ...base, ...edit.entry, id: edit.id };
-    } else {
-        return { edit };
     }
     const parsed = parseEntry(spec, state.timeZone);
     if (parsed.problem) {
         const { message, ids } = parsed.problem;
-        return { rejection: { code: 'invalid-spec', message, ids } };
+        return invalidSpec(message, ids);
     }
     return { edit: { ...edit, entry: parsed.entry } };
+}
+
+function parseEditValues(edit, timeZone) {
+    const ids = typeof edit?.id === 'string' ? [edit.id] : [];
+    const parsed = {};
+    if (edit?.from !== undefined) {
+        parsed.from = parseTime(edit.from, timeZone);
+        if (!parsed.from) {
+            return invalidSpec(`from: invalid value ${edit.from}`, ids);
+        }
+    }
+    if (edit?.effort !== undefined) {
+        parsed.effort =
+            edit.effort instanceof Temporal.Duration
+                ? edit.effort
+                : tryParseDuration(edit.effort);
+        if (!parsed.effort) {
+            return invalidSpec(`effort: invalid value ${edit.effort}`, ids);
+        }
+    }
+    if (edit?.progress !== undefined && !Number.isFinite(edit.progress)) {
+        return invalidSpec('progress: must be a finite number', ids);
+    }
+    if (Object.keys(parsed).length === 0) return { edit };
+    return { edit: { ...edit, ...parsed } };
 }
 
 /** Provisional facade: owns the core, the chart, options and view modes. */
@@ -196,7 +235,7 @@ export default class Gantt {
             this.#emit('reject', { edit, rejection: parsed.rejection });
             return { granted: false, rejection: parsed.rejection };
         }
-        const structural = STRUCTURAL_EDITS.includes(edit.type);
+        const structural = STRUCTURAL_EDITS.includes(edit?.type);
         this.#rebuilding = structural;
         let result;
         try {
