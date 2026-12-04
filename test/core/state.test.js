@@ -1,0 +1,168 @@
+import { describe, expect, test } from 'vitest';
+import { Temporal } from '../../src/time/temporal_utils.js';
+import {
+    State,
+    referencesOf,
+    scheduledEnd,
+    scheduledStart,
+} from '../../src/core/state.js';
+
+const at = (iso) => Temporal.Instant.from(iso);
+
+function entry(id, from = [], scheduled = []) {
+    return {
+        id,
+        name: id,
+        kind: 'task',
+        planned: [
+            {
+                id: `${id}#0`,
+                effort: Temporal.Duration.from('P1D'),
+                from,
+                until: [],
+            },
+        ],
+        scheduled,
+        progress: 0,
+        display: {},
+    };
+}
+
+const endOf = (ref) => [{ ref, at: 'end' }];
+const ids = (entries) => entries.map((e) => e.id);
+
+function stateOf(...entries) {
+    const state = new State();
+    state.replaceAll(entries);
+    return state;
+}
+
+describe('State.order', () => {
+    test('puts a referencing entry after its reference', () => {
+        const { order, cyclic } = stateOf(
+            entry('B', endOf('A')),
+            entry('A'),
+        ).order();
+        expect(ids(order)).toEqual(['A', 'B']);
+        expect(cyclic).toEqual([]);
+    });
+
+    test('collects cycles and entries behind them', () => {
+        const { order, cyclic } = stateOf(
+            entry('A', endOf('B')),
+            entry('B', endOf('A')),
+            entry('C', endOf('B')),
+            entry('D'),
+        ).order();
+        expect(ids(order)).toEqual(['D']);
+        expect(ids(cyclic)).toEqual(['A', 'B', 'C']);
+    });
+
+    test('ignores unknown references', () => {
+        const state = stateOf(entry('A', endOf('X')));
+        expect(ids(state.order().order)).toEqual(['A']);
+        expect(state.dependencies()).toEqual([]);
+    });
+});
+
+describe('State.dependencies', () => {
+    test('lists each pair once', () => {
+        const b = entry('B', endOf('A'));
+        b.planned[0].until = [{ ref: 'A', at: 'start' }];
+        expect(stateOf(entry('A'), b).dependencies()).toEqual([
+            { from: 'A', to: 'B' },
+        ]);
+    });
+});
+
+describe('State mutation', () => {
+    test('dependents follow remove', () => {
+        const state = stateOf(entry('A'), entry('B', endOf('A')));
+        expect(ids(state.dependents('A'))).toEqual(['B']);
+        state.remove('B');
+        expect(state.dependents('A')).toEqual([]);
+    });
+
+    test('add, replace and entry', () => {
+        const state = stateOf(entry('A'), entry('B'));
+        state.add(entry('C', endOf('A')));
+        const replacement = entry('B', endOf('C'));
+        state.replace(replacement);
+        expect(ids(state.entries)).toEqual(['A', 'B', 'C']);
+        expect(state.entry('B')).toBe(replacement);
+        expect(ids(state.dependents('C'))).toEqual(['B']);
+        expect(state.entry('Z')).toBeUndefined();
+    });
+
+    test('timeZone defaults to UTC', () => {
+        expect(new State().timeZone).toBe('UTC');
+        expect(new State({ timeZone: 'Europe/Berlin' }).timeZone).toBe(
+            'Europe/Berlin',
+        );
+    });
+});
+
+describe('State.extent', () => {
+    const slot = (start, end) => ({
+        planned: 'x#0',
+        start: at(start),
+        end: at(end),
+    });
+
+    test('is null when empty', () => {
+        expect(new State().extent()).toBeNull();
+        expect(stateOf(entry('A')).extent()).toBeNull();
+    });
+
+    test('spans all scheduled slots', () => {
+        const state = stateOf(
+            entry(
+                'A',
+                [],
+                [slot('2026-03-02T00:00:00Z', '2026-03-03T00:00:00Z')],
+            ),
+            entry(
+                'B',
+                [],
+                [slot('2026-03-01T00:00:00Z', '2026-03-02T00:00:00Z')],
+            ),
+        );
+        const { start, end } = state.extent();
+        expect(start.toString()).toBe('2026-03-01T00:00:00Z');
+        expect(end.toString()).toBe('2026-03-03T00:00:00Z');
+    });
+});
+
+describe('entry helpers', () => {
+    test('scheduledStart and scheduledEnd', () => {
+        const e = entry(
+            'A',
+            [],
+            [
+                {
+                    planned: 'A#0',
+                    start: at('2026-03-01T00:00:00Z'),
+                    end: at('2026-03-02T00:00:00Z'),
+                },
+                {
+                    planned: 'A#0',
+                    start: at('2026-03-03T00:00:00Z'),
+                    end: at('2026-03-04T00:00:00Z'),
+                },
+            ],
+        );
+        expect(scheduledStart(e).toString()).toBe('2026-03-01T00:00:00Z');
+        expect(scheduledEnd(e).toString()).toBe('2026-03-04T00:00:00Z');
+        expect(scheduledStart(entry('B'))).toBeUndefined();
+        expect(scheduledEnd(entry('B'))).toBeUndefined();
+    });
+
+    test('referencesOf skips instants', () => {
+        const e = entry('A', [at('2026-03-01T00:00:00Z'), ...endOf('X')]);
+        e.planned[0].until = [{ ref: 'Y', at: 'start' }];
+        expect(referencesOf(e)).toEqual([
+            { ref: 'X', at: 'end' },
+            { ref: 'Y', at: 'start' },
+        ]);
+    });
+});
