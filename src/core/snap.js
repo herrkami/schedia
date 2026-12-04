@@ -1,16 +1,20 @@
 const MS = { hour: 3600000, minute: 60000, second: 1000, millisecond: 1 };
 const UNITS_PER_NEXT = { hour: 24, minute: 60, second: 60, millisecond: 1000 };
 
-/** Calendar-aligned shape of a duration: months, days and time of day in ms. */
+const MS_PER_DAY = 24 * MS.hour;
+
+/** Calendar-aligned shape of a duration: months, days and time of day in ms (< 1 day). */
 function shapeOf(duration) {
+    const ms =
+        duration.hours * MS.hour +
+        duration.minutes * MS.minute +
+        duration.seconds * MS.second +
+        duration.milliseconds;
+    const wholeDays = Math.floor(ms / MS_PER_DAY);
     return {
         months: duration.years * 12 + duration.months,
-        days: duration.days + duration.weeks * 7,
-        ms:
-            duration.hours * MS.hour +
-            duration.minutes * MS.minute +
-            duration.seconds * MS.second +
-            duration.milliseconds,
+        days: duration.days + duration.weeks * 7 + wholeDays,
+        ms: ms - wholeDays * MS_PER_DAY,
     };
 }
 
@@ -30,16 +34,30 @@ const startOfMonth = (zdt) => zdt.with({ day: 1 }).startOfDay();
 const startOfIsoWeek = (zdt) =>
     zdt.subtract({ days: zdt.dayOfWeek - 1 }).startOfDay();
 
+// Candidates are wall-clock boundaries; in a fold both occurrences are
+// candidates, in a gap the boundary moves forward. This keeps snap idempotent
+// and picks the truly nearest instant around DST changes.
 function roundToTime(unit) {
-    return (zdt, duration) => {
-        const count = shapeOf(duration).ms / MS[unit];
+    return (zdt, { ms }) => {
+        const count = ms / MS[unit];
         const roundingIncrement =
-            UNITS_PER_NEXT[unit] % count === 0 ? count : 1;
-        return zdt.round({
-            smallestUnit: unit,
-            roundingIncrement,
-            roundingMode: 'halfExpand',
+            count < UNITS_PER_NEXT[unit] && UNITS_PER_NEXT[unit] % count === 0
+                ? count
+                : 1;
+        const local = zdt.toPlainDateTime();
+        const candidates = ['floor', 'ceil'].flatMap((roundingMode) => {
+            const boundary = local.round({
+                smallestUnit: unit,
+                roundingIncrement,
+                roundingMode,
+            });
+            return ['compatible', 'later'].map((disambiguation) =>
+                boundary.toZonedDateTime(zdt.timeZoneId, { disambiguation }),
+            );
         });
+        return candidates.reduce((best, candidate) =>
+            nearest(zdt, best, candidate),
+        );
     };
 }
 
@@ -54,9 +72,12 @@ const RULES = [
         round: (zdt) => roundToCalendar(zdt, startOfYear, { years: 1 }),
     },
     {
+        matches: ({ months, days, ms }) => months > 0 && days === 0 && ms === 0,
+        round: (zdt) => roundToCalendar(zdt, startOfMonth, { months: 1 }),
+    },
+    {
         matches: ({ months, days, ms }) =>
-            ms === 0 &&
-            ((months > 0 && days === 0) || (months === 0 && isWhole(days, 30))),
+            months === 0 && isWhole(days, 30) && ms === 0,
         round: (zdt) => roundToCalendar(zdt, startOfMonth, { months: 1 }),
     },
     {
@@ -87,5 +108,5 @@ export function snap(instant, duration, timeZone) {
     const rule = RULES.find(({ matches }) => matches(shape));
     if (!rule) return instant;
     const zdt = instant.toZonedDateTimeISO(timeZone);
-    return rule.round(zdt, duration).toInstant();
+    return rule.round(zdt, shape).toInstant();
 }

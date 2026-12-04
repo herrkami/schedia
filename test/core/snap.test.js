@@ -38,7 +38,7 @@ describe('snap', () => {
     });
 
     test('7d rounds to the nearest Monday', () => {
-        // 2026-03-05 is a Thursday
+        // 2026-03-06 is a Friday, 03-03 a Tuesday
         expect(snapped('2026-03-06T00:00:00Z', 'P7D')).toBe(
             '2026-03-09T00:00:00Z',
         );
@@ -83,6 +83,48 @@ describe('snap', () => {
     test('a zero duration leaves the instant unchanged', () => {
         expect(snapped('2026-03-02T10:20:30Z', 'PT0S')).toBe(
             '2026-03-02T10:20:30Z',
+        );
+    });
+
+    test('whole-day hour durations snap like days', () => {
+        expect(snapped('2026-03-02T14:00:00Z', 'PT24H')).toBe(
+            '2026-03-03T00:00:00Z',
+        );
+        expect(snapped('2026-03-02T14:00:00Z', 'PT48H')).toBe(
+            '2026-03-03T00:00:00Z',
+        );
+    });
+
+    test('multi-hour snap in Berlin is a fixed point across the spring gap', () => {
+        const once = snap(
+            at('2026-03-29T00:03:51Z'),
+            Temporal.Duration.from('PT2H'),
+            'Europe/Berlin',
+        );
+        expect(
+            snap(once, Temporal.Duration.from('PT2H'), 'Europe/Berlin'),
+        ).toEqual(once);
+    });
+
+    test('snap is idempotent around the 2026 Berlin transitions', () => {
+        for (const start of ['2026-03-28T22:00:00Z', '2026-10-24T21:00:00Z']) {
+            for (const duration of ['PT30M', 'PT1H', 'PT2H']) {
+                const d = Temporal.Duration.from(duration);
+                for (let i = 0; i < 24 * 7; i++) {
+                    const x = at(start).add({ minutes: i * 17 });
+                    const once = snap(x, d, 'Europe/Berlin');
+                    expect(snap(once, d, 'Europe/Berlin').toString()).toBe(
+                        once.toString(),
+                    );
+                }
+            }
+        }
+    });
+
+    test('snaps to the nearest occurrence in the fall-back hour', () => {
+        // 02:00 local occurs at 00:00Z and again at 01:00Z
+        expect(snapped('2026-10-25T00:50:00Z', 'PT1H', 'Europe/Berlin')).toBe(
+            '2026-10-25T01:00:00Z',
         );
     });
 });
