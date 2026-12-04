@@ -20,7 +20,7 @@ tempogatchi is a JavaScript library for beautiful, highly customizable Gantt cha
 - **Highlighted and ignored periods.** Weekends and holidays are highlighted; ignored dates are hatched out.
 - **Interaction.** Drag and resize bars, edit progress, snap to configurable intervals. Dependency arrows connect tasks, and dependent tasks move along with the task you drag.
 - **Scroll limits.** `bounds` restricts the timeline to absolute dates or to offsets around the tasks (`{ min: '-2d', max: '+5d' }`).
-- **Light and dark themes.**
+- **Light and dark themes.** The chart follows the page's `color-scheme`; a `dark` or `light` class on the wrapper element forces one. Colors are `--g-*` CSS custom properties you can override.
 
 ## Planned
 

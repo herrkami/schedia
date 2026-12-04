@@ -115,3 +115,26 @@ Not decided; recorded so the design is not lost.
 Upgrades pick the newest release that is at least two weeks old.
 
 - Why: gives the ecosystem time to catch broken or compromised releases.
+
+## Styling
+
+### Plain CSS with custom properties
+
+Styles are hand-written CSS; users customize colors through `--g-*` custom properties.
+
+- Why: a library cannot assume its users run a CSS framework, and its markup is generated in JavaScript, where utility classes would mix styling into structure code.
+- Rejected: Tailwind (built for styling one's own app markup; would force a build step on users or ship generated CSS anyway).
+
+### Themes as `light-dark()` tokens
+
+Each themed color is one `light-dark(light, dark)` token in `theme.css`. The chart inherits the page's `color-scheme`; `.dark` / `.light` on the wrapper force one.
+
+- Why: one definition per color, no parallel `-dark` variables, and the chart follows the host page without extra code.
+- Rejected: separate light and dark files overriding each other (they drifted: dark overrode the light progress color, and used Sass `lighten()` in plain CSS).
+
+### Browser target: Chrome/Edge 123, Firefox 120, Safari 17.5
+
+Set as `build.cssTarget` in `vite.config.js`.
+
+- Why: the lowest versions with native `light-dark()` and CSS nesting, so the build ships both unchanged. Older targets made Lightning CSS rewrite `light-dark()` into a fallback that breaks unless `color-scheme` is set by our own selectors.
+- Rejected: postcss-nesting (unneeded at this target).

@@ -93,7 +93,7 @@ Dependency arrows indexed by source and target task; task detail popup.
 
 ## Styling
 
-`src/styles/`: `gantt.css` (structure), `light.css`, `dark.css` (themes). PostCSS with nesting.
+`src/styles/`: `gantt.css` (layout and element styles, native CSS nesting) imports `theme.css` (color tokens as `--g-*` custom properties on `:root`). Each themed token is a `light-dark()` pair, resolved by the chart's `color-scheme`: inherited from the page, or forced with a `dark` / `light` class on the wrapper element.
 
 ## Build
 

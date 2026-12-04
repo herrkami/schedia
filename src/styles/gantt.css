@@ -1,5 +1,4 @@
-@import './light.css';
-@import './dark.css';
+@import './theme.css';
 
 .gantt-container {
     line-height: 14.5px;
@@ -14,7 +13,7 @@
         position: absolute;
         top: 0;
         left: 0;
-        background: #fff;
+        background: var(--g-popup-background);
         box-shadow: 0px 10px 24px -3px rgba(0, 0, 0, 0.2);
         padding: 10px;
         border-radius: 5px;
@@ -23,14 +22,14 @@
 
         & .title {
             margin-bottom: 2px;
-            color: var(--g-text-dark);
+            color: var(--g-text-color);
             font-size: 0.85rem;
             font-weight: 650;
             line-height: 15px;
         }
 
         & .subtitle {
-            color: var(--g-text-dark);
+            color: var(--g-text-color);
             font-size: 0.8rem;
             margin-bottom: 5px;
         }
@@ -49,10 +48,10 @@
             border: none;
             padding: 5px 8px;
             background-color: var(--g-popup-actions);
-            border-right: 1px solid var(--g-text-light);
+            border-right: 1px solid var(--g-text-inverse);
 
             &:hover {
-                background-color: brightness(97%);
+                filter: brightness(97%);
             }
 
             &:first-child {
@@ -109,7 +108,7 @@
         width: fit-content;
         font-weight: 500;
         font-size: 14px;
-        color: var(--g-text-dark);
+        color: var(--g-text-color);
         height: calc(var(--gv-date-labels-minor-height) * 0.66);
     }
 
@@ -117,7 +116,7 @@
         position: sticky;
         left: 0 !important;
         padding-left: 17px;
-        background: white;
+        background: var(--g-header-background);
     }
 
     & .controls {
@@ -145,7 +144,7 @@
         border-radius: 0.5rem;
         border: none;
         padding: 5px 8px;
-        color: var(--g-text-dark);
+        color: var(--g-text-color);
         font-size: 14px;
         letter-spacing: 0.02em;
         font-weight: 420;
@@ -195,7 +194,7 @@
 
     & .current-date-highlight {
         background: var(--g-today-highlight);
-        color: var(--g-text-light);
+        color: var(--g-text-inverse);
         border-radius: 5px;
     }
 
@@ -205,12 +204,12 @@
         left: 0;
         opacity: 0;
         z-index: 1000;
-        background: --g-weekend-label-color;
+        background: var(--g-weekend-label-color);
         border-radius: 5px;
         padding: 2px 5px;
 
         &.show {
-            opacity: 100;
+            opacity: 1;
         }
     }
 
@@ -291,19 +290,18 @@
         stroke-dasharray: 5;
 
         & ~ .bar-label {
-            fill: var(--g-text-light);
+            fill: var(--g-text-inverse);
         }
     }
 
     & .bar-label {
-        fill: var(--g-text-dark);
+        fill: var(--g-text-color);
         dominant-baseline: central;
         font-family: Helvetica;
         font-size: 13px;
         font-weight: 400;
 
         &.big {
-            fill: var(--g-text-dark);
             text-anchor: start;
         }
     }
@@ -324,7 +322,7 @@
     }
 
     & .bar-wrapper {
-            cursor: pointer;
+        cursor: pointer;
 
         & .bar {
             outline: 1px solid var(--g-row-border-color);
@@ -338,6 +336,17 @@
 
             .date-range-highlight {
                 display: block;
+            }
+        }
+
+        &:hover,
+        &.active {
+            .bar {
+                fill: color-mix(in srgb, var(--g-bar-color) 95%, white);
+            }
+
+            .bar-progress {
+                fill: color-mix(in srgb, var(--g-progress-color) 95%, white);
             }
         }
     }

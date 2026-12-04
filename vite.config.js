@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => ({
             name: 'Gantt',
             fileName: 'frappe-gantt',
         },
+        cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
         minify: mode !== 'debug',
         sourcemap: mode === 'debug',
         rolldownOptions: {

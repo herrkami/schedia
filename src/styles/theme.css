@@ -1,0 +1,32 @@
+/* light-dark() follows the color-scheme of the chart, inherited from the page by default. */
+:root {
+    --g-arrow-color: light-dark(#1f2937, #eee);
+    --g-bar-color: light-dark(#fff, #616161);
+    --g-bar-border: light-dark(#fff, #c6ccd2);
+    --g-tick-color: light-dark(#f3f3f3, #616161);
+    --g-tick-color-thick: light-dark(#ededed, #616161);
+    --g-actions-background: light-dark(#f3f3f3, #3e3e3e);
+    --g-border-color: light-dark(#ebeff2, #3e3e3e);
+    --g-text-color: light-dark(#171717, #f7f7f7);
+    --g-text-muted: light-dark(#7c7c7c, #eee);
+    --g-text-inverse: light-dark(#fff, #ececec);
+    --g-progress-color: #8a8aff;
+    --g-handle-color: #37352f;
+    --g-weekend-label-color: #dcdce4;
+    --g-expected-progress: #c4c4e9;
+    --g-header-background: light-dark(#fff, #252525);
+    --g-row-color: light-dark(#fdfdfd, #252525);
+    --g-row-border-color: #c7c7c7;
+    --g-today-highlight: #37352f;
+    --g-popup-background: light-dark(#fff, #333);
+    --g-popup-actions: #ebeff2;
+    --g-weekend-highlight-color: #f7f7f7;
+}
+
+.light > .gantt-container {
+    color-scheme: light;
+}
+
+.dark > .gantt-container {
+    color-scheme: dark;
+}
