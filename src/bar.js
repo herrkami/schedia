@@ -337,13 +337,16 @@ export default class Bar {
     updateBarPosition({ x = null, width = null }) {
         if (x !== null) {
             this.$bar.setAttribute('x', x);
-            this.$date_highlight.style.left = x + 'px';
+            // Invalid entries draw no progress bar and so no highlight.
+            if (this.$date_highlight)
+                this.$date_highlight.style.left = x + 'px';
         }
 
         if (width !== null) {
             const safeWidth = Math.max(0, width);
             this.$bar.setAttribute('width', safeWidth);
-            this.$date_highlight.style.width = safeWidth + 'px';
+            if (this.$date_highlight)
+                this.$date_highlight.style.width = safeWidth + 'px';
         }
 
         this.updateLabelPosition();
@@ -557,18 +560,8 @@ export default class Bar {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Interaction Callbacks (called by Gantt during drag/resize)
+    // Interaction helpers (used by Bars during drags)
     // ─────────────────────────────────────────────────────────────────────────
-
-    /**
-     * Compute start/end instants from current visual bar position
-     * @returns {{ newStart: Temporal.Instant, newEnd: Temporal.Instant }}
-     */
-    computeStartEndFromPosition() {
-        const newStart = this.gantt.chart.viewport.xToDate(this.$bar.getX());
-        const newEnd = this.gantt.chart.viewport.xToDate(this.$bar.getEndX());
-        return { newStart, newEnd };
-    }
 
     /**
      * Compute progress percentage from current visual progress bar width

@@ -4,6 +4,21 @@ import { scheduledEnd, scheduledStart } from './core/index.js';
 import { durationBetween } from './time/temporal_utils';
 
 /**
+ * The request ending a drag. `instant` is the snapped new start for `move` and
+ * `resize-left`, the snapped new end for `resize-right`.
+ */
+export function dragEdit(type, entry, instant, timeZone) {
+    const { id } = entry;
+    if (type === 'move') return { type: 'move', id, from: instant };
+    if (type === 'resize-left') {
+        const effort = durationBetween(instant, scheduledEnd(entry), timeZone);
+        return { type: 'resize', id, from: instant, effort };
+    }
+    const effort = durationBetween(scheduledStart(entry), instant, timeZone);
+    return { type: 'resize', id, effort };
+}
+
+/**
  * Bars - Collection manager for Bar objects
  *
  * Manages bar rendering, lookup, and drag/resize interactions.
@@ -200,8 +215,7 @@ export default class Bars {
             startX: e.offsetX || e.layerX,
             ox: bar.$bar.getX(),
             owidth: bar.$bar.getWidth(),
-            from: null,
-            end: null,
+            instant: null,
             dragging: false, // Becomes true after threshold movement
         };
 
@@ -232,14 +246,16 @@ export default class Bars {
         const { type, bar, ox, owidth } = state;
 
         if (type === 'move' || type === 'resize-left') {
-            state.from = snapped(ox + rawDx);
-            const x = viewport.dateToX(state.from);
+            state.instant = snapped(ox + rawDx);
+            const x = viewport.dateToX(state.instant);
             bar.updateBarPosition(
                 type === 'move' ? { x } : { x, width: ox + owidth - x },
             );
         } else {
-            state.end = snapped(ox + owidth + rawDx);
-            bar.updateBarPosition({ width: viewport.dateToX(state.end) - ox });
+            state.instant = snapped(ox + owidth + rawDx);
+            bar.updateBarPosition({
+                width: viewport.dateToX(state.instant) - ox,
+            });
         }
     }
 
@@ -258,38 +274,10 @@ export default class Bars {
         this.dragging = null;
         this._dragState = null;
 
-        const edit = state.dragging && this._dragEdit(state);
-        if (edit) this._send(edit, state.bar);
-    }
-
-    /** @private */
-    _dragEdit({ type, bar, from, end }) {
-        const { entry } = bar;
+        const { type, bar, instant } = state;
+        if (!instant) return;
         const { timeZone } = this.core.state;
-        if (type === 'move') {
-            return from && { type: 'move', id: entry.id, from };
-        }
-        if (type === 'resize-left') {
-            return (
-                from && {
-                    type: 'resize',
-                    id: entry.id,
-                    from,
-                    effort: durationBetween(
-                        from,
-                        scheduledEnd(entry),
-                        timeZone,
-                    ),
-                }
-            );
-        }
-        return (
-            end && {
-                type: 'resize',
-                id: entry.id,
-                effort: durationBetween(scheduledStart(entry), end, timeZone),
-            }
-        );
+        this._send(dragEdit(type, bar.entry, instant, timeZone), bar);
     }
 
     /** @private */
