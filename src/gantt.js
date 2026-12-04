@@ -139,14 +139,15 @@ export default class Gantt {
                 }
                 if (typeof option === 'string') {
                     if (option === 'weekend') {
-                        this.config.ignored_function = (instant) => {
-                            const pdt = toPlainDateTime(ensureInstant(instant));
+                        this.config.ignored_function = (instant, timeZone) => {
+                            const pdt = toPlainDateTime(
+                                ensureInstant(instant, timeZone),
+                                timeZone,
+                            );
                             return pdt.dayOfWeek === 6 || pdt.dayOfWeek === 7;
                         };
                     } else {
-                        this.config.ignored_dates.push(
-                            ensureInstant(option + ' '),
-                        );
+                        this.config.ignored_dates.push(option);
                     }
                 }
             }

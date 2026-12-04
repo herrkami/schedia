@@ -70,6 +70,10 @@ export default class Chart {
         this.majorLabels = [];
     }
 
+    get timeZone() {
+        return this.core.state.timeZone;
+    }
+
     /**
      * Set up the DOM wrapper and SVG element
      * @param {string|HTMLElement|SVGElement} element - Wrapper element or selector
@@ -161,7 +165,11 @@ export default class Chart {
         }
 
         // Places the earliest entry at pixel svgCenterPx.
-        const anchorDate = floor(extent.start, this._stepConfig.unit);
+        const anchorDate = floor(
+            extent.start,
+            this._stepConfig.unit,
+            this.timeZone,
+        );
         this.setupViewport({
             anchorDate,
             columnWidthPx: options.columnWidth,
@@ -262,6 +270,7 @@ export default class Chart {
             if (!this._isRelativeDateLimit(this.dateLimitsConfig.min)) {
                 this.dateLimits.minDate = ensureInstant(
                     this.dateLimitsConfig.min,
+                    this.timeZone,
                 );
             }
         }
@@ -269,6 +278,7 @@ export default class Chart {
             if (!this._isRelativeDateLimit(this.dateLimitsConfig.max)) {
                 this.dateLimits.maxDate = ensureInstant(
                     this.dateLimitsConfig.max,
+                    this.timeZone,
                 );
             }
         }
@@ -306,12 +316,14 @@ export default class Chart {
             this.dateLimits.minDate = applyRelativeOffset(
                 this.dateLimitsConfig.min,
                 earliestStart,
+                this.timeZone,
             );
         }
         if (this._isRelativeDateLimit(this.dateLimitsConfig.max)) {
             this.dateLimits.maxDate = applyRelativeOffset(
                 this.dateLimitsConfig.max,
                 latestEnd,
+                this.timeZone,
             );
         }
     }
@@ -431,10 +443,12 @@ export default class Chart {
         } else if (date === 'today') {
             return this.scrollToNow();
         } else if (typeof date === 'string') {
-            date = parseInstant(date);
+            date = parseInstant(date, this.timeZone);
         }
 
-        const scrollPosPx = this.viewport.dateToX(ensureInstant(date));
+        const scrollPosPx = this.viewport.dateToX(
+            ensureInstant(date, this.timeZone),
+        );
 
         this.$container.scrollTo({
             left: scrollPosPx - this.config.step.column_width / 6,
@@ -458,6 +472,7 @@ export default class Chart {
             current_date,
             null,
             this.options.language,
+            this.timeZone,
         );
 
         let $el = this.majorLabels.find(
@@ -472,6 +487,7 @@ export default class Chart {
                 next_date,
                 null,
                 this.options.language,
+                this.timeZone,
             );
             $el = this.majorLabels.find(
                 (el) => el.textContent === current_label,
@@ -649,6 +665,7 @@ export default class Chart {
                 currentDate,
                 null,
                 this.options.language,
+                this.timeZone,
             );
             let $el = this.majorLabels.find(
                 (el) => el.textContent === currentLabel,
@@ -662,6 +679,7 @@ export default class Chart {
                     nextDate,
                     null,
                     this.options.language,
+                    this.timeZone,
                 );
                 $el = this.majorLabels.find(
                     (el) => el.textContent === currentLabel,

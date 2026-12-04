@@ -5,26 +5,28 @@ import {
     format,
     formatDatetime,
     formatDuration,
+    durationBetween,
 } from '../time/temporal_utils';
 import { scheduledEnd, scheduledStart } from '../core/index.js';
 
-function getDecade(instant) {
-    const pdt = toPlainDateTime(ensureInstant(instant));
+function getDecade(instant, timeZone) {
+    const pdt = toPlainDateTime(ensureInstant(instant, timeZone), timeZone);
     const year = pdt.year;
     return year - (year % 10) + '';
 }
 
-function formatWeek(instant, lastInstant, lang) {
-    const pdt = toPlainDateTime(ensureInstant(instant));
-    let endOfWeek = add(instant, 6, 'day');
-    const endPdt = toPlainDateTime(endOfWeek);
+function formatWeek(instant, lastInstant, lang, timeZone) {
+    const pdt = toPlainDateTime(ensureInstant(instant, timeZone), timeZone);
+    let endOfWeek = add(instant, 6, 'day', timeZone);
+    const endPdt = toPlainDateTime(endOfWeek, timeZone);
     let endFormat = endPdt.month !== pdt.month ? 'D MMM' : 'D';
     let beginFormat =
         !lastInstant ||
-        toPlainDateTime(ensureInstant(lastInstant)).month !== pdt.month
+        toPlainDateTime(ensureInstant(lastInstant, timeZone), timeZone)
+            .month !== pdt.month
             ? 'D MMM'
             : 'D';
-    return `${format(instant, beginFormat, lang)} - ${format(endOfWeek, endFormat, lang)}`;
+    return `${format(instant, beginFormat, lang, timeZone)} - ${format(endOfWeek, endFormat, lang, timeZone)}`;
 }
 
 const DEFAULT_VIEW_MODES = [
@@ -33,13 +35,19 @@ const DEFAULT_VIEW_MODES = [
         step: '1h',
         date_format: 'YYYY-MM-DD HH:',
         minor_label: 'HH',
-        major_label: (instant, lastInstant, lang) => {
-            const pdt = toPlainDateTime(ensureInstant(instant));
+        major_label: (instant, lastInstant, lang, timeZone) => {
+            const pdt = toPlainDateTime(
+                ensureInstant(instant, timeZone),
+                timeZone,
+            );
             const lastPdt = lastInstant
-                ? toPlainDateTime(ensureInstant(lastInstant))
+                ? toPlainDateTime(
+                      ensureInstant(lastInstant, timeZone),
+                      timeZone,
+                  )
                 : null;
             return !lastPdt || pdt.day !== lastPdt.day
-                ? format(instant, 'D MMMM', lang)
+                ? format(instant, 'D MMMM', lang, timeZone)
                 : '';
         },
         major_label_frequency: 24,
@@ -49,13 +57,19 @@ const DEFAULT_VIEW_MODES = [
         step: '6h',
         date_format: 'YYYY-MM-DD HH:',
         minor_label: 'HH',
-        major_label: (instant, lastInstant, lang) => {
-            const pdt = toPlainDateTime(ensureInstant(instant));
+        major_label: (instant, lastInstant, lang, timeZone) => {
+            const pdt = toPlainDateTime(
+                ensureInstant(instant, timeZone),
+                timeZone,
+            );
             const lastPdt = lastInstant
-                ? toPlainDateTime(ensureInstant(lastInstant))
+                ? toPlainDateTime(
+                      ensureInstant(lastInstant, timeZone),
+                      timeZone,
+                  )
                 : null;
             return !lastPdt || pdt.day !== lastPdt.day
-                ? format(instant, 'D MMM', lang)
+                ? format(instant, 'D MMM', lang, timeZone)
                 : '';
         },
         major_label_frequency: 4,
@@ -65,15 +79,21 @@ const DEFAULT_VIEW_MODES = [
         step: '12h',
         date_format: 'YYYY-MM-DD HH:',
         minor_label: 'HH',
-        major_label: (instant, lastInstant, lang) => {
-            const pdt = toPlainDateTime(ensureInstant(instant));
+        major_label: (instant, lastInstant, lang, timeZone) => {
+            const pdt = toPlainDateTime(
+                ensureInstant(instant, timeZone),
+                timeZone,
+            );
             const lastPdt = lastInstant
-                ? toPlainDateTime(ensureInstant(lastInstant))
+                ? toPlainDateTime(
+                      ensureInstant(lastInstant, timeZone),
+                      timeZone,
+                  )
                 : null;
             return !lastPdt || pdt.day !== lastPdt.day
                 ? !lastPdt || pdt.month !== lastPdt.month
-                    ? format(instant, 'D MMM', lang)
-                    : format(instant, 'D', lang)
+                    ? format(instant, 'D MMM', lang, timeZone)
+                    : format(instant, 'D', lang, timeZone)
                 : '';
         },
         major_label_frequency: 2,
@@ -82,26 +102,41 @@ const DEFAULT_VIEW_MODES = [
         name: 'Day',
         step: '1d',
         date_format: 'YYYY-MM-DD',
-        minor_label: (instant, lastInstant, lang) => {
-            const pdt = toPlainDateTime(ensureInstant(instant));
+        minor_label: (instant, lastInstant, lang, timeZone) => {
+            const pdt = toPlainDateTime(
+                ensureInstant(instant, timeZone),
+                timeZone,
+            );
             const lastPdt = lastInstant
-                ? toPlainDateTime(ensureInstant(lastInstant))
+                ? toPlainDateTime(
+                      ensureInstant(lastInstant, timeZone),
+                      timeZone,
+                  )
                 : null;
             return !lastPdt || pdt.day !== lastPdt.day
-                ? format(instant, 'D', lang)
+                ? format(instant, 'D', lang, timeZone)
                 : '';
         },
-        major_label: (instant, lastInstant, lang) => {
-            const pdt = toPlainDateTime(ensureInstant(instant));
+        major_label: (instant, lastInstant, lang, timeZone) => {
+            const pdt = toPlainDateTime(
+                ensureInstant(instant, timeZone),
+                timeZone,
+            );
             const lastPdt = lastInstant
-                ? toPlainDateTime(ensureInstant(lastInstant))
+                ? toPlainDateTime(
+                      ensureInstant(lastInstant, timeZone),
+                      timeZone,
+                  )
                 : null;
             return !lastPdt || pdt.month !== lastPdt.month
-                ? format(instant, 'MMMM', lang)
+                ? format(instant, 'MMMM', lang, timeZone)
                 : '';
         },
-        thick_line: (instant) => {
-            const pdt = toPlainDateTime(ensureInstant(instant));
+        thick_line: (instant, timeZone) => {
+            const pdt = toPlainDateTime(
+                ensureInstant(instant, timeZone),
+                timeZone,
+            );
             return pdt.dayOfWeek === 1; // Monday
         },
     },
@@ -111,17 +146,26 @@ const DEFAULT_VIEW_MODES = [
         date_format: 'YYYY-MM-DD',
         column_width: 140,
         minor_label: formatWeek,
-        major_label: (instant, lastInstant, lang) => {
-            const pdt = toPlainDateTime(ensureInstant(instant));
+        major_label: (instant, lastInstant, lang, timeZone) => {
+            const pdt = toPlainDateTime(
+                ensureInstant(instant, timeZone),
+                timeZone,
+            );
             const lastPdt = lastInstant
-                ? toPlainDateTime(ensureInstant(lastInstant))
+                ? toPlainDateTime(
+                      ensureInstant(lastInstant, timeZone),
+                      timeZone,
+                  )
                 : null;
             return !lastPdt || pdt.month !== lastPdt.month
-                ? format(instant, 'MMMM', lang)
+                ? format(instant, 'MMMM', lang, timeZone)
                 : '';
         },
-        thick_line: (instant) => {
-            const pdt = toPlainDateTime(ensureInstant(instant));
+        thick_line: (instant, timeZone) => {
+            const pdt = toPlainDateTime(
+                ensureInstant(instant, timeZone),
+                timeZone,
+            );
             return pdt.day >= 1 && pdt.day <= 7;
         },
         major_label_frequency: 4,
@@ -132,17 +176,26 @@ const DEFAULT_VIEW_MODES = [
         column_width: 120,
         date_format: 'YYYY-MM',
         minor_label: 'MMMM',
-        major_label: (instant, lastInstant, lang) => {
-            const pdt = toPlainDateTime(ensureInstant(instant));
+        major_label: (instant, lastInstant, lang, timeZone) => {
+            const pdt = toPlainDateTime(
+                ensureInstant(instant, timeZone),
+                timeZone,
+            );
             const lastPdt = lastInstant
-                ? toPlainDateTime(ensureInstant(lastInstant))
+                ? toPlainDateTime(
+                      ensureInstant(lastInstant, timeZone),
+                      timeZone,
+                  )
                 : null;
             return !lastPdt || pdt.year !== lastPdt.year
-                ? format(instant, 'YYYY', lang)
+                ? format(instant, 'YYYY', lang, timeZone)
                 : '';
         },
-        thick_line: (instant) => {
-            const pdt = toPlainDateTime(ensureInstant(instant));
+        thick_line: (instant, timeZone) => {
+            const pdt = toPlainDateTime(
+                ensureInstant(instant, timeZone),
+                timeZone,
+            );
             return pdt.month % 3 === 0;
         },
         snap_at: '7d',
@@ -152,9 +205,10 @@ const DEFAULT_VIEW_MODES = [
         step: '1y',
         column_width: 120,
         date_format: 'YYYY',
-        major_label: (instant, lastInstant, _lang) =>
-            !lastInstant || getDecade(instant) !== getDecade(lastInstant)
-                ? getDecade(instant)
+        major_label: (instant, lastInstant, _lang, timeZone) =>
+            !lastInstant ||
+            getDecade(instant, timeZone) !== getDecade(lastInstant, timeZone)
+                ? getDecade(instant, timeZone)
                 : '',
         minor_label: 'YYYY',
         snap_at: '30d',
@@ -186,14 +240,16 @@ const DEFAULT_OPTIONS = {
         ctx.set_subtitle('');
 
         const datetimeFormat = {
+            timeZone: ctx.chart.timeZone,
             lang: ctx.chart.options.language,
             showMilliseconds: false,
             maxTimeUnits: 3,
         };
-        const duration = formatDuration(
-            toPlainDateTime(end).since(toPlainDateTime(start)),
-            { showMilliseconds: false, maxUnits: 4 },
-        );
+        const { timeZone } = ctx.chart;
+        const duration = formatDuration(durationBetween(start, end, timeZone), {
+            showMilliseconds: false,
+            maxUnits: 4,
+        });
 
         ctx.set_details(
             `<strong>Start:</strong> ${formatDatetime(start, datetimeFormat)}<br/>` +
@@ -212,8 +268,8 @@ const DEFAULT_OPTIONS = {
     view_mode: 'Day',
     view_mode_select: false,
     view_modes: DEFAULT_VIEW_MODES,
-    is_weekend: (instant) => {
-        const pdt = toPlainDateTime(ensureInstant(instant));
+    is_weekend: (instant, timeZone) => {
+        const pdt = toPlainDateTime(ensureInstant(instant, timeZone), timeZone);
         return pdt.dayOfWeek === 6 || pdt.dayOfWeek === 7;
     },
 };

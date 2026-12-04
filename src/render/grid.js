@@ -92,6 +92,7 @@ export default class Grid {
      * @private
      */
     _setupLabelFormats(viewMode) {
+        const { timeZone } = this.chart;
         const lang = this.chart.options.language;
 
         let major = viewMode.major_label;
@@ -101,20 +102,20 @@ export default class Grid {
             this.labelFormat.major = () => '';
         } else if (typeof major === 'string') {
             this.labelFormat.major = (instant, _lastInstant) =>
-                format(instant, major, lang);
+                format(instant, major, lang, timeZone);
         } else {
             this.labelFormat.major = (instant, lastInstant) =>
-                major(instant, lastInstant, lang);
+                major(instant, lastInstant, lang, timeZone);
         }
 
         if (!minor) {
             this.labelFormat.minor = () => '';
         } else if (typeof minor === 'string') {
             this.labelFormat.minor = (instant, _lastInstant) =>
-                format(instant, minor, lang);
+                format(instant, minor, lang, timeZone);
         } else {
             this.labelFormat.minor = (instant, lastInstant) =>
-                minor(instant, lastInstant, lang);
+                minor(instant, lastInstant, lang, timeZone);
         }
     }
 
@@ -130,8 +131,9 @@ export default class Grid {
         const stepDuration = this.step.duration;
         const unitKey = this.step.unit + 's'; // days, hours, months, years, minutes
 
-        const anchorPdt = toPlainDateTime(anchorDate);
-        const endPdt = toPlainDateTime(endDate);
+        const { timeZone } = this.chart;
+        const anchorPdt = toPlainDateTime(anchorDate, timeZone);
+        const endPdt = toPlainDateTime(endDate, timeZone);
 
         // Calculate how many steps from anchor to start (can be negative)
         // Use the duration's total to get approximate step count
@@ -154,7 +156,7 @@ export default class Grid {
         const startMs = startDate.epochMilliseconds;
 
         while (Temporal.PlainDateTime.compare(curPdt, endPdt) <= 0) {
-            const instant = toInstant(curPdt);
+            const instant = toInstant(curPdt, timeZone);
             if (instant.epochMilliseconds >= startMs) {
                 dates.push(instant);
             }
@@ -180,7 +182,12 @@ export default class Grid {
             instant,
             date: instant, // backward compatibility
             formattedDate: this._sanitize(
-                format(instant, dateFormat, this.chart.options.language),
+                format(
+                    instant,
+                    dateFormat,
+                    this.chart.options.language,
+                    this.chart.timeZone,
+                ),
             ),
             columnWidth: this.step.columnWidth,
             x,
@@ -319,10 +326,11 @@ export default class Grid {
         // so major_label correctly detects month/year boundaries instead of
         // emitting a label at every range start.
         if (dates && dates.length > 0) {
-            const prevPdt = toPlainDateTime(dates[0]).subtract(
+            const { timeZone } = chart;
+            const prevPdt = toPlainDateTime(dates[0], timeZone).subtract(
                 this.step.duration,
             );
-            const prevInstant = toInstant(prevPdt);
+            const prevInstant = toInstant(prevPdt, timeZone);
             lastDateInfo = this._getDateInfo(prevInstant, null);
         }
 
@@ -379,7 +387,10 @@ export default class Grid {
 
         for (const instant of dates) {
             let tickClass = 'tick';
-            if (this.viewMode.thick_line && this.viewMode.thick_line(instant)) {
+            if (
+                this.viewMode.thick_line &&
+                this.viewMode.thick_line(instant, this.chart.timeZone)
+            ) {
                 tickClass += ' thick';
             }
 
@@ -402,6 +413,7 @@ export default class Grid {
      */
     _renderHolidays(startDate, endDate) {
         const chart = this.chart;
+        const { timeZone } = chart;
         if (!chart.options.holidays) return;
 
         const labels = new Map();
@@ -417,8 +429,11 @@ export default class Grid {
             if (checkHighlight === 'weekend') {
                 checkHighlight =
                     chart.options.is_weekend ||
-                    ((instant) => {
-                        const pdt = toPlainDateTime(ensureInstant(instant));
+                    ((instant, timeZone) => {
+                        const pdt = toPlainDateTime(
+                            ensureInstant(instant, timeZone),
+                            timeZone,
+                        );
                         return pdt.dayOfWeek === 6 || pdt.dayOfWeek === 7;
                     });
             }
@@ -430,12 +445,13 @@ export default class Grid {
                 if (checkHighlight.name && checkHighlight.date) {
                     const dateInstant = ensureInstant(
                         checkHighlight.date + ' ',
+                        timeZone,
                     );
                     labels.set(dateInstant.toString(), checkHighlight.name);
                     checkHighlight = (instant) =>
                         Temporal.Instant.compare(
                             dateInstant,
-                            ensureInstant(instant),
+                            ensureInstant(instant, timeZone),
                         ) === 0;
                 } else if (Array.isArray(checkHighlight)) {
                     // Array of dates/objects
@@ -448,11 +464,14 @@ export default class Grid {
                         .filter((k) => typeof k !== 'function')
                         .map((k) => {
                             if (k.name) {
-                                const dateInstant = ensureInstant(k.date + ' ');
+                                const dateInstant = ensureInstant(
+                                    k.date + ' ',
+                                    timeZone,
+                                );
                                 labels.set(dateInstant.toString(), k.name);
                                 return dateInstant;
                             }
-                            return ensureInstant(k + ' ');
+                            return ensureInstant(k + ' ', timeZone);
                         });
 
                     checkHighlight = (instant) =>
@@ -460,7 +479,7 @@ export default class Grid {
                             (hi) =>
                                 Temporal.Instant.compare(
                                     hi,
-                                    ensureInstant(instant),
+                                    ensureInstant(instant, timeZone),
                                 ) === 0,
                         );
                 }
@@ -469,20 +488,23 @@ export default class Grid {
             if (typeof checkHighlight !== 'function') continue;
 
             // Iterate through days in range
-            let currentPdt = toPlainDateTime(startDate);
-            const endPdt = toPlainDateTime(endDate);
+            let currentPdt = toPlainDateTime(startDate, timeZone);
+            const endPdt = toPlainDateTime(endDate, timeZone);
 
             while (Temporal.PlainDateTime.compare(currentPdt, endPdt) <= 0) {
-                const d = toInstant(currentPdt);
+                const d = toInstant(currentPdt, timeZone);
 
                 if (this._isIgnored(d)) {
                     currentPdt = currentPdt.add(oneDay);
                     continue;
                 }
 
-                if (checkHighlight(d) || (extraFunc && extraFunc(d))) {
+                if (
+                    checkHighlight(d, timeZone) ||
+                    (extraFunc && extraFunc(d, timeZone))
+                ) {
                     const x = this.chart.viewport.dateToX(d);
-                    const nextDay = add(d, 1, 'day');
+                    const nextDay = add(d, 1, 'day', timeZone);
                     const nextX = this.chart.viewport.dateToX(nextDay);
                     const width = nextX - x;
                     const height = this.gridHeight - headerHeight;
@@ -490,6 +512,7 @@ export default class Grid {
                         d,
                         'YYYY-MM-DD',
                         chart.options.language,
+                        timeZone,
                     ).replace(' ', '_');
 
                     const labelText = labels.get(d.toString());
@@ -548,6 +571,7 @@ export default class Grid {
      */
     _renderIgnoredRegions(startDate, endDate) {
         const chart = this.chart;
+        const { timeZone } = chart;
 
         const headerHeight =
             chart.options.date_labels_minor_height +
@@ -560,11 +584,11 @@ export default class Grid {
         this.ensureHatchPattern();
 
         const oneDay = Temporal.Duration.from({ days: 1 });
-        let currentPdt = toPlainDateTime(startDate);
-        const endPdt = toPlainDateTime(endDate);
+        let currentPdt = toPlainDateTime(startDate, timeZone);
+        const endPdt = toPlainDateTime(endDate, timeZone);
 
         while (Temporal.PlainDateTime.compare(currentPdt, endPdt) <= 0) {
-            const d = toInstant(currentPdt);
+            const d = toInstant(currentPdt, timeZone);
 
             if (!this._isIgnored(d)) {
                 currentPdt = currentPdt.add(oneDay);
@@ -574,7 +598,7 @@ export default class Grid {
             const x = this.chart.viewport.dateToX(d);
 
             // Calculate width based on one day's span in current view
-            const nextDay = add(d, 1, 'day');
+            const nextDay = add(d, 1, 'day', timeZone);
             const nextX = this.chart.viewport.dateToX(nextDay);
             const width = nextX - x;
 
@@ -649,6 +673,7 @@ export default class Grid {
      */
     getClosestGridDate() {
         const chart = this.chart;
+        const { timeZone } = chart;
         const now = Temporal.Now.instant();
 
         // Check against date limits if they exist
@@ -666,18 +691,28 @@ export default class Grid {
         let el = this.$container.querySelector(
             '.date_' +
                 this._sanitize(
-                    format(current, dateFormat, chart.options.language),
+                    format(
+                        current,
+                        dateFormat,
+                        chart.options.language,
+                        timeZone,
+                    ),
                 ),
         );
 
         // Safety check to prevent infinite loop
         let c = 0;
         while (!el && c < this.step.interval) {
-            current = add(current, -1, this.step.unit);
+            current = add(current, -1, this.step.unit, timeZone);
             el = this.$container.querySelector(
                 '.date_' +
                     this._sanitize(
-                        format(current, dateFormat, chart.options.language),
+                        format(
+                            current,
+                            dateFormat,
+                            chart.options.language,
+                            timeZone,
+                        ),
                     ),
             );
             c++;
@@ -687,8 +722,9 @@ export default class Grid {
             current,
             dateFormat,
             chart.options.language,
+            timeZone,
         );
-        return [ensureInstant(formattedDate + ' '), el];
+        return [ensureInstant(formattedDate + ' ', timeZone), el];
     }
 
     // =========================================================================
@@ -742,14 +778,17 @@ export default class Grid {
      * @private
      */
     _isIgnored(instant) {
-        const chart = this.chart;
+        const { config, timeZone } = this.chart;
         return (
-            chart.config.ignored_dates.some(
+            config.ignored_dates.some(
                 (k) =>
-                    Temporal.Instant.compare(ensureInstant(k), instant) === 0,
+                    Temporal.Instant.compare(
+                        ensureInstant(k + ' ', timeZone),
+                        instant,
+                    ) === 0,
             ) ||
-            (chart.config.ignored_function &&
-                chart.config.ignored_function(instant))
+            (config.ignored_function &&
+                config.ignored_function(instant, timeZone))
         );
     }
 

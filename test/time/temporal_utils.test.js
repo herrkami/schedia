@@ -3,9 +3,11 @@ import {
     Temporal,
     addDuration,
     durationBetween,
+    floor,
     isValidTimeZone,
     parseDuration,
     parseInstant,
+    toPlainDateTime,
     tryParseDuration,
 } from '../../src/time/temporal_utils.js';
 
@@ -38,7 +40,7 @@ describe('parseInstant', () => {
             '2026-03-02T01:00:00Z',
         ],
     ])('%s', (_, input, expected) => {
-        expect(parseInstant(input).toString()).toBe(expected);
+        expect(parseInstant(input, 'UTC').toString()).toBe(expected);
     });
 });
 
@@ -53,6 +55,18 @@ describe('time zones', () => {
             berlin,
         );
         expect(end.toString()).toBe('2026-03-29T22:00:00Z'); // 03-30 00:00 Berlin
+    });
+
+    test('toPlainDateTime reads the wall clock in the zone', () => {
+        const instant = Temporal.Instant.from('2026-03-04T23:30:00Z');
+        expect(toPlainDateTime(instant, berlin).day).toBe(5);
+    });
+
+    test('floor to day lands on the zone midnight', () => {
+        const instant = Temporal.Instant.from('2026-03-04T23:30:00Z');
+        expect(floor(instant, 'day', berlin).toString()).toBe(
+            '2026-03-04T23:00:00Z',
+        );
     });
 
     test('durationBetween round-trips with addDuration', () => {

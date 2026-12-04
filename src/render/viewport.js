@@ -1,4 +1,4 @@
-import { Temporal, ensureInstant, add } from '../time/temporal_utils';
+import { Temporal, add } from '../time/temporal_utils';
 
 /**
  * Viewport - Coordinate authority for time↔pixel conversion and buffer policy
@@ -19,7 +19,7 @@ import { Temporal, ensureInstant, add } from '../time/temporal_utils';
 export default class Viewport {
     /**
      * @param {Object} options
-     * @param {Temporal.Instant|string} options.anchorDate - The instant at x = svgCenterPx
+     * @param {Temporal.Instant} options.anchorDate - The instant at x = svgCenterPx
      * @param {number} [options.svgCenterPx=10000] - Pixel position at SVG center
      * @param {number} [options.columnWidthPx=45] - Pixels per step
      * @param {number} [options.stepInterval=1] - Number of units per step
@@ -29,7 +29,7 @@ export default class Viewport {
         if (!options.anchorDate) {
             throw new Error('Viewport requires an anchorDate');
         }
-        this.anchorDate = ensureInstant(options.anchorDate);
+        this.anchorDate = options.anchorDate;
         this.svgCenterPx = options.svgCenterPx ?? 10000;
 
         this.columnWidthPx = options.columnWidthPx || 45;
@@ -50,7 +50,13 @@ export default class Viewport {
      */
     _updateScale() {
         const baseInstant = Temporal.Instant.fromEpochMilliseconds(0);
-        const endInstant = add(baseInstant, this.stepInterval, this.stepUnit);
+        // UTC: a nominal fixed-length step, independent of the chart's zone
+        const endInstant = add(
+            baseInstant,
+            this.stepInterval,
+            this.stepUnit,
+            'UTC',
+        );
         const msPerInterval =
             endInstant.epochMilliseconds - baseInstant.epochMilliseconds;
         this.msPerPixel = msPerInterval / this.columnWidthPx;
@@ -58,13 +64,12 @@ export default class Viewport {
 
     /**
      * Convert a date/instant to x coordinate
-     * @param {Temporal.Instant|string} instant
+     * @param {Temporal.Instant} instant
      * @returns {number} x coordinate in pixels
      */
     dateToX(instant) {
-        const inst = ensureInstant(instant);
         const msOffset =
-            inst.epochMilliseconds - this.anchorDate.epochMilliseconds;
+            instant.epochMilliseconds - this.anchorDate.epochMilliseconds;
         return msOffset / this.msPerPixel + this.svgCenterPx;
     }
 
@@ -103,10 +108,10 @@ export default class Viewport {
 
     /**
      * Set the anchor date (instant at x = svgCenterPx)
-     * @param {Temporal.Instant|string} instant
+     * @param {Temporal.Instant} instant
      */
     setAnchorDate(instant) {
-        this.anchorDate = ensureInstant(instant);
+        this.anchorDate = instant;
     }
 
     /**
@@ -124,20 +129,18 @@ export default class Viewport {
 
     /**
      * Calculate the pixel distance between two dates
-     * @param {Temporal.Instant|string} dateA
-     * @param {Temporal.Instant|string} dateB
+     * @param {Temporal.Instant} dateA
+     * @param {Temporal.Instant} dateB
      * @returns {number} Pixel distance (positive if dateB > dateA)
      */
     pxBetweenDates(dateA, dateB) {
-        const instA = ensureInstant(dateA);
-        const instB = ensureInstant(dateB);
-        const msSpan = instB.epochMilliseconds - instA.epochMilliseconds;
+        const msSpan = dateB.epochMilliseconds - dateA.epochMilliseconds;
         return msSpan / this.msPerPixel;
     }
 
     /**
      * Check if a date falls within a pixel range
-     * @param {Temporal.Instant|string} date
+     * @param {Temporal.Instant} date
      * @param {number} startPx - Start x coordinate
      * @param {number} endPx - End x coordinate
      * @returns {boolean}

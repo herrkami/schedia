@@ -2,9 +2,6 @@
 // Native Temporal support is still experimental in some browsers
 import { Temporal } from 'temporal-polyfill';
 
-// Default timezone for converting Instant to PlainDateTime
-const DEFAULT_TIMEZONE = 'UTC';
-
 // Unit short forms for duration formatting
 const UNIT_SHORT_FORMS = {
     year: 'y',
@@ -20,9 +17,10 @@ const UNIT_SHORT_FORMS = {
 /**
  * Ensure input is a Temporal.Instant
  * @param {Temporal.Instant|Date|string|number} input
+ * @param {string} timeZone - reads zone-less input (PlainDateTime, string)
  * @returns {Temporal.Instant}
  */
-export function ensureInstant(input) {
+export function ensureInstant(input, timeZone) {
     if (input instanceof Temporal.Instant) {
         return input;
     }
@@ -30,7 +28,7 @@ export function ensureInstant(input) {
         return input.toInstant();
     }
     if (input instanceof Temporal.PlainDateTime) {
-        return input.toZonedDateTime(DEFAULT_TIMEZONE).toInstant();
+        return input.toZonedDateTime(timeZone).toInstant();
     }
     if (input instanceof Date) {
         return Temporal.Instant.fromEpochMilliseconds(input.getTime());
@@ -39,7 +37,7 @@ export function ensureInstant(input) {
         return Temporal.Instant.fromEpochMilliseconds(input);
     }
     if (typeof input === 'string') {
-        return parseInstant(input);
+        return parseInstant(input, timeZone);
     }
     throw new Error(`Cannot convert ${typeof input} to Temporal.Instant`);
 }
@@ -50,7 +48,7 @@ export function ensureInstant(input) {
  * @param {string} timeZone
  * @returns {Temporal.PlainDateTime}
  */
-export function toPlainDateTime(instant, timeZone = DEFAULT_TIMEZONE) {
+export function toPlainDateTime(instant, timeZone) {
     return instant.toZonedDateTimeISO(timeZone).toPlainDateTime();
 }
 
@@ -60,7 +58,7 @@ export function toPlainDateTime(instant, timeZone = DEFAULT_TIMEZONE) {
  * @param {string} timeZone
  * @returns {Temporal.Instant}
  */
-export function toInstant(pdt, timeZone = DEFAULT_TIMEZONE) {
+export function toInstant(pdt, timeZone) {
     return pdt.toZonedDateTime(timeZone).toInstant();
 }
 
@@ -147,12 +145,14 @@ export function parseDurationString(durationStr) {
  * Parse input into Temporal.Instant
  * Handles: Instant, Date, string ("YYYY-MM-DD" or "YYYY-MM-DD HH:mm:ss.SSS")
  * @param {Temporal.Instant|Date|string} input
+ * @param {string} timeZone - reads zone-less input
  * @param {string} dateSeparator
  * @param {RegExp} timeSeparator
  * @returns {Temporal.Instant}
  */
 export function parseInstant(
     input,
+    timeZone,
     dateSeparator = '-',
     timeSeparator = /[.:]/,
 ) {
@@ -163,7 +163,7 @@ export function parseInstant(
         return input.toInstant();
     }
     if (input instanceof Temporal.PlainDateTime) {
-        return input.toZonedDateTime(DEFAULT_TIMEZONE).toInstant();
+        return input.toZonedDateTime(timeZone).toInstant();
     }
     if (input instanceof Date) {
         return Temporal.Instant.fromEpochMilliseconds(input.getTime());
@@ -173,7 +173,7 @@ export function parseInstant(
         // Try ISO format first
         const normalized = input.trim().replace(' ', 'T');
         if (normalized.includes('T') || normalized.includes('Z')) {
-            const iso = parseIsoInstant(normalized);
+            const iso = parseIsoInstant(normalized, timeZone);
             if (iso) return iso;
         }
 
@@ -202,7 +202,7 @@ export function parseInstant(
             second,
             millisecond,
         });
-        return pdt.toZonedDateTime(DEFAULT_TIMEZONE).toInstant();
+        return pdt.toZonedDateTime(timeZone).toInstant();
     }
 
     throw new Error(`Cannot parse instant from ${typeof input}`);
@@ -210,16 +210,17 @@ export function parseInstant(
 
 /**
  * Parse an ISO 8601 string with offset ("…Z", "…+09:00"), time zone
- * ("…[Asia/Tokyo]"), or neither (read in DEFAULT_TIMEZONE).
+ * ("…[Asia/Tokyo]"), or neither (read in timeZone).
  * @param {string} str
+ * @param {string} timeZone
  * @returns {Temporal.Instant|null} null if not valid ISO 8601
  */
-function parseIsoInstant(str) {
+function parseIsoInstant(str, timeZone) {
     // Most specific first: PlainDateTime.from silently drops offsets and zones.
     const parsers = [
         (s) => Temporal.Instant.from(s),
         (s) => Temporal.ZonedDateTime.from(s).toInstant(),
-        (s) => toInstant(Temporal.PlainDateTime.from(s)),
+        (s) => toInstant(Temporal.PlainDateTime.from(s), timeZone),
     ];
     for (const parse of parsers) {
         try {
@@ -236,18 +237,19 @@ function parseIsoInstant(str) {
  * @param {Temporal.Instant|Date|string} instantA
  * @param {Temporal.Instant|Date|string} instantB
  * @param {string} scale - 'millisecond'|'second'|'minute'|'hour'|'day'|'month'|'year'
+ * @param {string} timeZone
  * @returns {number}
  */
-export function diff(instantA, instantB, scale = 'day') {
-    const a = ensureInstant(instantA);
-    const b = ensureInstant(instantB);
+export function diff(instantA, instantB, scale, timeZone) {
+    const a = ensureInstant(instantA, timeZone);
+    const b = ensureInstant(instantB, timeZone);
 
     // Normalize scale (remove trailing 's' if present)
     let unit = scale.endsWith('s') ? scale.slice(0, -1) : scale;
 
     // Convert to PlainDateTime for calendar-aware duration calculation
-    const pdtA = toPlainDateTime(a);
-    const pdtB = toPlainDateTime(b);
+    const pdtA = toPlainDateTime(a, timeZone);
+    const pdtB = toPlainDateTime(b, timeZone);
 
     // Get duration between the two instants
     const duration = pdtA.since(pdtB, {
@@ -268,13 +270,15 @@ export function diff(instantA, instantB, scale = 'day') {
  * @param {Temporal.Instant|Date|string} instant
  * @param {number} qty
  * @param {string} scale
+ * @param {string} timeZone
  * @returns {Temporal.Instant}
  */
-export function add(instant, qty, scale) {
+export function add(instant, qty, scale, timeZone) {
     const pluralScale = scale.endsWith('s') ? scale : scale + 's';
     return addDuration(
         instant,
         Temporal.Duration.from({ [pluralScale]: parseInt(qty, 10) }),
+        timeZone,
     );
 }
 
@@ -285,8 +289,8 @@ export function add(instant, qty, scale) {
  * @param {string} timeZone
  * @returns {Temporal.Instant}
  */
-export function addDuration(instant, duration, timeZone = DEFAULT_TIMEZONE) {
-    return ensureInstant(instant)
+export function addDuration(instant, duration, timeZone) {
+    return ensureInstant(instant, timeZone)
         .toZonedDateTimeISO(timeZone)
         .add(duration)
         .toInstant();
@@ -315,8 +319,8 @@ export function durationBetween(start, end, timeZone) {
  * @param {string} timeZone
  * @returns {Temporal.Instant}
  */
-export function floor(instant, scale, timeZone = DEFAULT_TIMEZONE) {
-    const pdt = toPlainDateTime(ensureInstant(instant), timeZone);
+export function floor(instant, scale, timeZone) {
+    const pdt = toPlainDateTime(ensureInstant(instant, timeZone), timeZone);
 
     let truncated;
     switch (scale) {
@@ -373,11 +377,12 @@ export function floor(instant, scale, timeZone = DEFAULT_TIMEZONE) {
 }
 
 /**
- * Get today at midnight (UTC)
+ * Get today at midnight in a time zone
+ * @param {string} timeZone
  * @returns {Temporal.Instant}
  */
-export function today() {
-    return floor(Temporal.Now.instant(), 'day');
+export function today(timeZone) {
+    return floor(Temporal.Now.instant(), 'day', timeZone);
 }
 
 /**
@@ -393,15 +398,12 @@ export function now() {
  * @param {Temporal.Instant|Date|string} instant
  * @param {string} formatStr - Format string like 'YYYY-MM-DD HH:mm:ss.SSS'
  * @param {string} lang - Language code for month names
+ * @param {string} timeZone
  * @returns {string}
  */
-export function format(
-    instant,
-    formatStr = 'YYYY-MM-DD HH:mm:ss.SSS',
-    lang = 'en',
-) {
-    const inst = ensureInstant(instant);
-    const pdt = toPlainDateTime(inst);
+export function format(instant, formatStr, lang, timeZone) {
+    const inst = ensureInstant(instant, timeZone);
+    const pdt = toPlainDateTime(inst, timeZone);
 
     // Get localized month names directly from PlainDateTime
     const monthName = pdt.toLocaleString(lang, { month: 'long' });
@@ -444,20 +446,22 @@ export function format(
 /**
  * Get number of days in the month of the given instant
  * @param {Temporal.Instant|Date|string} instant
+ * @param {string} timeZone
  * @returns {number}
  */
-export function getDaysInMonth(instant) {
-    const pdt = toPlainDateTime(ensureInstant(instant));
+export function getDaysInMonth(instant, timeZone) {
+    const pdt = toPlainDateTime(ensureInstant(instant, timeZone), timeZone);
     return pdt.daysInMonth;
 }
 
 /**
  * Get number of days in the year of the given instant
  * @param {Temporal.Instant|Date|string} instant
+ * @param {string} timeZone
  * @returns {number}
  */
-export function getDaysInYear(instant) {
-    const pdt = toPlainDateTime(ensureInstant(instant));
+export function getDaysInYear(instant, timeZone) {
+    const pdt = toPlainDateTime(ensureInstant(instant, timeZone), timeZone);
     return pdt.daysInYear;
 }
 
@@ -527,11 +531,12 @@ export function formatDuration(duration, options = {}) {
 /**
  * Format an instant, showing only non-zero time units
  * @param {Temporal.Instant|Date|string} instant
- * @param {object} options
+ * @param {object} options - `timeZone` is required
  * @returns {string}
  */
-export function formatDatetime(instant, options = {}) {
+export function formatDatetime(instant, options) {
     const {
+        timeZone,
         lang = 'en',
         showMilliseconds = true,
         showSeconds = true,
@@ -539,8 +544,8 @@ export function formatDatetime(instant, options = {}) {
         maxTimeUnits = null,
     } = options;
 
-    const pdt = toPlainDateTime(ensureInstant(instant));
-    const dateStr = format(instant, 'MMM D, YYYY', lang);
+    const pdt = toPlainDateTime(ensureInstant(instant, timeZone), timeZone);
+    const dateStr = format(instant, 'MMM D, YYYY', lang, timeZone);
 
     const hours = pdt.hour;
     const minutes = pdt.minute;
@@ -628,18 +633,19 @@ export function isRelativeOffset(str) {
  * Apply a relative offset to a reference instant, or parse as absolute
  * @param {string} offsetOrAbsolute - Relative offset like '-2d', '+5d', or absolute date '2024-01-01'
  * @param {Temporal.Instant} reference - Reference instant (used only if offsetOrAbsolute is relative)
+ * @param {string} timeZone
  * @returns {Temporal.Instant}
  */
-export function applyRelativeOffset(offsetOrAbsolute, reference) {
+export function applyRelativeOffset(offsetOrAbsolute, reference, timeZone) {
     if (!isRelativeOffset(offsetOrAbsolute)) {
-        return ensureInstant(offsetOrAbsolute);
+        return ensureInstant(offsetOrAbsolute, timeZone);
     }
 
     const sign = offsetOrAbsolute.startsWith('-') ? -1 : 1;
     const durationStr = offsetOrAbsolute.slice(1); // Remove leading +/-
     const { value, unit } = parseDurationString(durationStr);
 
-    return add(reference, sign * value, unit);
+    return add(reference, sign * value, unit, timeZone);
 }
 
 // Export Temporal for direct access if needed
