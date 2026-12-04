@@ -7,7 +7,7 @@ export class Core {
     #events = new Emitter();
     #planner;
 
-    constructor({ timeZone = 'UTC' } = {}) {
+    constructor({ timeZone } = {}) {
         this.state = new State({ timeZone });
         this.#planner = new Planner(this.state);
     }

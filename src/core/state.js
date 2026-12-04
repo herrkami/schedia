@@ -1,5 +1,7 @@
 import { Temporal } from '../time/temporal_utils.js';
 
+export const DEFAULT_TIME_ZONE = 'UTC';
+
 export function scheduledStart(entry) {
     return entry.scheduled[0]?.start;
 }
@@ -21,7 +23,7 @@ export function referencesOf(entry) {
 }
 
 export class State {
-    constructor({ timeZone = 'UTC' } = {}) {
+    constructor({ timeZone = DEFAULT_TIME_ZONE } = {}) {
         this.timeZone = timeZone;
         this.entries = [];
         this.#reindex();

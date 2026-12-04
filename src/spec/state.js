@@ -1,7 +1,6 @@
 import { isValidTimeZone } from '../time/temporal_utils.js';
+import { DEFAULT_TIME_ZONE } from '../core/index.js';
 import { formatEntry, parseEntry } from './entry.js';
-
-const DEFAULT_TIME_ZONE = 'UTC';
 
 /** @returns {{timeZone: string, entries: object[], problems: object[]}} */
 export function parseState(spec) {
