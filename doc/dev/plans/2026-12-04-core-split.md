@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Branch `core-split`. Commit format `<type>: <subject>`, lowercase, imperative; end every commit message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- Branch `core-split`. Commit format `<type>: <subject>`, lowercase, imperative; no attribution line.
 - `src/core/` imports only `src/time/`. `src/spec/` imports `src/time/` and `src/core/`. `src/render/` imports `src/time/` and `src/core/` (functions like `scheduledStart`), never `src/spec/` or the facade. Only `src/gantt.js` and `src/index.js` import everything.
 - No strings, `Date` or pixel values inside `src/core/`; only `Temporal.Instant` / `Temporal.Duration` and plain data.
 - No Frappe names in `src/core/`, `src/spec/` or the renderer's interface to the core: no `Task`, `uid`, `toSpec`, `_original`, `_index`, `start`/`end`/`duration`/`dependencies` as spec keys.
