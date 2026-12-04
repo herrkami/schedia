@@ -148,20 +148,8 @@ export function parseInstant(
         // Try ISO format first
         const normalized = input.trim().replace(' ', 'T');
         if (normalized.includes('T') || normalized.includes('Z')) {
-            try {
-                // If it looks like an instant (has Z or timezone offset)
-                if (
-                    normalized.endsWith('Z') ||
-                    /[+-]\d{2}:\d{2}$/.test(normalized)
-                ) {
-                    return Temporal.Instant.from(normalized);
-                }
-                // Otherwise parse as PlainDateTime and convert
-                const pdt = Temporal.PlainDateTime.from(normalized);
-                return pdt.toZonedDateTime(DEFAULT_TIMEZONE).toInstant();
-            } catch {
-                // Fall through to manual parsing
-            }
+            const iso = parseIsoInstant(normalized);
+            if (iso) return iso;
         }
 
         // Manual parsing for custom formats
@@ -193,6 +181,29 @@ export function parseInstant(
     }
 
     throw new Error(`Cannot parse instant from ${typeof input}`);
+}
+
+/**
+ * Parse an ISO 8601 string with offset ("…Z", "…+09:00"), time zone
+ * ("…[Asia/Tokyo]"), or neither (read in DEFAULT_TIMEZONE).
+ * @param {string} str
+ * @returns {Temporal.Instant|null} null if not valid ISO 8601
+ */
+function parseIsoInstant(str) {
+    // Most specific first: PlainDateTime.from silently drops offsets and zones.
+    const parsers = [
+        (s) => Temporal.Instant.from(s),
+        (s) => Temporal.ZonedDateTime.from(s).toInstant(),
+        (s) => toInstant(Temporal.PlainDateTime.from(s)),
+    ];
+    for (const parse of parsers) {
+        try {
+            return parse(str);
+        } catch {
+            // try the next, less specific form
+        }
+    }
+    return null;
 }
 
 /**
