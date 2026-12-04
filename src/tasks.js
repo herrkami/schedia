@@ -1,7 +1,8 @@
 import {
     ensureInstant,
     parseInstant,
-    parseDurationString,
+    parseDuration,
+    addDuration,
     add,
     diff,
     toPlainDateTime,
@@ -185,13 +186,9 @@ export default class Tasks {
         }
         data.start = parseInstant(rawTask.start);
 
-        // Parse duration if defined
         if (rawTask.duration !== undefined) {
-            rawTask.duration.split(' ').forEach((ds) => {
-                const { value, unit } = parseDurationString(ds);
-                data.end = add(data.start, value, unit);
-                data.duration = diff(data.end, data.start);
-            });
+            data.duration = parseDuration(rawTask.duration);
+            data.end = addDuration(data.start, data.duration);
         }
 
         // Parse end if defined

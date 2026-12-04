@@ -62,68 +62,60 @@ export function toInstant(pdt) {
     return pdt.toZonedDateTime(DEFAULT_TIMEZONE).toInstant();
 }
 
+const SHORT_DURATION_UNITS = {
+    y: 'year',
+    mo: 'month',
+    m: 'month',
+    w: 'week',
+    d: 'day',
+    h: 'hour',
+    min: 'minute',
+    s: 'second',
+    ms: 'millisecond',
+};
+const SHORT_DURATION_PART = /^(\d+)(y|mo|m|w|d|h|min|s|ms)$/;
+const DEFAULT_DURATION = { value: 1, unit: 'day' };
+
 /**
- * Parse custom duration format ("1d", "2h", "30min") into Temporal.Duration
+ * Parse a duration: ISO 8601 ("PT3H", "P1DT2H") or short format, optionally
+ * compound ("3h", "1d 2h"). Invalid input warns and yields one day.
  * @param {string} durationStr
  * @returns {Temporal.Duration}
  */
 export function parseDuration(durationStr) {
-    const regex = /^(\d+)(y|mo|m|w|d|h|min|s|ms)$/;
-    const matches = durationStr.match(regex);
+    const str = durationStr.trim();
+    try {
+        if (/^[+-]?P/i.test(str)) return Temporal.Duration.from(str);
 
-    if (!matches) {
+        const fields = {};
+        for (const part of str.split(/\s+/)) {
+            const matches = part.match(SHORT_DURATION_PART);
+            if (!matches) throw new RangeError(part);
+            const field = SHORT_DURATION_UNITS[matches[2]] + 's';
+            fields[field] = (fields[field] ?? 0) + parseInt(matches[1], 10);
+        }
+        return Temporal.Duration.from(fields);
+    } catch {
         console.warn(`Invalid duration "${durationStr}", defaulting to 1 day`);
         return Temporal.Duration.from({ days: 1 });
     }
-
-    const value = parseInt(matches[1], 10);
-    const unit = matches[2];
-
-    const unitMap = {
-        y: { years: value },
-        mo: { months: value },
-        m: { months: value },
-        w: { weeks: value },
-        d: { days: value },
-        h: { hours: value },
-        min: { minutes: value },
-        s: { seconds: value },
-        ms: { milliseconds: value },
-    };
-
-    return Temporal.Duration.from(unitMap[unit] || { days: 1 });
 }
 
 /**
- * Parse a duration string and return the numeric value and unit name
- * @param {string} durationStr - Duration string like "1d", "2h", "30min"
+ * Parse a single-unit short duration ("1d", "2h", "30min") into value and unit name
+ * @param {string} durationStr
  * @returns {{value: number, unit: string}}
  */
 export function parseDurationString(durationStr) {
-    const regex = /^(\d+)(y|mo|m|w|d|h|min|s|ms)$/;
-    const matches = durationStr.match(regex);
-
+    const matches = durationStr.trim().match(SHORT_DURATION_PART);
     if (!matches) {
         console.warn(`Invalid duration "${durationStr}", defaulting to 1 day`);
-        return { value: 1, unit: 'day' };
+        return DEFAULT_DURATION;
     }
-
-    const value = parseInt(matches[1], 10);
-    const unitAbbrev = matches[2];
-
-    const unitMap = {
-        y: 'year',
-        mo: 'month',
-        m: 'month',
-        w: 'week',
-        d: 'day',
-        h: 'hour',
-        min: 'minute',
-        s: 'second',
-        ms: 'millisecond',
+    return {
+        value: parseInt(matches[1], 10),
+        unit: SHORT_DURATION_UNITS[matches[2]],
     };
-
-    return { value, unit: unitMap[unitAbbrev] || 'day' };
 }
 
 /**
@@ -243,17 +235,21 @@ export function diff(instantA, instantB, scale = 'day') {
  * @returns {Temporal.Instant}
  */
 export function add(instant, qty, scale) {
-    const inst = ensureInstant(instant);
-    const pdt = toPlainDateTime(inst);
-
-    // Build duration object with pluralized key
     const pluralScale = scale.endsWith('s') ? scale : scale + 's';
-    const duration = Temporal.Duration.from({
-        [pluralScale]: parseInt(qty, 10),
-    });
+    return addDuration(
+        instant,
+        Temporal.Duration.from({ [pluralScale]: parseInt(qty, 10) }),
+    );
+}
 
-    const newPdt = pdt.add(duration);
-    return toInstant(newPdt);
+/**
+ * Add a Temporal.Duration to an instant, calendar-aware in UTC
+ * @param {Temporal.Instant|Date|string} instant
+ * @param {Temporal.Duration} duration
+ * @returns {Temporal.Instant}
+ */
+export function addDuration(instant, duration) {
+    return toInstant(toPlainDateTime(ensureInstant(instant)).add(duration));
 }
 
 /**
