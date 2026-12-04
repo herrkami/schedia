@@ -210,3 +210,60 @@ describe('Core snap', () => {
         ).toBe('2026-03-04T10:00:00Z');
     });
 });
+
+describe('Core edge cases', () => {
+    const loop = [
+        { id: 'A', from: ['2026-03-02', 'B.end'], effort: '1d' },
+        { id: 'B', from: ['2026-03-02', 'A.end'], effort: '1d' },
+        { id: 'C', from: ['2026-03-02', 'B.end'], effort: '1d' },
+    ];
+
+    test('a loaded cycle does not block an unrelated add', () => {
+        const { core } = setup(loop);
+        const result = core.request({
+            type: 'add',
+            entry: entry({ id: 'D', from: '2026-03-02', effort: '1d' }),
+        });
+        expect(result.granted).toBe(true);
+    });
+
+    test('an update closing a new cycle names only the new members', () => {
+        const { core } = setup([
+            { id: 'A', from: '2026-03-02', effort: '1d' },
+            { id: 'B', from: ['2026-03-02', 'A.end'], effort: '1d' },
+            { id: 'C', from: ['2026-03-02', 'B.end'], effort: '1d' },
+            { id: 'D', from: ['2026-03-02', 'C.end'], effort: '1d' },
+        ]);
+        const result = core.request({
+            type: 'update',
+            id: 'B',
+            entry: entry({
+                id: 'B',
+                from: ['2026-03-02', 'C.end'],
+                effort: '1d',
+            }),
+        });
+        expect(result.rejection.code).toBe('cycle');
+        expect([...result.rejection.ids].sort()).toEqual(['B', 'C']);
+    });
+
+    test('move of an entry with an unknown reference does not throw', () => {
+        const { core } = setup([
+            { id: 'B', from: ['2026-03-01', 'Z.end'], effort: '1d' },
+        ]);
+        const result = core.request({
+            type: 'move',
+            id: 'B',
+            from: Temporal.Instant.from('2026-03-05T00:00:00Z'),
+        });
+        expect(result.granted).toBe(true);
+    });
+
+    test('an entry without planned slots is rejected', () => {
+        const { core } = setup();
+        const bare = { ...entry(A), id: 'E', planned: [] };
+        expect(core.request({ type: 'add', entry: bare }).rejection.code).toBe(
+            'non-positive-effort',
+        );
+    });
+});

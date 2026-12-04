@@ -5,10 +5,11 @@ import { State } from './state.js';
 
 export class Core {
     #events = new Emitter();
+    #planner;
 
     constructor({ timeZone = 'UTC' } = {}) {
         this.state = new State({ timeZone });
-        this.planner = new Planner(this.state);
+        this.#planner = new Planner(this.state);
     }
 
     on(name, fn) {
@@ -31,7 +32,7 @@ export class Core {
     }
 
     request(edit) {
-        const result = this.planner.apply(edit);
+        const result = this.#planner.apply(edit);
         if (!result.granted) {
             this.#events.emit('reject', { edit, rejection: result.rejection });
             return result;
@@ -43,11 +44,11 @@ export class Core {
     }
 
     snap(instant) {
-        return this.planner.snap(instant);
+        return this.#planner.snap(instant);
     }
 
     setSnap(duration) {
-        this.planner.setSnap(duration);
+        this.#planner.setSnap(duration);
     }
 
     dependencies() {

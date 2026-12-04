@@ -99,15 +99,22 @@ export class Planner {
                 ? state.entries.map((e) => (e === previous ? entry : e))
                 : [...state.entries, entry],
         );
-        const { cyclic } = tentative.order();
-        if (cyclic.length > 0) {
+        const existing = new Set(state.order().members.map((e) => e.id));
+        const created = tentative
+            .order()
+            .members.map((e) => e.id)
+            .filter((id) => !existing.has(id));
+        if (created.length > 0) {
             return reject(
                 'cycle',
-                `references would form a cycle among ${cyclic.map((e) => e.id).join(', ')}`,
-                cyclic.map((e) => e.id),
+                `references would form a cycle among ${created.join(', ')}`,
+                created,
             );
         }
-        if (entry.planned.some((slot) => slot.effort.sign <= 0)) {
+        if (
+            entry.planned.length === 0 ||
+            entry.planned.some((slot) => slot.effort.sign <= 0)
+        ) {
             return this.#nonPositive(entry.id);
         }
         if (previous) state.replace(entry);
@@ -153,6 +160,7 @@ export class Planner {
             for (const bound of slot.from) {
                 if (isFixed(bound)) continue;
                 const target = this.state.entry(bound.ref);
+                if (!target) continue;
                 const limit =
                     bound.at === 'start'
                         ? scheduledStart(target)

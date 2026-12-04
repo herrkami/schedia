@@ -21,7 +21,7 @@ const sameSlots = (a, b) =>
  * @returns {{ changed: Set<string>, problems: object[] }}
  */
 export function schedule(state) {
-    const { order, cyclic } = state.order();
+    const { order, members, blocked } = state.order();
     const problems = [];
     const changed = new Set();
     // Entries scheduled so far in this run; references to others are unusable.
@@ -85,7 +85,6 @@ export function schedule(state) {
         place(entry);
         placed.add(entry);
     }
-    const { members, blocked } = splitCyclic(state, cyclic);
     if (members.length > 0) {
         problems.push({
             code: 'cycle',
@@ -102,24 +101,4 @@ export function schedule(state) {
         placed.add(entry);
     }
     return { changed, problems };
-}
-
-/**
- * Splits the unordered entries into those in or between cycles (`members`)
- * and entries merely depending on them (`blocked`, in dependency order).
- */
-function splitCyclic(state, cyclic) {
-    const remaining = new Set(cyclic);
-    const pruned = [];
-    for (let again = true; again;) {
-        again = false;
-        for (const entry of [...remaining]) {
-            if (state.dependents(entry.id).some((d) => remaining.has(d)))
-                continue;
-            remaining.delete(entry);
-            pruned.push(entry);
-            again = true;
-        }
-    }
-    return { members: [...remaining], blocked: pruned.reverse() };
 }

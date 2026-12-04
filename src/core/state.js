@@ -91,10 +91,28 @@ export class State {
             }
         }
         const placed = new Set(order);
-        return {
-            order,
-            cyclic: this.entries.filter((e) => !placed.has(e)),
-        };
+        const cyclic = this.entries.filter((e) => !placed.has(e));
+        return { order, cyclic, ...this.#splitCyclic(cyclic) };
+    }
+
+    /**
+     * Splits the unordered entries into those in or between cycles (`members`)
+     * and entries merely depending on them (`blocked`, in dependency order).
+     */
+    #splitCyclic(cyclic) {
+        const remaining = new Set(cyclic);
+        const pruned = [];
+        for (let again = true; again;) {
+            again = false;
+            for (const entry of [...remaining]) {
+                if (this.dependents(entry.id).some((d) => remaining.has(d)))
+                    continue;
+                remaining.delete(entry);
+                pruned.push(entry);
+                again = true;
+            }
+        }
+        return { members: [...remaining], blocked: pruned.reverse() };
     }
 
     dependencies() {

@@ -58,6 +58,16 @@ describe('State.order', () => {
         expect(ids(cyclic)).toEqual(['A', 'B', 'C']);
     });
 
+    test('splits cyclic entries into members and blocked', () => {
+        const { members, blocked } = stateOf(
+            entry('A', endOf('B')),
+            entry('B', endOf('A')),
+            entry('C', endOf('B')),
+        ).order();
+        expect(ids(members)).toEqual(['A', 'B']);
+        expect(ids(blocked)).toEqual(['C']);
+    });
+
     test('ignores unknown references', () => {
         const state = stateOf(entry('A', endOf('X')));
         expect(ids(state.order().order)).toEqual(['A']);
