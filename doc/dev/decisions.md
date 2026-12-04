@@ -131,6 +131,7 @@ Each themed color is one `light-dark(light, dark)` token in `theme.css`. The cha
 
 - Why: one definition per color, no parallel `-dark` variables, and the chart follows the host page without extra code.
 - Rejected: separate light and dark files overriding each other (they drifted: dark overrode the light progress color, and used Sass `lighten()` in plain CSS).
+- Rejected for now: CSS system colors (`Canvas`, `CanvasText`, `AccentColor`, …) as defaults. Browsers always define them, so there is no "only if the OS provides one" fallback, and the chart's look would vary across OS and browser. Candidates for future themes and for `@media (forced-colors: active)` fixes.
 
 ### Browser target: Chrome/Edge 123, Firefox 120, Safari 17.5
 
