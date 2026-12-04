@@ -45,7 +45,7 @@
     },
     "homepage": "https://github.com/frappe/gantt",
     "dependencies": {
-        "temporal-polyfill": "^0.3.0"
+        "temporal-polyfill": "^1.0.8"
     },
     "devDependencies": {
         "eslint": "^9.15.0",
