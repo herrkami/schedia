@@ -6,7 +6,7 @@ import {
     parseDuration,
     add,
     format,
-} from './temporal_utils';
+} from './time/temporal_utils';
 import { $, createSVG } from './svg_utils';
 
 /**

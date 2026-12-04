@@ -1,0 +1,72 @@
+import { describe, expect, test } from 'vitest';
+import {
+    Temporal,
+    addDuration,
+    durationBetween,
+    parseDuration,
+    parseInstant,
+    tryParseDuration,
+} from '../../src/time/temporal_utils.js';
+
+describe('parseDuration', () => {
+    test.each([
+        ['3h', 'PT3H'],
+        ['2w', 'P2W'],
+        ['30min', 'PT30M'],
+        ['1m', 'P1M'],
+        ['PT3H', 'PT3H'],
+        ['P1DT2H', 'P1DT2H'],
+        ['1d 2h', 'P1DT2H'],
+    ])('%s', (input, expected) => {
+        expect(parseDuration(input).toString()).toBe(expected);
+    });
+});
+
+describe('parseInstant', () => {
+    test.each([
+        ['date', '2026-03-02', '2026-03-02T00:00:00Z'],
+        ['plain', '2026-03-02 10:00', '2026-03-02T10:00:00Z'],
+        ['dotted time', '2026-03-02 10.30.15', '2026-03-02T10:30:15Z'],
+        ['UTC', '2026-03-02T10:00:00Z', '2026-03-02T10:00:00Z'],
+        ['offset', '2026-03-02T10:00:00+09:00', '2026-03-02T01:00:00Z'],
+        ['compact offset', '2026-03-02T10:00+0900', '2026-03-02T01:00:00Z'],
+        ['zone', '2026-03-02T10:00:00[Asia/Tokyo]', '2026-03-02T01:00:00Z'],
+        [
+            'offset and zone',
+            '2026-03-02T10:00:00+09:00[Asia/Tokyo]',
+            '2026-03-02T01:00:00Z',
+        ],
+    ])('%s', (_, input, expected) => {
+        expect(parseInstant(input).toString()).toBe(expected);
+    });
+});
+
+const berlin = 'Europe/Berlin';
+
+describe('time zones', () => {
+    test('addDuration: 1d across the spring DST change is 23h', () => {
+        const start = Temporal.Instant.from('2026-03-28T23:00:00Z'); // 03-29 00:00 Berlin
+        const end = addDuration(
+            start,
+            Temporal.Duration.from({ days: 1 }),
+            berlin,
+        );
+        expect(end.toString()).toBe('2026-03-29T22:00:00Z'); // 03-30 00:00 Berlin
+    });
+
+    test('durationBetween round-trips with addDuration', () => {
+        const start = Temporal.Instant.from('2026-03-28T23:00:00Z');
+        const end = Temporal.Instant.from('2026-03-31T08:00:00Z');
+        const d = durationBetween(start, end, berlin);
+        expect(addDuration(start, d, berlin).equals(end)).toBe(true);
+    });
+});
+
+describe('tryParseDuration', () => {
+    test.each(['3h', '1d 2h', 'PT3H'])('accepts %s', (s) =>
+        expect(tryParseDuration(s)).not.toBeNull(),
+    );
+    test.each(['', '3x', 'soon'])('rejects %j', (s) =>
+        expect(tryParseDuration(s)).toBeNull(),
+    );
+});

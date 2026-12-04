@@ -45,21 +45,23 @@ export function ensureInstant(input) {
 }
 
 /**
- * Convert Instant to PlainDateTime in UTC for local operations
+ * Convert Instant to the wall-clock PlainDateTime in a time zone
  * @param {Temporal.Instant} instant
+ * @param {string} timeZone
  * @returns {Temporal.PlainDateTime}
  */
-export function toPlainDateTime(instant) {
-    return instant.toZonedDateTimeISO(DEFAULT_TIMEZONE).toPlainDateTime();
+export function toPlainDateTime(instant, timeZone = DEFAULT_TIMEZONE) {
+    return instant.toZonedDateTimeISO(timeZone).toPlainDateTime();
 }
 
 /**
- * Convert PlainDateTime back to Instant (assumes UTC)
+ * Convert a wall-clock PlainDateTime in a time zone back to an Instant
  * @param {Temporal.PlainDateTime} pdt
+ * @param {string} timeZone
  * @returns {Temporal.Instant}
  */
-export function toInstant(pdt) {
-    return pdt.toZonedDateTime(DEFAULT_TIMEZONE).toInstant();
+export function toInstant(pdt, timeZone = DEFAULT_TIMEZONE) {
+    return pdt.toZonedDateTime(timeZone).toInstant();
 }
 
 const SHORT_DURATION_UNITS = {
@@ -78,11 +80,11 @@ const DEFAULT_DURATION = { value: 1, unit: 'day' };
 
 /**
  * Parse a duration: ISO 8601 ("PT3H", "P1DT2H") or short format, optionally
- * compound ("3h", "1d 2h"). Invalid input warns and yields one day.
+ * compound ("3h", "1d 2h").
  * @param {string} durationStr
- * @returns {Temporal.Duration}
+ * @returns {Temporal.Duration|null} null if invalid
  */
-export function parseDuration(durationStr) {
+export function tryParseDuration(durationStr) {
     const str = durationStr.trim();
     try {
         if (/^[+-]?P/i.test(str)) return Temporal.Duration.from(str);
@@ -96,9 +98,20 @@ export function parseDuration(durationStr) {
         }
         return Temporal.Duration.from(fields);
     } catch {
-        console.warn(`Invalid duration "${durationStr}", defaulting to 1 day`);
-        return Temporal.Duration.from({ days: 1 });
+        return null;
     }
+}
+
+/**
+ * Like tryParseDuration, but invalid input warns and yields one day.
+ * @param {string} durationStr
+ * @returns {Temporal.Duration}
+ */
+export function parseDuration(durationStr) {
+    const duration = tryParseDuration(durationStr);
+    if (duration) return duration;
+    console.warn(`Invalid duration "${durationStr}", defaulting to 1 day`);
+    return Temporal.Duration.from({ days: 1 });
 }
 
 /**
@@ -254,23 +267,44 @@ export function add(instant, qty, scale) {
 }
 
 /**
- * Add a Temporal.Duration to an instant, calendar-aware in UTC
+ * Add a Temporal.Duration to an instant, calendar-aware in a time zone
  * @param {Temporal.Instant|Date|string} instant
  * @param {Temporal.Duration} duration
+ * @param {string} timeZone
  * @returns {Temporal.Instant}
  */
-export function addDuration(instant, duration) {
-    return toInstant(toPlainDateTime(ensureInstant(instant)).add(duration));
+export function addDuration(instant, duration, timeZone = DEFAULT_TIMEZONE) {
+    return ensureInstant(instant)
+        .toZonedDateTimeISO(timeZone)
+        .add(duration)
+        .toInstant();
+}
+
+/**
+ * Duration from start to end in days and smaller units, so that
+ * addDuration(start, durationBetween(start, end, tz), tz) equals end.
+ * @param {Temporal.Instant} start
+ * @param {Temporal.Instant} end
+ * @param {string} timeZone
+ * @returns {Temporal.Duration}
+ */
+export function durationBetween(start, end, timeZone) {
+    // until() counts days forward from start, as addDuration does; since()
+    // counts back from end and differs by an hour across a DST change.
+    return start
+        .toZonedDateTimeISO(timeZone)
+        .until(end.toZonedDateTimeISO(timeZone), { largestUnit: 'day' });
 }
 
 /**
  * Get the start of a time unit
  * @param {Temporal.Instant|Date|string} instant
  * @param {string} scale
+ * @param {string} timeZone
  * @returns {Temporal.Instant}
  */
-export function floor(instant, scale) {
-    const pdt = toPlainDateTime(ensureInstant(instant));
+export function floor(instant, scale, timeZone = DEFAULT_TIMEZONE) {
+    const pdt = toPlainDateTime(ensureInstant(instant), timeZone);
 
     let truncated;
     switch (scale) {
@@ -323,7 +357,7 @@ export function floor(instant, scale) {
             truncated = pdt;
     }
 
-    return toInstant(truncated);
+    return toInstant(truncated, timeZone);
 }
 
 /**

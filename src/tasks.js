@@ -6,7 +6,7 @@ import {
     diff,
     toPlainDateTime,
     Temporal,
-} from './temporal_utils';
+} from './time/temporal_utils';
 
 /** An end at midnight covers that whole day: `end: '2026-03-06'` includes March 6. */
 function parseEnd(input) {

@@ -6,7 +6,7 @@ import {
     isRelativeOffset,
     applyRelativeOffset,
     Temporal,
-} from './temporal_utils';
+} from './time/temporal_utils';
 import Arrows from './arrows';
 import Bars from './bars';
 import Grid from './grid';

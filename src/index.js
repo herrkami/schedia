@@ -2,7 +2,7 @@ import {
     ensureInstant,
     toPlainDateTime,
     parseDurationString,
-} from './temporal_utils';
+} from './time/temporal_utils';
 
 import Chart from './chart';
 import Scheduler from './scheduler';

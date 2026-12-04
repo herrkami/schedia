@@ -5,7 +5,7 @@ import {
     format,
     formatDatetime,
     formatDuration,
-} from './temporal_utils';
+} from './time/temporal_utils';
 
 function getDecade(instant) {
     const pdt = toPlainDateTime(ensureInstant(instant));
