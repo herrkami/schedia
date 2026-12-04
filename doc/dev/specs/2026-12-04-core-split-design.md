@@ -170,15 +170,15 @@ edit =
   | { type: 'move',     id, from: Instant }                      // bar dragged
   | { type: 'resize',   id, from?: Instant, effort?: Duration }  // left handle: from + effort; right: effort
   | { type: 'progress', id, progress: number }
-  | { type: 'add', entry: EntrySpec } | { type: 'remove', id } | { type: 'update', id, entry: Partial<EntrySpec> }
+  | { type: 'add', entry: Entry } | { type: 'remove', id } | { type: 'update', id, entry: Entry }
 
-planner.load(stateSpec) → { problems }   // bulk path: initial load and replacing all entries
+planner.load(entries) → { problems }     // bulk path: initial load and replacing all entries
 planner.snap(instant) → Instant
 ```
 
 - On a grant the Planner applies the edit, runs the Scheduler and emits `change`. On a rejection it emits `reject`.
 - `load` never rejects: invalid entries are skipped with a problem; cycles and unknown references are reported by the Scheduler.
-- `add` / `update` go through the spec layer. `update` merges a partial EntrySpec onto `formatEntry(entry)`; `id` cannot change. `remove` also drops references to the removed entry from other entries and lists those in `changed`.
+- The core never sees specs: `add`, `update` and `load` take parsed entries. The facade parses with the spec layer first; for a partial update it merges the partial EntrySpec onto `formatEntry(entry)` and parses the result. `update` replaces the entry; its `id` cannot change. `remove` also drops references to the removed entry from other entries and lists those in `changed`.
 - A `move` or `resize` rewrites the slot's *fixed* `from` bound; references stay.
 
 Rejections `{ code, message, ids }`:
@@ -188,7 +188,7 @@ Rejections `{ code, message, ids }`:
 | `before-reference` | `move` / `resize` only: the requested start is before a referenced bound (B before A's end). `add`, `update` and `load` are not rejected for this; the Scheduler pushes the entry later. |
 | `non-positive-effort` | `effort ≤ 0` |
 | `cycle` | `add` / `update` would create a reference cycle |
-| `unknown-entry`, `unknown-ref`, `invalid-spec` | as named |
+| `unknown-entry`, `unknown-ref`, `duplicate-entry` | as named |
 
 The Planner knows no rendering options. Rejection options (e.g. "a drag dissolves the reference") are deferred.
 
