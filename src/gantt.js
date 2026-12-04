@@ -96,6 +96,8 @@ export default class Gantt {
     #loadProblems = [];
     // Set while a full render follows, so changed bars are not moved twice.
     #rebuilding = false;
+    // A change held back until the full render after a rebuild.
+    #pendingChange = null;
 
     constructor(wrapper, stateSpec, options) {
         this.config = {};
@@ -103,8 +105,13 @@ export default class Gantt {
         this.core.on('change', (payload) => {
             const problems = [...this.#loadProblems, ...payload.problems];
             this.#loadProblems = [];
-            this.#emit('change', { ...payload, problems });
-            if (!this.#rebuilding) this.chart.refresh(payload.changed);
+            const change = { ...payload, problems };
+            if (this.#rebuilding) {
+                this.#pendingChange = change;
+                return;
+            }
+            this.chart.refresh(payload.changed);
+            this.#emit('change', change);
         });
         this.core.on('reject', (payload) => this.#emit('reject', payload));
 
@@ -112,6 +119,7 @@ export default class Gantt {
         this.setupChart(wrapper);
         this.#load(stateSpec);
         this.changeViewMode();
+        this.#emitPendingChange();
         this.bindEvents();
     }
 
@@ -222,6 +230,7 @@ export default class Gantt {
     setState(stateSpec) {
         const result = this.#load(stateSpec);
         this.changeViewMode();
+        this.#emitPendingChange();
         return result;
     }
 
@@ -245,6 +254,7 @@ export default class Gantt {
         }
         if (result.granted && structural) {
             this.render(true);
+            this.#emitPendingChange();
         }
         return result;
     }
@@ -427,6 +437,12 @@ export default class Gantt {
 
     off(name, fn) {
         this.#events.off(name, fn);
+    }
+
+    #emitPendingChange() {
+        const change = this.#pendingChange;
+        this.#pendingChange = null;
+        if (change) this.#emit('change', change);
     }
 
     #emit(name, payload) {
