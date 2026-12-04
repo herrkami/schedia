@@ -26,6 +26,26 @@ describe('parseState', () => {
     });
 });
 
+describe('parseState problems', () => {
+    test.each([null, undefined, 5, 'x'])('non-object spec %s', (spec) => {
+        const result = parseState(spec);
+        expect(result.entries).toEqual([]);
+        expect(result.timeZone).toBe('UTC');
+        expect(result.problems).toEqual([
+            expect.objectContaining({ code: 'invalid-spec', ids: [] }),
+        ]);
+    });
+
+    test('invalid time zone is reported and falls back to UTC', () => {
+        const result = parseState({ timeZone: 'Mars/Base', entries: [a] });
+        expect(result.timeZone).toBe('UTC');
+        expect(result.entries).toHaveLength(1);
+        expect(result.problems).toHaveLength(1);
+        expect(result.problems[0].code).toBe('invalid-spec');
+        expect(result.problems[0].message).toContain('timeZone');
+    });
+});
+
 describe('formatState', () => {
     function roundTrip(spec) {
         const { timeZone, entries } = parseState(spec);

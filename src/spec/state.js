@@ -1,14 +1,31 @@
+import { isValidTimeZone } from '../time/temporal_utils.js';
 import { formatEntry, parseEntry } from './entry.js';
 
 const DEFAULT_TIME_ZONE = 'UTC';
 
 /** @returns {{timeZone: string, entries: object[], problems: object[]}} */
 export function parseState(spec) {
-    const timeZone = spec.timeZone ?? DEFAULT_TIME_ZONE;
     const entries = [];
     const problems = [];
+    if (spec === null || typeof spec !== 'object') {
+        problems.push({
+            code: 'invalid-spec',
+            message: 'state: not an object',
+            ids: [],
+        });
+        return { timeZone: DEFAULT_TIME_ZONE, entries, problems };
+    }
+    let timeZone = spec.timeZone ?? DEFAULT_TIME_ZONE;
+    if (!isValidTimeZone(timeZone)) {
+        problems.push({
+            code: 'invalid-spec',
+            message: `timeZone: invalid value ${timeZone}`,
+            ids: [],
+        });
+        timeZone = DEFAULT_TIME_ZONE;
+    }
     const seen = new Set();
-    for (const entrySpec of spec.entries ?? []) {
+    for (const entrySpec of Array.isArray(spec.entries) ? spec.entries : []) {
         const parsed = parseEntry(entrySpec, timeZone);
         if (parsed.problem) {
             problems.push(parsed.problem);

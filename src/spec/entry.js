@@ -105,7 +105,7 @@ export function parseEntry(spec, timeZone) {
             planned,
             scheduled: [],
             progress,
-            display: spec.display ?? {},
+            display: { ...spec.display },
         },
     };
 }
@@ -133,6 +133,7 @@ export function formatEntry(entry, timeZone) {
     if (slots.length === 1) Object.assign(spec, slots[0]);
     else spec.planned = slots;
     if (entry.progress !== 0) spec.progress = entry.progress;
-    if (Object.keys(entry.display).length > 0) spec.display = entry.display;
+    if (Object.keys(entry.display).length > 0)
+        spec.display = { ...entry.display };
     return spec;
 }

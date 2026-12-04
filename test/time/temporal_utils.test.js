@@ -3,6 +3,7 @@ import {
     Temporal,
     addDuration,
     durationBetween,
+    isValidTimeZone,
     parseDuration,
     parseInstant,
     tryParseDuration,
@@ -72,4 +73,13 @@ describe('tryParseDuration', () => {
     test.each([2, undefined, null, {}])('rejects non-string %j', (v) =>
         expect(tryParseDuration(v)).toBeNull(),
     );
+});
+
+describe('isValidTimeZone', () => {
+    test('accepts zone ids and rejects others', () => {
+        expect(isValidTimeZone('UTC')).toBe(true);
+        expect(isValidTimeZone('Europe/Berlin')).toBe(true);
+        expect(isValidTimeZone('Mars/Base')).toBe(false);
+        expect(isValidTimeZone(null)).toBe(false);
+    });
 });

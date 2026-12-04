@@ -64,6 +64,17 @@ export function toInstant(pdt, timeZone = DEFAULT_TIMEZONE) {
     return pdt.toZonedDateTime(timeZone).toInstant();
 }
 
+/** @returns {boolean} whether timeZone is a time zone id Temporal accepts */
+export function isValidTimeZone(timeZone) {
+    if (typeof timeZone !== 'string') return false;
+    try {
+        Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(timeZone);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 const SHORT_DURATION_UNITS = {
     y: 'year',
     mo: 'month',

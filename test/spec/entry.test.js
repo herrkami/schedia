@@ -103,6 +103,23 @@ describe('parseEntry', () => {
     });
 });
 
+describe('display copies', () => {
+    test('parse and format do not share display with the caller', () => {
+        const spec = {
+            id: 'A',
+            from: '2026-03-05',
+            effort: '1d',
+            display: { color: 'red' },
+        };
+        const entry = parse(spec);
+        spec.display.color = 'blue';
+        expect(entry.display).toEqual({ color: 'red' });
+        const formatted = formatEntry(entry, tz);
+        formatted.display.color = 'green';
+        expect(entry.display).toEqual({ color: 'red' });
+    });
+});
+
 describe('parseEntry problems', () => {
     const problemOf = (spec) => parseEntry(spec, tz).problem;
     const ok = { from: '2026-03-05', effort: '1d' };
