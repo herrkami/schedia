@@ -119,7 +119,9 @@ export class State {
 
     dependencies() {
         return [...this.#dependentsOf].flatMap(([from, list]) =>
-            list.map((entry) => ({ from, to: entry.id })),
+            list
+                .filter((entry) => entry.id !== from)
+                .map((entry) => ({ from, to: entry.id })),
         );
     }
 

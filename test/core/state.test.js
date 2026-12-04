@@ -83,6 +83,12 @@ describe('State.dependencies', () => {
             { from: 'A', to: 'B' },
         ]);
     });
+
+    test('a self-reference draws no arrow but is a cycle', () => {
+        const state = stateOf(entry('A', endOf('A')), entry('B', endOf('A')));
+        expect(state.dependencies()).toEqual([{ from: 'A', to: 'B' }]);
+        expect(ids(state.order().members)).toEqual(['A']);
+    });
 });
 
 describe('State mutation', () => {
