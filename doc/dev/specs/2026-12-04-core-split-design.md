@@ -143,7 +143,7 @@ PlannedSlotSpec {
 - **Time values**: ISO date, date-time, or zoned date-time strings, interpreted in `state.timeZone` when they carry no zone; Temporal objects are accepted as well. A date-only `from` is the start of that day.
 - **`until` is inclusive for dates**: `until: '2026-03-06'` means through March 6 (stored as `03-07T00:00`). The rule and its known gap (an explicit midnight time is treated the same) move here from `tasks.js`. `formatEntry` reverses it.
 - **References**: `'A.start'`, `'A.end'`, parsed to `{ ref, at }`. A bare `'A'` means `'A.end'`.
-- **Round trip**: a value unchanged since parsing is formatted back as the original string, so parse → format without edits returns the user's spec. The spec layer keeps the original strings next to the state for that; the core never sees them.
+- **Canonical output**: `formatState` / `formatEntry` write a canonical form (short durations, date-only at local midnight, shorthand for one slot); they do not remember the input strings. A canonical spec round-trips unchanged.
 - **Problems** (not exceptions): `invalid-spec` (with field and reason), `missing-start` (no `from` at all; required in step 1, references alone come with step 3), `unknown-ref` at load.
 
 ## Scheduler (`core/scheduler.js`)
@@ -239,7 +239,7 @@ Flagged here, revisited with the public API, not designed now:
 
 ## Testing
 
-- `spec/`: values (durations, dates, zoned values, references, inclusive `until`), shorthand vs `planned`, round trip without edits returns the input, format after a move and a resize writes the new values, problems.
+- `spec/`: values (durations, dates, zoned values, references, inclusive `until`), shorthand vs `planned`, canonical specs round-trip unchanged, format after a move and a resize writes the new values, problems.
 - `core/scheduler`: chains, several references, push later and move back no further than the own `from`, `cycle`, `unknown-ref`, `late`.
 - `core/planner`: each rejection code; a grant runs the Scheduler and reports `changed`; `remove` drops references; `update` merges; `load` reports instead of rejecting; snap at hour, day and multi-day durations in a non-UTC zone.
 - Today's `tasks.test.js` cases are rewritten for the new spec; `temporal_utils.test.js` follows the zone parameter.

@@ -164,14 +164,14 @@ expect(formatEffort(Temporal.Duration.from('P1DT2H'))).toBe('1d 2h');
     - `missing-start` when a slot has no fixed `from` instant.
 
     Defaults: `name = id`, `kind = 'task'`, `progress = 0`, `display = {}`. PlannedSlot ids are `` `${id}#${i}` ``, and `scheduled = []`.
-  - `formatEntry(entry, timeZone) → EntrySpec`. Uses the shorthand for one slot. Each value is written as its original string if the original string still parses to an equal value (kept in a module-level `WeakMap<Entry, EntrySpec>` set by `parseEntry`); otherwise it is formatted with Task 3. `from` / `until` are written as a single value when the list has one element. Defaults are omitted.
+  - `formatEntry(entry, timeZone) → EntrySpec`: canonical form via Task 3 (no memory of the input strings). Uses the shorthand for one slot; `from` / `until` are written as a single value when the list has one element. Defaults are omitted.
   - `parseState(spec: StateSpec) → { timeZone, entries, problems }`. Skips invalid entries; a duplicate id gives `invalid-spec` for the later one. `timeZone` defaults to `'UTC'`.
   - `formatState(state: State) → StateSpec`, which writes `timeZone` only if it is not `'UTC'`.
 
 - [ ] **Step 1: Write failing tests:**
   - shorthand `{ id:'B', from:['2026-03-05','A.end'], effort:'5d' }` parses to one slot with `from: [Instant 2026-03-05, {ref:'A',at:'end'}]` and effort `P5D`;
   - the same entry written with `planned: [...]` parses equal;
-  - round trip: `formatEntry(parseEntry(x).entry)` deep-equals `x` for `x` = the shorthand above, one with `until: '2026-03-20'`, and one with `planned` of two slots;
+  - round trip of canonical specs: `formatEntry(parseEntry(x).entry)` deep-equals `x` for `x` = the shorthand above, one with `until: '2026-03-20'`, and one with `planned` of two slots; a non-canonical input `effort: 'PT120H'` formats as `'120h'` (fields are not balanced);
   - after setting `entry.planned[0].from[0]` to a new Instant, `formatEntry` writes the new date and keeps `'A.end'`;
   - after changing the effort to `P2DT3H`, `formatEntry` writes `'2d 3h'`;
   - problems: no `id`; `effort: 'soon'`; only `from: 'A.end'` → `missing-start`; `kind: 'group'` → `invalid-spec`;
@@ -231,6 +231,8 @@ expect(formatEffort(Temporal.Duration.from('P1DT2H'))).toBe('1d 2h');
   - `30d` or `1mo`: nearest first of the month 00:00;
   - `1y`: nearest Jan 1;
   - anything else (e.g. `5h`, `3d`, compound durations): round to the largest unit that divides it among the cases above; for `3d` that is days. This is my call, recorded in Task 11.
+
+  Keep the rules as a small ordered table of `{ matches(duration), round(zdt, duration) }` rather than an `if` chain, so a snap configuration can replace or extend it later.
 
 - [ ] **Step 1: Write failing tests:** UTC `10:20` with `15min` → `10:15`, with `1h` → `10:00`, `10:40` with `1h` → `11:00`; `14:00` with `1d` → next midnight; Thursday with `7d` → following Monday, Tuesday → preceding Monday; 03-20 with `1mo` → 04-01; Europe/Berlin `2026-03-29T13:00` local with `1d` → `2026-03-29T22:00:00Z` (03-30 local midnight); `3d` behaves like `1d`.
 - [ ] **Step 2: Run.** Expected: FAIL.
