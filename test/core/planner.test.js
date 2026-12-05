@@ -38,6 +38,34 @@ describe('Planner', () => {
         expect(state.entry('A').scheduled).toEqual([]);
     });
 
+    test('zero effort is granted for group and milestone only', () => {
+        const { planner } = setup();
+        const add = (spec) =>
+            planner.apply({
+                type: 'add',
+                entry: parseEntry(spec, 'UTC').entry,
+            });
+        expect(
+            add({ id: 'M', kind: 'milestone', until: '2026-03-09' }).granted,
+        ).toBe(true);
+        expect(
+            add({ id: 'P', kind: 'group', from: 'A.start', until: 'M.end' })
+                .granted,
+        ).toBe(true);
+        const task = parseEntry(
+            { id: 'T', from: '2026-03-02', effort: '1d' },
+            'UTC',
+        ).entry;
+        const zero = {
+            ...task,
+            planned: [{ ...task.planned[0], effort: new Temporal.Duration() }],
+        };
+        expect(planner.apply({ type: 'add', entry: zero })).toMatchObject({
+            granted: false,
+            rejection: { code: 'non-positive-effort' },
+        });
+    });
+
     test('update cannot change the id', () => {
         const { state, planner } = setup();
         planner.apply({

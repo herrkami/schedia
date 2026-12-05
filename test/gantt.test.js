@@ -42,9 +42,9 @@ describe('parseEdit', () => {
         expect(rejection.message).toMatch(/effort/);
     });
 
-    test('a missing start is reported as invalid-spec too', () => {
+    test('a missing bound is reported as invalid-spec too', () => {
         const { rejection } = parseEdit(
-            { type: 'add', entry: { id: 'B', from: 'A.end', effort: '1d' } },
+            { type: 'add', entry: { id: 'B', effort: '1d' } },
             stateWith(A),
         );
         expect(rejection.code).toBe('invalid-spec');

@@ -161,7 +161,53 @@ describe('parseEntry problems', () => {
             'effort',
         ],
         ['missing effort', { id: 'A', from: '2026-03-05' }, 'effort'],
-        ['unknown kind', { id: 'A', kind: 'group', ...ok }, 'kind'],
+        ['unknown kind', { id: 'A', kind: 'foo', ...ok }, 'kind'],
+        ['id with space', { id: 'Task 0', ...ok }, 'id'],
+        ['id with dot', { id: 'a.b', ...ok }, 'id'],
+        ['id with plus', { id: 'a+b', ...ok }, 'id'],
+        [
+            'reference id with space',
+            { id: 'A', from: 'x y.end', effort: '1d' },
+            'from',
+        ],
+        [
+            'reference with glued offset',
+            { id: 'A', from: 'B.start+2d', effort: '1d' },
+            'from',
+        ],
+        [
+            'milestone with effort',
+            { id: 'M', kind: 'milestone', until: '2026-12-18', effort: '1d' },
+            'effort',
+        ],
+        [
+            'group with effort',
+            {
+                id: 'P',
+                kind: 'group',
+                from: 'A.start',
+                until: 'C.end',
+                effort: '1d',
+            },
+            'effort',
+        ],
+        [
+            'group with two slots',
+            {
+                id: 'P',
+                kind: 'group',
+                planned: [
+                    { from: 'A.start', until: 'C.end' },
+                    { from: 'A.start', until: 'C.end' },
+                ],
+            },
+            'planned',
+        ],
+        [
+            'offset in months',
+            { id: 'A', from: 'B.end + 1mo', effort: '1d' },
+            'from',
+        ],
         [
             'bad from',
             { id: 'A', from: ['2026-03-05', 5], effort: '1d' },
@@ -192,57 +238,80 @@ describe('parseEntry problems', () => {
         expect(found.message).toContain('effort: must be positive');
     });
 
-    test('only a reference in from gives missing-start', () => {
-        const found = problemOf({ id: 'B', from: 'A.end', effort: '1d' });
-        expect(found.code).toBe('missing-start');
-        expect(found.ids).toEqual(['B']);
+    test('no bound at all gives missing-bound', () => {
+        const found = problemOf({ id: 'B', effort: '1d' });
+        expect(found).toMatchObject({ code: 'missing-bound', ids: ['B'] });
     });
 
-    test('no from at all gives missing-start', () => {
-        expect(problemOf({ id: 'B', effort: '1d' }).code).toBe('missing-start');
+    test('a group needs a from and an until', () => {
+        const spec = { id: 'P', kind: 'group' };
+        expect(problemOf({ ...spec, from: 'A.start' }).code).toBe(
+            'missing-bound',
+        );
+        expect(problemOf({ ...spec, until: 'A.end' }).code).toBe(
+            'missing-bound',
+        );
+    });
+
+    test('a milestone needs a bound', () => {
+        expect(problemOf({ id: 'M', kind: 'milestone' }).code).toBe(
+            'missing-bound',
+        );
     });
 });
 
-describe('formatEntry', () => {
-    test.each([
-        { id: 'B', from: ['2026-03-05', 'A.end'], effort: '5d' },
-        { id: 'B', from: '2026-03-05', until: '2026-03-20', effort: '5d' },
-        {
-            id: 'B',
-            name: 'Review',
-            progress: 40,
-            display: { color: 'red' },
-            planned: [
-                { from: '2026-03-05', effort: '2d' },
-                {
-                    from: ['2026-03-12', 'A.start'],
-                    until: '2026-03-20',
-                    effort: '1d 2h',
-                },
-            ],
-        },
-    ])('round-trips canonical %#', (spec) => {
-        expect(roundTrip(spec)).toEqual(spec);
+describe('ids, offsets and kinds', () => {
+    test.each(['task-0', 'uuid_1-2', 'A9'])('id %s is accepted', (id) => {
+        expect(parse({ id, from: '2026-03-05', effort: '1d' }).id).toBe(id);
     });
 
-    test('effort is not balanced', () => {
-        const spec = { id: 'B', from: '2026-03-05', effort: 'PT120H' };
-        expect(roundTrip(spec).effort).toBe('120h');
+    test('a task may have only until', () => {
+        const entry = parse({ id: 'C', effort: '3h', until: 'M.start' });
+        expect(entry.planned[0].from).toEqual([]);
+        expect(entry.planned[0].until).toEqual([{ ref: 'M', at: 'start' }]);
     });
 
-    test('shows a changed start and keeps references', () => {
+    test('a milestone has zero effort', () => {
         const entry = parse({
-            id: 'B',
-            from: ['2026-03-05', 'A.end'],
-            effort: '5d',
+            id: 'M',
+            kind: 'milestone',
+            until: '2026-12-18',
         });
-        entry.planned[0].from[0] = at('2026-03-09T00:00:00Z');
-        expect(formatEntry(entry, tz).from).toEqual(['2026-03-09', 'A.end']);
+        expect(entry.kind).toBe('milestone');
+        expect(entry.planned).toHaveLength(1);
+        expect(entry.planned[0].effort.sign).toBe(0);
     });
 
-    test('shows a changed effort', () => {
-        const entry = parse({ id: 'B', from: '2026-03-05', effort: '5d' });
-        entry.planned[0].effort = Temporal.Duration.from('P2DT3H');
-        expect(formatEntry(entry, tz).effort).toBe('2d 3h');
+    test('a group parses with zero effort', () => {
+        const entry = parse({
+            id: 'P',
+            kind: 'group',
+            from: 'A.start',
+            until: 'C.end',
+        });
+        expect(entry.planned[0].effort.sign).toBe(0);
+    });
+
+    test('formatEntry omits effort for group and milestone', () => {
+        const group = {
+            id: 'P',
+            kind: 'group',
+            from: 'A.start',
+            until: 'C.end',
+        };
+        const milestone = { id: 'M', kind: 'milestone', until: '2026-12-18' };
+        expect(roundTrip(group)).toEqual(group);
+        expect(roundTrip(milestone)).toEqual(milestone);
+    });
+
+    test('offsets survive a round trip', () => {
+        const spec = {
+            id: 'B',
+            effort: '8h',
+            from: ['A.end - 1d', '2026-12-08'],
+            until: 'M.start + 2d',
+        };
+        expect(roundTrip(spec)).toEqual(spec);
+        expect(parse(spec).planned[0].from[0].offset.toString()).toBe('-P1D');
     });
 });

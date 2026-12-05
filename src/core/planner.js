@@ -165,7 +165,8 @@ export class Planner {
         }
         if (
             entry.planned.length === 0 ||
-            entry.planned.some((planned) => planned.effort.sign <= 0)
+            (entry.kind === 'task' &&
+                entry.planned.some((planned) => planned.effort.sign <= 0))
         ) {
             return this.#nonPositive(entry.id);
         }

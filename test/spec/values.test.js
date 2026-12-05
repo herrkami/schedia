@@ -59,10 +59,6 @@ describe('parseBound', () => {
             ref: 'A',
             at: 'start',
         });
-        expect(parseBound('Task 0', 'UTC')).toEqual({
-            ref: 'Task 0',
-            at: 'end',
-        });
         expect(parseBound('v1.2.end', 'UTC')).toEqual({
             ref: 'v1.2',
             at: 'end',
@@ -73,6 +69,27 @@ describe('parseBound', () => {
         });
         expect(parseBound('', 'UTC')).toBeNull();
         expect(parseBound(5, 'UTC')).toBeNull();
+    });
+
+    test('reads offsets', () => {
+        const dur = (iso) => Temporal.Duration.from(iso);
+        expect(parseBound('A.end + 2d', 'UTC')).toEqual({
+            ref: 'A',
+            at: 'end',
+            offset: dur('P2D'),
+        });
+        expect(parseBound('A - 1d', 'UTC')).toEqual({
+            ref: 'A',
+            at: 'end',
+            offset: dur('-P1D'),
+        });
+        expect(parseBound('A-2d', 'UTC')).toEqual({ ref: 'A-2d', at: 'end' });
+        expect(parseBound('A.start+2d', 'UTC')).toEqual({
+            ref: 'A.start+2d',
+            at: 'end',
+        });
+        expect(parseBound('A.end + 1mo', 'UTC')).toBeNull();
+        expect(parseBound('A.end + x', 'UTC')).toBeNull();
     });
 
     test('until is exclusive: a date is its start of day', () => {
@@ -97,7 +114,17 @@ describe('format', () => {
     });
 
     test('formatBound', () => {
+        const dur = (iso) => Temporal.Duration.from(iso);
         expect(formatBound({ ref: 'A', at: 'start' }, tz)).toBe('A.start');
+        expect(
+            formatBound({ ref: 'A', at: 'end', offset: dur('P2D') }, tz),
+        ).toBe('A.end + 2d');
+        expect(
+            formatBound({ ref: 'A', at: 'end', offset: dur('-P1D') }, tz),
+        ).toBe('A.end - 1d');
+        expect(
+            formatBound({ ref: 'A', at: 'end', offset: dur('PT0S') }, tz),
+        ).toBe('A.end');
         const midnight = parseTime('2026-03-05', tz);
         expect(formatBound(midnight, tz)).toBe('2026-03-05');
     });

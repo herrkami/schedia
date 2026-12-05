@@ -1,7 +1,9 @@
 import {
     Temporal,
+    isExactDuration,
     toInstant,
     toPlainDateTime,
+    tryParseDuration,
 } from '../time/temporal_utils.js';
 
 const STRING_PARSERS = [
@@ -44,17 +46,30 @@ export function parseTime(value, timeZone) {
     return null;
 }
 
-/** @returns {Temporal.Instant|{ref: string, at: 'start'|'end'}|null} */
+const OFFSET_FORM = /^(\S+)\s+([+-])\s+(\S.*)$/;
+
+function parseReference(text) {
+    const dot = text.lastIndexOf('.');
+    const suffix = text.slice(dot + 1);
+    if (dot > 0 && (suffix === 'start' || suffix === 'end')) {
+        return { ref: text.slice(0, dot), at: suffix };
+    }
+    return { ref: text, at: 'end' };
+}
+
+/** @returns {Temporal.Instant|{ref: string, at: 'start'|'end', offset?: Temporal.Duration}|null} */
 export function parseBound(value, timeZone) {
     const time = parseTime(value, timeZone);
     if (time) return time;
     if (typeof value !== 'string' || value === '') return null;
-    const dot = value.lastIndexOf('.');
-    const suffix = value.slice(dot + 1);
-    if (dot > 0 && (suffix === 'start' || suffix === 'end')) {
-        return { ref: value.slice(0, dot), at: suffix };
-    }
-    return { ref: value, at: 'end' };
+    const match = OFFSET_FORM.exec(value);
+    if (!match) return parseReference(value);
+    const offset = tryParseDuration(match[3]);
+    if (!offset || !isExactDuration(offset)) return null;
+    return {
+        ...parseReference(match[1]),
+        offset: match[2] === '-' ? offset.negated() : offset,
+    };
 }
 
 export function formatTime(instant, timeZone) {
@@ -70,7 +85,10 @@ export function formatTime(instant, timeZone) {
 
 export function formatBound(bound, timeZone) {
     if (bound instanceof Temporal.Instant) return formatTime(bound, timeZone);
-    return `${bound.ref}.${bound.at}`;
+    const text = `${bound.ref}.${bound.at}`;
+    if (!bound.offset || bound.offset.sign === 0) return text;
+    const sign = bound.offset.sign < 0 ? '-' : '+';
+    return `${text} ${sign} ${formatEffort(bound.offset.abs())}`;
 }
 
 /** Unbalanced, e.g. P1DT2H gives '1d 2h'. */
