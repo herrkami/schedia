@@ -1,11 +1,19 @@
 import { $ } from './svg_utils';
 import Bar from './bar';
 
+/** Groups follow their children; milestones have no duration to resize. */
+export function canDrag(type, entry) {
+    if (entry.kind === 'group') return false;
+    return entry.kind !== 'milestone' || type === 'move';
+}
+
 /**
- * The request ending a drag. `instant` is the snapped new start for `move` and
- * `resize-left`, the snapped new end for `resize-right`.
+ * The request ending a drag, or null for a drag the entry does not allow.
+ * `instant` is the snapped new start for `move` and `resize-left`, the snapped
+ * new end for `resize-right`.
  */
 export function dragEdit(type, entry, instant) {
+    if (!canDrag(type, entry)) return null;
     const { id } = entry;
     if (type === 'move') return { type: 'move', id, from: instant };
     if (type === 'resize-left') return { type: 'resize', id, from: instant };
@@ -166,6 +174,7 @@ export default class Bars {
         } else if (options.readonly || options.readonly_dates) {
             return;
         }
+        if (!canDrag(type, bar.entry)) return;
 
         this.chart.hidePopup();
 
@@ -173,8 +182,8 @@ export default class Bars {
             type,
             bar,
             startX: e.offsetX || e.layerX,
-            ox: bar.$bar.getX(),
-            owidth: bar.$bar.getWidth(),
+            ox: bar.getX(),
+            owidth: bar.getWidth(),
             instant: null,
             dragging: false, // Becomes true after threshold movement
         };
@@ -231,8 +240,8 @@ export default class Bars {
         this._dragState = null;
 
         const { type, bar, instant } = state;
-        if (!instant) return;
-        this._send(dragEdit(type, bar.entry, instant), bar);
+        const edit = instant && dragEdit(type, bar.entry, instant);
+        if (edit) this._send(edit, bar);
     }
 
     /** @private */

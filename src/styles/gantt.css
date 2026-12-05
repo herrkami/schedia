@@ -360,4 +360,37 @@
             }
         }
     }
+
+    & .bar-wrapper .bar.milestone,
+    & .bar-wrapper .bar.group-bar,
+    & .group-bar-cap {
+        fill: var(--g-text-muted);
+        outline: none;
+    }
+
+    & .bar-wrapper .bar.milestone {
+        transform-box: fill-box;
+        transform-origin: center;
+        transform: rotate(45deg);
+    }
+
+    & .bar-wrapper.critical .bar {
+        stroke: var(--g-critical-color);
+        stroke-width: 2;
+    }
+
+    & .slack-line {
+        stroke: var(--g-slack-line-color);
+        stroke-width: 2;
+        pointer-events: none;
+    }
+
+    & .late-marker {
+        fill: var(--g-critical-color);
+        dominant-baseline: central;
+        font-family: Helvetica;
+        font-size: 15px;
+        font-weight: 700;
+        cursor: help;
+    }
 }

@@ -25,3 +25,24 @@ describe('dragEdit', () => {
         );
     });
 });
+
+describe('dragEdit by kind', () => {
+    const instant = at('2026-03-28T12:00Z');
+
+    test('a group sends no edit', () => {
+        const group = { id: 'G', kind: 'group' };
+        for (const type of ['move', 'resize-left', 'resize-right'])
+            expect(dragEdit(type, group, instant)).toBe(null);
+    });
+
+    test('a milestone moves but sends no resize', () => {
+        const milestone = { id: 'M', kind: 'milestone' };
+        expect(dragEdit('move', milestone, instant)).toEqual({
+            type: 'move',
+            id: 'M',
+            from: instant,
+        });
+        expect(dragEdit('resize-left', milestone, instant)).toBe(null);
+        expect(dragEdit('resize-right', milestone, instant)).toBe(null);
+    });
+});

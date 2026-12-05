@@ -2,6 +2,11 @@ import { $, createSVG, animateSVG } from './svg_utils';
 import { scheduledEnd, scheduledStart } from '../core/index.js';
 import { progressAt, progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
+import { isCritical, lateness, slackLine } from './slack.js';
+import { formatDuration } from '../time/temporal_utils.js';
+
+const GROUP_BAR_HEIGHT_RATIO = 0.3;
+const MARK_GAP = 5;
 
 // SVG ids must be unique per document and free of whitespace, unlike entry ids.
 let nextThumbnailId = 0;
@@ -79,6 +84,8 @@ export default class Bar {
         this.bar_group.innerHTML = '';
         this.handle_group.innerHTML = '';
         this.$date_highlight?.remove();
+        this.$bar_progress = null;
+        this.$group_caps = null;
 
         const { custom_class } = this.entry.display;
         if (custom_class) {
@@ -93,8 +100,10 @@ export default class Bar {
 
     draw() {
         this.drawBar();
-        this.drawProgressBar();
+        if (this.entry.kind === 'task') this.drawProgressBar();
+        this.drawDateHighlight();
         this.drawGaps();
+        this.drawSchedulingMarks();
         this.drawLabel();
         this.drawResizeHandles();
 
@@ -104,11 +113,11 @@ export default class Bar {
     }
 
     drawBar() {
-        const x = this.getX();
-        const y = this.getY();
-        const width = this.getWidth();
-        const height = this.getHeight();
-        const cornerRadius = this.chart.options.bar_corner_radius;
+        const { kind } = this.entry;
+        const { x, y, width, height } = this.barRect();
+        const cornerRadius =
+            kind === 'task' ? this.chart.options.bar_corner_radius : 0;
+        const kindClass = { milestone: ' milestone', group: ' group-bar' };
 
         this.$bar = createSVG('rect', {
             x,
@@ -117,9 +126,10 @@ export default class Bar {
             height,
             rx: cornerRadius,
             ry: cornerRadius,
-            class: 'bar',
+            class: 'bar' + (kindClass[kind] ?? ''),
             append_to: this.bar_group,
         });
+        if (kind === 'group') this.drawGroupCaps();
 
         if (this.entry.display.color) {
             this.$bar.style.fill = this.entry.display.color;
@@ -129,7 +139,47 @@ export default class Bar {
             this.$bar.classList.add('bar-invalid');
         }
 
-        animateSVG(this.$bar, 'width', 0, width);
+        if (kind !== 'milestone') animateSVG(this.$bar, 'width', 0, width);
+    }
+
+    /** The bar's rect at rest: a milestone's is the square drawn rotated into a diamond. */
+    barRect() {
+        const x = this.getX();
+        const y = this.getY();
+        const width = this.getWidth();
+        const height = this.getHeight();
+        if (this.entry.kind === 'milestone') {
+            const side = height / Math.SQRT2;
+            return {
+                x: x - side / 2,
+                y: y + (height - side) / 2,
+                width: side,
+                height: side,
+            };
+        }
+        if (this.entry.kind === 'group')
+            return { x, y, width, height: height * GROUP_BAR_HEIGHT_RATIO };
+        return { x, y, width, height };
+    }
+
+    drawGroupCaps() {
+        this.$group_caps = ['left', 'right'].map((side) =>
+            createSVG('path', {
+                class: 'group-bar-cap ' + side,
+                append_to: this.bar_group,
+            }),
+        );
+        this.updateGroupCaps();
+    }
+
+    updateGroupCaps() {
+        const [left, right] = this.$group_caps;
+        const y = this.$bar.getY();
+        const depth = this.getHeight() / 2;
+        const capWidth = Math.min(depth / 2, this.$bar.getWidth() / 2);
+        const cap = (x, dx) => `M ${x} ${y} h ${dx} L ${x} ${y + depth} Z`;
+        left.setAttribute('d', cap(this.$bar.getX(), capWidth));
+        right.setAttribute('d', cap(this.$bar.getEndX(), -capWidth));
     }
 
     drawProgressBar() {
@@ -162,15 +212,17 @@ export default class Bar {
             this.$bar_progress.style.fill = this.entry.display.color_progress;
         }
 
-        // Date highlight element in header
+        animateSVG(this.$bar_progress, 'width', 0, progressWidth);
+    }
+
+    drawDateHighlight() {
+        if (this.entry.display.invalid) return;
         this.$date_highlight = this.chart.createElement({
             classes: 'date-range-highlight hide',
             width: this.getWidth(),
             left: this.getX(),
         });
         this.chart.$dateLabelsMinor.prepend(this.$date_highlight);
-
-        animateSVG(this.$bar_progress, 'width', 0, progressWidth);
     }
 
     /** Shades the gaps between ScheduledSlots inside the bar. */
@@ -197,6 +249,50 @@ export default class Bar {
                 append_to: this.$gaps,
             });
         }
+    }
+
+    /**
+     * Slack line and late marker at the bar's rest position, behind the bar,
+     * and the `critical` class.
+     */
+    drawSchedulingMarks() {
+        const { entry } = this;
+        this.$marks?.remove();
+        this.$late_marker = null;
+        this.$marks = createSVG('g', { class: 'scheduling-marks' });
+        this.bar_group.prepend(this.$marks);
+        this.group.classList.toggle(
+            'critical',
+            !entry.display.invalid && isCritical(entry),
+        );
+        if (entry.display.invalid) return;
+
+        const rest = this.barRect();
+        const bottomY = this.getY() + this.getHeight() - 1;
+        const line = slackLine(entry, (instant) =>
+            this.chart.viewport.dateToX(instant),
+        );
+        if (line) {
+            createSVG('line', {
+                ...line,
+                y1: bottomY,
+                y2: bottomY,
+                class: 'slack-line',
+                append_to: this.$marks,
+            });
+        }
+
+        const late = lateness(entry);
+        if (!late) return;
+        this.$late_marker = createSVG('text', {
+            x: rest.x + rest.width + MARK_GAP,
+            y: this.getY() + this.getHeight() / 2,
+            class: 'late-marker',
+            append_to: this.$marks,
+        });
+        this.$late_marker.textContent = '!';
+        createSVG('title', { append_to: this.$late_marker }).textContent =
+            `${formatDuration(late, { shortForm: true })} late`;
     }
 
     gapIntervals() {
@@ -282,13 +378,15 @@ export default class Bar {
     }
 
     drawResizeHandles() {
+        const { kind } = this.entry;
         if (this.entry.display.invalid || this.chart.options.readonly) return;
+        if (kind === 'group') return;
 
         const handleWidth = 3;
         const height = this.getHeight();
         this.handles = [];
 
-        if (!this.chart.options.readonly_dates) {
+        if (!this.chart.options.readonly_dates && kind === 'task') {
             // Right handle
             this.handles.push(
                 createSVG('rect', {
@@ -318,7 +416,7 @@ export default class Bar {
             );
         }
 
-        if (!this.chart.options.readonly_progress) {
+        if (!this.chart.options.readonly_progress && this.$bar_progress) {
             this.$handle_progress = createSVG('circle', {
                 cx: this.$bar_progress.getEndX(),
                 cy:
@@ -370,39 +468,51 @@ export default class Bar {
     // Visual Updates (drag/resize preview, before the request)
     // ─────────────────────────────────────────────────────────────────────────
 
-    /** Moves the drawn bar to its entry's scheduled slot and progress. */
+    /** Moves the drawn bar to its entry's scheduled slot, progress and slack. */
     reposition() {
+        this.drawSchedulingMarks();
         this.updateBarPosition({ x: this.getX(), width: this.getWidth() });
     }
 
+    /** `x` and `width` span the entry's time; a milestone keeps its diamond's size. */
     updateBarPosition({ x = null, width = null }) {
+        const isMilestone = this.entry.kind === 'milestone';
         if (x !== null) {
-            this.$bar.setAttribute('x', x);
+            this.$bar.setAttribute(
+                'x',
+                isMilestone ? x - this.$bar.getWidth() / 2 : x,
+            );
             // Invalid entries draw no progress bar and so no highlight.
             if (this.$date_highlight)
                 this.$date_highlight.style.left = x + 'px';
         }
 
-        if (width !== null) {
+        if (width !== null && !isMilestone) {
             const safeWidth = Math.max(0, width);
             this.$bar.setAttribute('width', safeWidth);
             if (this.$date_highlight)
                 this.$date_highlight.style.width = safeWidth + 'px';
         }
 
+        if (this.$group_caps) this.updateGroupCaps();
         this.updateLabelPosition();
         this.updateHandlePosition();
         this.updateProgressBarPosition();
         this.drawGaps();
+        const rest = this.barRect();
         this.$gaps?.setAttribute(
             'transform',
-            `translate(${this.$bar.getX() - this.getX()} 0)`,
+            `translate(${this.$bar.getX() - rest.x} 0)`,
+        );
+        this.$marks?.setAttribute(
+            'transform',
+            `translate(${this.$bar.getEndX() - rest.x - rest.width} 0)`,
         );
         this.updateArrowPosition();
     }
 
     updateProgressBarPosition() {
-        if (this.entry.display.invalid || this.chart.options.readonly) return;
+        if (!this.$bar_progress || this.chart.options.readonly) return;
 
         this.$bar_progress.setAttribute('x', this.$bar.getX());
         this.$bar_progress.setAttribute('width', this.getProgressWidth());
@@ -417,6 +527,12 @@ export default class Bar {
         if (!label) return;
 
         const padding = 5;
+        const afterBarX =
+            bar.getEndX() +
+            padding +
+            (this.$late_marker
+                ? this.$late_marker.getBBox().width + MARK_GAP
+                : 0);
         const imageSize = this.getHeight() - 5;
         const xOffsetLabelImg = imageSize + 10;
         const labelWidth = label.getBBox().width;
@@ -425,11 +541,11 @@ export default class Bar {
         if (labelWidth > barWidth) {
             label.classList.add('big');
             if (img) {
-                img.setAttribute('x', bar.getEndX() + padding);
-                imgMask?.setAttribute('x', bar.getEndX() + padding);
-                label.setAttribute('x', bar.getEndX() + xOffsetLabelImg);
+                img.setAttribute('x', afterBarX);
+                imgMask?.setAttribute('x', afterBarX);
+                label.setAttribute('x', afterBarX - padding + xOffsetLabelImg);
             } else {
-                label.setAttribute('x', bar.getEndX() + padding);
+                label.setAttribute('x', afterBarX);
             }
         } else {
             label.classList.remove('big');
