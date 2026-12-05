@@ -138,4 +138,4 @@ By kind: a task is a bar with progress; a milestone a square rotated into a diam
 
 ## Build
 
-Vite library build from `src/index.js` (exports `Gantt`, `Core` and the spec functions) → `dist/frappe-gantt.es.js`, `dist/frappe-gantt.umd.js`, `dist/frappe-gantt.css`. ESLint and Prettier on `src/` and `test/`. Vitest unit tests in `test/` (no DOM yet). GitHub Actions (`.github/workflows/ci.yml`) runs lint, format check, tests and build on pushes to `master` and on pull requests.
+Vite library build from `src/index.js` (exports `Gantt`, `Core` and the spec functions) → `dist/tempogatchi.es.js`, `dist/tempogatchi.umd.js`, `dist/tempogatchi.css`. ESLint and Prettier on `src/` and `test/`. Vitest unit tests in `test/` (no DOM yet). GitHub Actions (`.github/workflows/ci.yml`) runs lint, format check, tests and build on pushes to `master` and on pull requests.

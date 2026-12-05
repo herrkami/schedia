@@ -1,5 +1,5 @@
 {
-    "name": "frappe-gantt",
+    "name": "tempogatchi",
     "version": "1.0.4",
     "description": "A simple, modern, interactive gantt library for the web",
     "main": "src/index.js",
@@ -17,7 +17,7 @@
     },
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/frappe/gantt.git"
+        "url": "git+https://github.com/herrkami/temporal_gantt.git"
     },
     "files": [
         "src",
@@ -26,9 +26,9 @@
     ],
     "exports": {
         ".": {
-            "require": "./dist/frappe-gantt.umd.js",
-            "import": "./dist/frappe-gantt.es.js",
-            "style": "./dist/frappe-gantt.css"
+            "require": "./dist/tempogatchi.umd.js",
+            "import": "./dist/tempogatchi.es.js",
+            "style": "./dist/tempogatchi.css"
         }
     },
     "keywords": [
@@ -42,9 +42,9 @@
     "author": "Faris Ansari",
     "license": "MIT",
     "bugs": {
-        "url": "https://github.com/frappe/gantt/issues"
+        "url": "https://github.com/herrkami/temporal_gantt/issues"
     },
-    "homepage": "https://github.com/frappe/gantt",
+    "homepage": "https://github.com/herrkami/temporal_gantt",
     "dependencies": {
         "temporal-polyfill": "^1.0.8"
     },

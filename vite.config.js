@@ -6,15 +6,15 @@ export default defineConfig(({ mode }) => ({
         lib: {
             entry: resolve(import.meta.dirname, 'src/index.js'),
             name: 'Gantt',
-            fileName: 'frappe-gantt',
+            fileName: 'tempogatchi',
         },
         cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
         minify: mode !== 'debug',
         sourcemap: mode === 'debug',
         rolldownOptions: {
             output: {
-                assetFileNames: 'frappe-gantt[extname]',
-                entryFileNames: 'frappe-gantt.[format].js',
+                assetFileNames: 'tempogatchi[extname]',
+                entryFileNames: 'tempogatchi.[format].js',
             },
         },
     },

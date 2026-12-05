@@ -49,7 +49,7 @@ pnpm host   # serves the demo at http://localhost:5173
 The demo is [index.html](index.html). A minimal chart:
 
 ```html
-<link rel="stylesheet" href="dist/frappe-gantt.css" />
+<link rel="stylesheet" href="dist/tempogatchi.css" />
 <div id="gantt"></div>
 <script type="module">
     import Gantt from './src/index.js';
