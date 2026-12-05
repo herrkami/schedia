@@ -199,6 +199,10 @@
         border-radius: 5px;
     }
 
+    & .unavailable-shade {
+        fill: var(--g-unavailable-shade-color);
+    }
+
     & .highlight-label {
         position: absolute;
         top: 0;

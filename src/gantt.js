@@ -336,7 +336,6 @@ export default class Gantt {
         // Grid click to unselect
         chart.bindGridClick();
 
-        // Highlight label hover
         chart.grid.bindHighlightLabels();
 
         // Bar drag/resize

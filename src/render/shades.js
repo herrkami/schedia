@@ -18,3 +18,20 @@ export function resolveHighlights(highlights, timeSets) {
     });
     return resolved;
 }
+
+/** Whether a tracked element lies wholly outside [fromMs, toMs]; `endMs` is optional (point elements). */
+export function isOutsideRange({ epochMs, endMs = epochMs }, fromMs, toMs) {
+    return endMs < fromMs || epochMs > toMs;
+}
+
+/** The range to re-render so [fromMs, toMs] and every touching or overlapping shade are covered once. */
+export function mergedShadeRange(shades, fromMs, toMs) {
+    let from = fromMs;
+    let to = toMs;
+    for (const { epochMs, endMs } of shades) {
+        if (endMs < fromMs || epochMs > toMs) continue;
+        from = Math.min(from, epochMs);
+        to = Math.max(to, endMs);
+    }
+    return { from, to };
+}

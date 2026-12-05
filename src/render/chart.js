@@ -640,7 +640,6 @@ export default class Chart {
             }
         }
 
-        // Rebind highlight labels for newly created elements
         this.grid.bindHighlightLabels();
 
         // Update major labels reference (labels may have changed)

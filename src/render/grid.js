@@ -9,7 +9,12 @@ import {
 } from '../time/temporal_utils';
 import { TimeSet } from '../time/time_set';
 import { $, createSVG } from './svg_utils';
-import { resolveHighlights, shadeRects } from './shades';
+import {
+    isOutsideRange,
+    mergedShadeRange,
+    resolveHighlights,
+    shadeRects,
+} from './shades';
 
 /**
  * Grid - Manages grid rendering for the Gantt chart
@@ -416,23 +421,58 @@ export default class Grid {
         return { y, height: this.gridHeight - y };
     }
 
-    _renderShades(intervals, { classes, fill, highlightIndex }) {
+    /**
+     * Draw the shades of one kind over a range. Existing shades of that kind
+     * touching the range are replaced together with it, so none stack.
+     */
+    _renderShades(
+        kind,
+        timeSet,
+        startDate,
+        endDate,
+        { classes, fill, highlightIndex },
+    ) {
+        const touching = this._elements.filter(
+            (item) => item.shadeKind === kind,
+        );
+        const { from, to } = mergedShadeRange(
+            touching,
+            startDate.epochMilliseconds,
+            endDate.epochMilliseconds,
+        );
+        this._elements = this._elements.filter((item) => {
+            const stale =
+                item.shadeKind === kind && !isOutsideRange(item, from, to);
+            if (stale) item.el.remove();
+            return !stale;
+        });
+
         const { y, height } = this._shadeBand();
-        for (const { x, width, start } of shadeRects(intervals, (instant) =>
-            this.chart.viewport.dateToX(instant),
-        )) {
+        const dateToX = (instant) => this.chart.viewport.dateToX(instant);
+        const intervals = timeSet.intervals(
+            Temporal.Instant.fromEpochMilliseconds(from),
+            Temporal.Instant.fromEpochMilliseconds(to),
+        );
+        for (const interval of intervals) {
+            const [rect] = shadeRects([interval], dateToX);
+            if (!rect) continue;
             const el = createSVG('rect', {
-                x,
+                x: rect.x,
                 y,
-                width,
+                width: rect.width,
                 height,
                 class: classes,
-                style: `fill: ${fill};`,
+                style: fill ? `fill: ${fill};` : '',
                 append_to: this.layer,
             });
             if (highlightIndex !== undefined)
-                el.dataset.highlight = highlightIndex;
-            this._elements.push({ epochMs: start.epochMilliseconds, el });
+                el.dataset.highlightIndex = highlightIndex;
+            this._elements.push({
+                epochMs: interval.start.epochMilliseconds,
+                endMs: interval.end.epochMilliseconds,
+                shadeKind: kind,
+                el,
+            });
         }
     }
 
@@ -443,15 +483,12 @@ export default class Grid {
      * @private
      */
     _renderUnavailable(startDate, endDate) {
-        const { availability } = this.core.state;
         this._renderShades(
-            TimeSet.always
-                .difference(availability)
-                .intervals(startDate, endDate),
-            {
-                classes: 'unavailable-shade',
-                fill: 'var(--g-unavailable-shade-color)',
-            },
+            'unavailable',
+            TimeSet.always.difference(this.core.state.availability),
+            startDate,
+            endDate,
+            { classes: 'unavailable-shade' },
         );
     }
 
@@ -469,11 +506,17 @@ export default class Grid {
             timeSets,
         )) {
             if (label) this._ensureHighlightLabel(index, label);
-            this._renderShades(timeSet.intervals(startDate, endDate), {
-                classes: 'highlight-shade',
-                fill: color,
-                highlightIndex: index,
-            });
+            this._renderShades(
+                'highlight' + index,
+                timeSet,
+                startDate,
+                endDate,
+                {
+                    classes: 'highlight-shade',
+                    fill: color,
+                    highlightIndex: index,
+                },
+            );
         }
     }
 
@@ -624,7 +667,7 @@ export default class Grid {
         const endMs = endDate.epochMilliseconds;
 
         this._elements = this._elements.filter((item) => {
-            if (item.epochMs < startMs || item.epochMs > endMs) {
+            if (isOutsideRange(item, startMs, endMs)) {
                 item.el.remove();
                 return false;
             }
@@ -661,7 +704,7 @@ export default class Grid {
             '.highlight-shade',
         )) {
             const label = this._highlightLabels.get(
-                Number(shade.dataset.highlight),
+                Number(shade.dataset.highlightIndex),
             );
             if (!label) continue;
             let timeout;
