@@ -21,6 +21,8 @@ describe('parseEntry', () => {
             progress: 0,
             display: {},
             scheduled: [],
+            latestEnd: null,
+            slack: null,
         });
         expect(entry.planned).toHaveLength(1);
         const [slot] = entry.planned;
@@ -280,6 +282,17 @@ describe('formatEntry', () => {
         },
     ])('round-trips canonical %#', (spec) => {
         expect(roundTrip(spec)).toEqual(spec);
+    });
+
+    test('omits latest end and slack', () => {
+        const entry = parse({ id: 'B', from: '2026-03-05', effort: '5d' });
+        entry.latestEnd = at('2026-03-20T00:00:00Z');
+        entry.slack = Temporal.Duration.from('P2D');
+        expect(formatEntry(entry, tz)).toEqual({
+            id: 'B',
+            from: '2026-03-05',
+            effort: '5d',
+        });
     });
 
     test('effort is not balanced', () => {

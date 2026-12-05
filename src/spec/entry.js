@@ -168,6 +168,8 @@ export function parseEntry(spec, timeZone) {
             kind,
             planned,
             scheduled: [],
+            latestEnd: null,
+            slack: null,
             progress,
             display: { ...display },
         },

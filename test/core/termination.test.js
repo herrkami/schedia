@@ -1,0 +1,87 @@
+import { expect, test } from 'vitest';
+import { Temporal } from '../../src/time/temporal_utils.js';
+import { State } from '../../src/core/state.js';
+import { schedule } from '../../src/core/scheduler.js';
+import { TimeSet } from '../../src/time/time_set.js';
+
+function mulberry32(seed) {
+    let a = seed;
+    return () => {
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+const BASE = Temporal.Instant.from('2026-12-01T00:00:00Z');
+const AVAILABILITIES = [
+    TimeSet.always,
+    TimeSet.never,
+    TimeSet.weekly({ sat: [['12:00', '12:01']] }, 'UTC'),
+    TimeSet.of([
+        {
+            start: Temporal.Instant.from('2026-12-03T10:00:00Z'),
+            end: Temporal.Instant.from('2026-12-03T12:00:00Z'),
+        },
+    ]),
+];
+
+function randomState(random) {
+    const pick = (list) => list[Math.floor(random() * list.length)];
+    const count = 1 + Math.floor(random() * 8);
+    const ids = Array.from({ length: count }, (_, i) => `E${i}`);
+    const minutes = (range) => Math.round((random() * 2 - 1) * range);
+    const randomBound = (selfId) => {
+        if (random() < 0.3) return BASE.add({ minutes: minutes(10 * 24 * 60) });
+        const ref = random() < 0.1 ? 'missing' : pick([...ids, selfId]);
+        const bound = { ref, at: pick(['start', 'end']) };
+        if (random() < 0.6)
+            bound.offset = Temporal.Duration.from({
+                minutes: minutes(3 * 24 * 60),
+            });
+        return bound;
+    };
+    const bounds = (selfId) =>
+        Array.from({ length: Math.floor(random() * 3) }, () =>
+            randomBound(selfId),
+        );
+    const entries = ids.map((id) => {
+        const kind = pick(['task', 'task', 'group', 'milestone']);
+        const effort =
+            kind === 'task'
+                ? Temporal.Duration.from({
+                      minutes: 1 + Math.floor(random() * 3 * 24 * 60),
+                  })
+                : new Temporal.Duration();
+        return {
+            id,
+            name: id,
+            kind,
+            planned: [
+                { id: `${id}#0`, effort, from: bounds(id), until: bounds(id) },
+            ],
+            scheduled: [],
+            latestEnd: null,
+            slack: null,
+            progress: 0,
+            display: {},
+        };
+    });
+    const state = new State({
+        timeZone: 'UTC',
+        availability: pick(AVAILABILITIES),
+    });
+    state.replaceAll(entries);
+    return state;
+}
+
+test('schedule returns for random states', { timeout: 30_000 }, () => {
+    const random = mulberry32(20261205);
+    for (let i = 0; i < 300; i++) {
+        const state = randomState(random);
+        const result = schedule(state);
+        expect(result.changed).toBeInstanceOf(Set);
+        expect(Array.isArray(result.problems)).toBe(true);
+    }
+});

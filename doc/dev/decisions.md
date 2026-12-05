@@ -335,3 +335,17 @@ The Scheduler asks `availability.take(start, effort, limit)` and gets the Interv
 ### Known gap: an `intervals` TimeSet's own `timeZone` is not exported
 
 `TimeSet.of` keeps instants only, so `formatTimeSets` writes `intervals` in the State's time zone. A spec that gave an `intervals` TimeSet another `timeZone` round trips to the same instants with different text. `weekly` keeps its zone because the zone is part of its meaning.
+
+### A `.start` reference imposes no latest end on a group
+
+A dependent's `from: P.start` limits a task's or milestone's first PlannedSlot (it must start by then), but not a group's: a group's latest end is passed to its children, and a limit on its start says nothing about its end.
+
+- Why: applying the step 3 rule literally (end of `take(t, 0)`, i.e. `t`) to a group would make every child end by the dependent's latest start.
+- Rejected: passing the limit to the group's `from` targets (step 3: a group's `from` references impose no limit).
+
+### The Scheduler's last placement re-resolves a group's `until`
+
+Phase 3 places a group between its re-resolved `from` and `until` bounds, so it follows a child that late placement moved earlier. Tasks and milestones with `from` keep the `until` resolved in phase 1 for `late`, as the spec rules.
+
+- Rejected: the phase-1 own latest end for groups too (the group would end after its moved child).
+- Bound problems (`unknown-ref`, `non-exact-offset`) come from phase 1, where each bound resolves once; placement problems from phase 3 only. A reference offset in months or years (built in code; the spec rejects it) makes its bound unusable.
