@@ -12,7 +12,7 @@
     --g-text-inverse: light-dark(#fff, #ececec);
     --g-progress-color: #8a8aff;
     --g-handle-color: #37352f;
-    --g-weekend-label-color: #dcdce4;
+    --g-highlight-label-color: #dcdce4;
     --g-expected-progress: #c4c4e9;
     --g-header-background: light-dark(#fff, #252525);
     --g-row-color: light-dark(#fdfdfd, #252525);
@@ -20,7 +20,10 @@
     --g-today-highlight: #37352f;
     --g-popup-background: light-dark(#fff, #333);
     --g-popup-actions: #ebeff2;
-    --g-weekend-highlight-color: #f7f7f7;
+    --g-unavailable-shade-color: light-dark(
+        rgb(0 0 0 / 0.05),
+        rgb(255 255 255 / 0.06)
+    );
 }
 
 .light > .gantt-container {

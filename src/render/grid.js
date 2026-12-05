@@ -7,7 +7,9 @@ import {
     add,
     format,
 } from '../time/temporal_utils';
+import { TimeSet } from '../time/time_set';
 import { $, createSVG } from './svg_utils';
+import { resolveHighlights, shadeRects } from './shades';
 
 /**
  * Grid - Manages grid rendering for the Gantt chart
@@ -15,7 +17,7 @@ import { $, createSVG } from './svg_utils';
  * Responsibilities:
  * - Grid background, rows, and tick lines
  * - Date label containers and positioning
- * - Holiday/weekend highlights
+ * - Unavailable time and highlight shades
  * - Current date marker
  *
  * Grid receives explicit date ranges from Chart and renders elements.
@@ -44,7 +46,7 @@ export default class Grid {
 
         // Tracked elements for lifecycle management
         this._elements = []; // { epochMs, el }
-        this._hatchPatternAdded = false;
+        this._highlightLabels = new Map(); // highlight index -> label element
     }
 
     /**
@@ -404,216 +406,85 @@ export default class Grid {
         }
     }
 
-    /**
-     * Render holiday highlights within a date range.
-     * @param {Temporal.Instant} startDate - Range start
-     * @param {Temporal.Instant} endDate - Range end
-     * @private
-     */
-    _renderHolidays(startDate, endDate) {
-        const chart = this.chart;
-        const { timeZone } = chart;
-        if (!chart.options.holidays) return;
-
-        const labels = new Map();
-        const oneDay = Temporal.Duration.from({ days: 1 });
-        const headerHeight =
-            chart.options.date_labels_minor_height +
-            chart.options.date_labels_major_height +
+    /** Grid body below the header, as tall as the grid. */
+    _shadeBand() {
+        const { options } = this.chart;
+        const y =
+            options.date_labels_minor_height +
+            options.date_labels_major_height +
             10;
-
-        for (const color in chart.options.holidays) {
-            let checkHighlight = chart.options.holidays[color];
-
-            if (checkHighlight === 'weekend') {
-                checkHighlight =
-                    chart.options.is_weekend ||
-                    ((instant, timeZone) => {
-                        const pdt = toPlainDateTime(
-                            ensureInstant(instant, timeZone),
-                            timeZone,
-                        );
-                        return pdt.dayOfWeek === 6 || pdt.dayOfWeek === 7;
-                    });
-            }
-
-            let extraFunc;
-
-            if (typeof checkHighlight === 'object') {
-                // Single named holiday object {date, name}
-                if (checkHighlight.name && checkHighlight.date) {
-                    const dateInstant = ensureInstant(
-                        checkHighlight.date,
-                        timeZone,
-                    );
-                    labels.set(dateInstant.toString(), checkHighlight.name);
-                    checkHighlight = (instant) =>
-                        Temporal.Instant.compare(
-                            dateInstant,
-                            ensureInstant(instant, timeZone),
-                        ) === 0;
-                } else if (Array.isArray(checkHighlight)) {
-                    // Array of dates/objects
-                    const f = checkHighlight.find(
-                        (k) => typeof k === 'function',
-                    );
-                    if (f) extraFunc = f;
-
-                    const holidayInstants = chart.options.holidays[color]
-                        .filter((k) => typeof k !== 'function')
-                        .map((k) => {
-                            if (k.name) {
-                                const dateInstant = ensureInstant(
-                                    k.date,
-                                    timeZone,
-                                );
-                                labels.set(dateInstant.toString(), k.name);
-                                return dateInstant;
-                            }
-                            return ensureInstant(k, timeZone);
-                        });
-
-                    checkHighlight = (instant) =>
-                        holidayInstants.some(
-                            (hi) =>
-                                Temporal.Instant.compare(
-                                    hi,
-                                    ensureInstant(instant, timeZone),
-                                ) === 0,
-                        );
-                }
-            }
-
-            if (typeof checkHighlight !== 'function') continue;
-
-            // Iterate through days in range
-            let currentPdt = toPlainDateTime(startDate, timeZone);
-            const endPdt = toPlainDateTime(endDate, timeZone);
-
-            while (Temporal.PlainDateTime.compare(currentPdt, endPdt) <= 0) {
-                const d = toInstant(currentPdt, timeZone);
-
-                if (this._isIgnored(d)) {
-                    currentPdt = currentPdt.add(oneDay);
-                    continue;
-                }
-
-                if (
-                    checkHighlight(d, timeZone) ||
-                    (extraFunc && extraFunc(d, timeZone))
-                ) {
-                    const x = this.chart.viewport.dateToX(d);
-                    const nextDay = add(d, 1, 'day', timeZone);
-                    const nextX = this.chart.viewport.dateToX(nextDay);
-                    const width = nextX - x;
-                    const height = this.gridHeight - headerHeight;
-                    const dFormatted = format(
-                        d,
-                        'YYYY-MM-DD',
-                        chart.options.language,
-                        timeZone,
-                    ).replace(' ', '_');
-
-                    const labelText = labels.get(d.toString());
-                    if (labelText) {
-                        const labelEl = this._createElement({
-                            classes: 'holiday-label label_' + dFormatted,
-                            appendTo: chart.$extras,
-                        });
-                        labelEl.textContent = labelText;
-                        this._elements.push({
-                            epochMs: d.epochMilliseconds,
-                            el: labelEl,
-                        });
-                    }
-
-                    const rectEl = createSVG('rect', {
-                        x: Math.round(x),
-                        y: headerHeight,
-                        width,
-                        height,
-                        class: 'holiday-highlight ' + dFormatted,
-                        style: `fill: ${color};`,
-                        append_to: this.layer,
-                    });
-                    this._elements.push({
-                        epochMs: d.epochMilliseconds,
-                        el: rectEl,
-                    });
-                }
-
-                currentPdt = currentPdt.add(oneDay);
-            }
-        }
+        return { y, height: this.gridHeight - y };
     }
 
-    /**
-     * Ensure the hatch pattern for ignored regions exists in the SVG.
-     * Called once per render cycle.
-     */
-    ensureHatchPattern() {
-        if (this._hatchPatternAdded) return;
-        this.layer.innerHTML += `<pattern id="diagonalHatch" patternUnits="userSpaceOnUse" width="4" height="4">
-          <path d="M-1,1 l2,-2
-                   M0,4 l4,-4
-                   M3,5 l2,-2"
-                style="stroke:grey; stroke-width:0.3" />
-        </pattern>`;
-        this._hatchPatternAdded = true;
-    }
-
-    /**
-     * Render ignored regions within a date range.
-     * @param {Temporal.Instant} startDate - Range start
-     * @param {Temporal.Instant} endDate - Range end
-     * @private
-     */
-    _renderIgnoredRegions(startDate, endDate) {
-        const chart = this.chart;
-        const { timeZone } = chart;
-
-        const headerHeight =
-            chart.options.date_labels_minor_height +
-            chart.options.date_labels_major_height +
-            10;
-        const height =
-            (chart.options.bar_height + chart.options.padding) *
-            this.core.state.entries.length;
-
-        this.ensureHatchPattern();
-
-        const oneDay = Temporal.Duration.from({ days: 1 });
-        let currentPdt = toPlainDateTime(startDate, timeZone);
-        const endPdt = toPlainDateTime(endDate, timeZone);
-
-        while (Temporal.PlainDateTime.compare(currentPdt, endPdt) <= 0) {
-            const d = toInstant(currentPdt, timeZone);
-
-            if (!this._isIgnored(d)) {
-                currentPdt = currentPdt.add(oneDay);
-                continue;
-            }
-
-            const x = this.chart.viewport.dateToX(d);
-
-            // Calculate width based on one day's span in current view
-            const nextDay = add(d, 1, 'day', timeZone);
-            const nextX = this.chart.viewport.dateToX(nextDay);
-            const width = nextX - x;
-
+    _renderShades(intervals, { classes, fill, highlightIndex }) {
+        const { y, height } = this._shadeBand();
+        for (const { x, width, start } of shadeRects(intervals, (instant) =>
+            this.chart.viewport.dateToX(instant),
+        )) {
             const el = createSVG('rect', {
                 x,
-                y: headerHeight,
+                y,
                 width,
                 height,
-                class: 'ignored-bar',
-                style: 'fill: url(#diagonalHatch);',
-                append_to: this.chart.$svg,
+                class: classes,
+                style: `fill: ${fill};`,
+                append_to: this.layer,
             });
-            this._elements.push({ epochMs: d.epochMilliseconds, el });
-
-            currentPdt = currentPdt.add(oneDay);
+            if (highlightIndex !== undefined)
+                el.dataset.highlight = highlightIndex;
+            this._elements.push({ epochMs: start.epochMilliseconds, el });
         }
+    }
+
+    /**
+     * Shade the complement of availability within a range.
+     * @param {Temporal.Instant} startDate
+     * @param {Temporal.Instant} endDate
+     * @private
+     */
+    _renderUnavailable(startDate, endDate) {
+        const { availability } = this.core.state;
+        this._renderShades(
+            TimeSet.always
+                .difference(availability)
+                .intervals(startDate, endDate),
+            {
+                classes: 'unavailable-shade',
+                fill: 'var(--g-unavailable-shade-color)',
+            },
+        );
+    }
+
+    /**
+     * Shade each highlight's TimeSet within a range.
+     * @param {Temporal.Instant} startDate
+     * @param {Temporal.Instant} endDate
+     * @private
+     */
+    _renderHighlights(startDate, endDate) {
+        const { timeSets } = this.core.state;
+        const { highlights } = this.chart.options;
+        for (const { index, timeSet, color, label } of resolveHighlights(
+            highlights,
+            timeSets,
+        )) {
+            if (label) this._ensureHighlightLabel(index, label);
+            this._renderShades(timeSet.intervals(startDate, endDate), {
+                classes: 'highlight-shade',
+                fill: color,
+                highlightIndex: index,
+            });
+        }
+    }
+
+    _ensureHighlightLabel(index, text) {
+        if (this._highlightLabels.has(index)) return;
+        const el = this._createElement({
+            classes: 'highlight-label',
+            appendTo: this.chart.$extras,
+        });
+        el.textContent = text;
+        this._highlightLabels.set(index, el);
     }
 
     /**
@@ -739,8 +610,8 @@ export default class Grid {
         const dates = this.getDatesInRange(startDate, endDate);
         this.renderTicks(dates);
         this.renderDateLabels(dates);
-        this._renderHolidays(startDate, endDate);
-        this._renderIgnoredRegions(startDate, endDate);
+        this._renderUnavailable(startDate, endDate);
+        this._renderHighlights(startDate, endDate);
     }
 
     /**
@@ -769,41 +640,8 @@ export default class Grid {
             item.el.remove();
         }
         this._elements = [];
-        this._hatchPatternAdded = false;
-    }
-
-    /**
-     * Check if a date is in the ignored list
-     * @private
-     */
-    _isIgnored(instant) {
-        const { config, timeZone } = this.chart;
-        return (
-            this._ignoredEpochs(config.ignored_dates, timeZone).has(
-                instant.epochMilliseconds,
-            ) ||
-            (config.ignored_function &&
-                config.ignored_function(instant, timeZone))
-        );
-    }
-
-    /** Epoch ms of the ignored dates, parsed once per option set and zone. */
-    _ignoredEpochs(dates, timeZone) {
-        if (
-            this._ignored?.dates !== dates ||
-            this._ignored.timeZone !== timeZone
-        ) {
-            this._ignored = {
-                dates,
-                timeZone,
-                epochs: new Set(
-                    dates.map(
-                        (k) => ensureInstant(k, timeZone).epochMilliseconds,
-                    ),
-                ),
-            };
-        }
-        return this._ignored.epochs;
+        for (const el of this._highlightLabels.values()) el.remove();
+        this._highlightLabels.clear();
     }
 
     /**
@@ -815,19 +653,19 @@ export default class Grid {
     }
 
     /**
-     * Bind hover events to holiday labels
-     * Shows the label on hover with a short delay
+     * Bind hover events to highlight shades
+     * Shows the highlight's label on hover with a short delay
      */
-    bindHolidayLabels() {
-        const $highlights =
-            this.$container.querySelectorAll('.holiday-highlight');
-        for (let h of $highlights) {
-            const label = this.$container.querySelector(
-                '.label_' + h.classList[1],
+    bindHighlightLabels() {
+        for (const shade of this.$container.querySelectorAll(
+            '.highlight-shade',
+        )) {
+            const label = this._highlightLabels.get(
+                Number(shade.dataset.highlight),
             );
             if (!label) continue;
             let timeout;
-            h.onmouseenter = (e) => {
+            shade.onmouseenter = (e) => {
                 timeout = setTimeout(() => {
                     label.classList.add('show');
                     label.style.left = (e.offsetX || e.layerX) + 'px';
@@ -835,7 +673,7 @@ export default class Grid {
                 }, 300);
             };
 
-            h.onmouseleave = () => {
+            shade.onmouseleave = () => {
                 clearTimeout(timeout);
                 label.classList.remove('show');
             };

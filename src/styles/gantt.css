@@ -69,7 +69,8 @@
 
     & .date-labels {
         height: calc(
-            var(--gv-date-labels-minor-height) + var(--gv-date-labels-major-height) + 10px
+            var(--gv-date-labels-minor-height) +
+                var(--gv-date-labels-major-height) + 10px
         );
         background-color: var(--g-header-background);
         position: sticky;
@@ -198,13 +199,13 @@
         border-radius: 5px;
     }
 
-    & .holiday-label {
+    & .highlight-label {
         position: absolute;
         top: 0;
         left: 0;
         opacity: 0;
         z-index: 1000;
-        background: var(--g-weekend-label-color);
+        background: var(--g-highlight-label-color);
         border-radius: 5px;
         padding: 2px 5px;
 

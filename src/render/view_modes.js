@@ -227,8 +227,7 @@ const DEFAULT_OPTIONS = {
     date_labels_minor_height: 30,
     snap_at: null,
     bounds: null, // null = infinite scrolling; use { min: '-2d', max: '+5d' } for relative bounds
-    holidays: { 'var(--g-weekend-highlight-color)': 'weekend' },
-    ignore: [],
+    highlights: [], // [{ timeSet: id, color, label? }]
     language: 'en',
     lines: 'both',
     padding: 18,
@@ -267,10 +266,6 @@ const DEFAULT_OPTIONS = {
     view_mode: 'Day',
     view_mode_select: false,
     view_modes: DEFAULT_VIEW_MODES,
-    is_weekend: (instant, timeZone) => {
-        const pdt = toPlainDateTime(ensureInstant(instant, timeZone), timeZone);
-        return pdt.dayOfWeek === 6 || pdt.dayOfWeek === 7;
-    },
 };
 
 export { DEFAULT_OPTIONS, DEFAULT_VIEW_MODES };

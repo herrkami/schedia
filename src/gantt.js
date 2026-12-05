@@ -1,7 +1,5 @@
 import {
     Temporal,
-    ensureInstant,
-    toPlainDateTime,
     parseDuration,
     parseDurationString,
     tryParseDuration,
@@ -184,36 +182,7 @@ export default class Gantt {
         }
         this.options = { ...DEFAULT_OPTIONS, ...options };
 
-        this.config = {
-            ignored_dates: [],
-            step: {},
-        };
-
-        if (typeof this.options.ignore !== 'function') {
-            if (typeof this.options.ignore === 'string')
-                this.options.ignore = [this.options.ignore];
-            for (let option of this.options.ignore) {
-                if (typeof option === 'function') {
-                    this.config.ignored_function = option;
-                    continue;
-                }
-                if (typeof option === 'string') {
-                    if (option === 'weekend') {
-                        this.config.ignored_function = (instant, timeZone) => {
-                            const pdt = toPlainDateTime(
-                                ensureInstant(instant, timeZone),
-                                timeZone,
-                            );
-                            return pdt.dayOfWeek === 6 || pdt.dayOfWeek === 7;
-                        };
-                    } else {
-                        this.config.ignored_dates.push(option);
-                    }
-                }
-            }
-        } else {
-            this.config.ignored_function = this.options.ignore;
-        }
+        this.config = { step: {} };
     }
 
     updateOptions(options) {
@@ -367,8 +336,8 @@ export default class Gantt {
         // Grid click to unselect
         chart.bindGridClick();
 
-        // Holiday label hover
-        chart.grid.bindHolidayLabels();
+        // Highlight label hover
+        chart.grid.bindHighlightLabels();
 
         // Bar drag/resize
         chart.bars.bindDragEvents(chart.$svg);

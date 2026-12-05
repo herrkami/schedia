@@ -29,7 +29,7 @@ export default class Chart {
      * @param {Object} deps
      * @param {Core} deps.core - Source of entries and edits
      * @param {Object} deps.options - Resolved display options
-     * @param {Object} deps.config - View mode, step and ignore config
+     * @param {Object} deps.config - View mode and step config
      * @param {Function} deps.emit - (name, payload) forwards host events
      */
     constructor({ core, options, config, emit }) {
@@ -561,7 +561,7 @@ export default class Chart {
         $.on(
             this.$container,
             'click',
-            '.grid-row, .date-labels, .ignored-bar, .holiday-highlight',
+            '.grid-row, .date-labels, .unavailable-shade, .highlight-shade',
             () => {
                 this.unselectAll();
                 this.hidePopup();
@@ -640,8 +640,8 @@ export default class Chart {
             }
         }
 
-        // Rebind holiday labels for newly created elements
-        this.grid.bindHolidayLabels();
+        // Rebind highlight labels for newly created elements
+        this.grid.bindHighlightLabels();
 
         // Update major labels reference (labels may have changed)
         this.majorLabels = Array.from(
