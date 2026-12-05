@@ -9,6 +9,17 @@ const GROUP_BAR_HEIGHT_RATIO = 0.3;
 const MARK_GAP = 5;
 
 /**
+ * Swaps the classes `previous` for those in the space-separated `next`.
+ * @returns {string[]} the classes added, to pass as `previous` next time
+ */
+export function replaceClasses(classList, previous, next) {
+    const added = next ? next.split(/\s+/).filter(Boolean) : [];
+    classList.remove(...previous);
+    classList.add(...added);
+    return added;
+}
+
+/**
  * Box around the shape drawn for `rect`: a milestone's square is drawn
  * rotated, so its diamond reaches the half diagonal from the centre.
  */
@@ -78,11 +89,11 @@ export default class Bar {
     }
 
     prepareWrappers() {
-        const { custom_class } = this.entry.display;
         this.group = createSVG('g', {
-            class: 'bar-wrapper' + (custom_class ? ' ' + custom_class : ''),
+            class: 'bar-wrapper',
             'data-id': this.entry.id,
         });
+        this.customClasses = [];
         this.bar_group = createSVG('g', {
             class: 'bar-group',
             append_to: this.group,
@@ -104,12 +115,11 @@ export default class Bar {
         this.$bar_progress = null;
         this.$group_caps = null;
 
-        const { custom_class } = this.entry.display;
-        if (custom_class) {
-            this.group.classList.add(custom_class);
-        } else {
-            this.group.classList = ['bar-wrapper'];
-        }
+        this.customClasses = replaceClasses(
+            this.group.classList,
+            this.customClasses,
+            this.entry.display.custom_class,
+        );
 
         this.draw();
         this.bind();

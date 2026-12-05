@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { shapeBox } from '../../src/render/bar.js';
+import { replaceClasses, shapeBox } from '../../src/render/bar.js';
 import { dragEdit } from '../../src/render/bars.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
@@ -69,5 +69,36 @@ describe('shapeBox', () => {
         expect(box.y).toBeCloseTo(20);
         expect(box.width).toBeCloseTo(20);
         expect(box.height).toBeCloseTo(20);
+    });
+});
+
+describe('replaceClasses', () => {
+    const classListOf = (...names) => {
+        const set = new Set(names);
+        return {
+            set,
+            add: (...added) => added.forEach((name) => set.add(name)),
+            remove: (...removed) => removed.forEach((name) => set.delete(name)),
+        };
+    };
+
+    test('swaps the previous custom classes for the next', () => {
+        const classList = classListOf('bar-wrapper', 'critical', 'old');
+        expect(replaceClasses(classList, ['old'], 'new other')).toEqual([
+            'new',
+            'other',
+        ]);
+        expect([...classList.set]).toEqual([
+            'bar-wrapper',
+            'critical',
+            'new',
+            'other',
+        ]);
+    });
+
+    test('clearing keeps the other classes', () => {
+        const classList = classListOf('bar-wrapper', 'active', 'old');
+        expect(replaceClasses(classList, ['old'], undefined)).toEqual([]);
+        expect([...classList.set]).toEqual(['bar-wrapper', 'active']);
     });
 });
