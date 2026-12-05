@@ -6,11 +6,19 @@ import { TimeSet } from '../../src/time/time_set.js';
 
 const at = (iso) => Temporal.Instant.from(iso);
 
-function entry(id, { effort = 'P1D', from = [], until = [] } = {}) {
+function entry(
+    id,
+    {
+        kind = 'task',
+        effort = kind === 'task' ? 'P1D' : 'PT0S',
+        from = [],
+        until = [],
+    } = {},
+) {
     return {
         id,
         name: id,
-        kind: 'task',
+        kind,
         planned: [
             {
                 id: `${id}#0`,
@@ -26,7 +34,10 @@ function entry(id, { effort = 'P1D', from = [], until = [] } = {}) {
 }
 
 const day = (md) => at(`2026-${md}T00:00:00Z`);
-const endOf = (ref) => ({ ref, at: 'end' });
+const endOf = (ref, offset) =>
+    offset
+        ? { ref, at: 'end', offset: Temporal.Duration.from(offset) }
+        : { ref, at: 'end' };
 const startOf = (ref) => ({ ref, at: 'start' });
 
 function run(entries, timeZone = 'UTC') {
@@ -145,7 +156,7 @@ describe('schedule', () => {
         expect(span(state, 'A')[0]).toBe('2026-03-11T00:00:00Z');
     });
 
-    test('reports missing-start and leaves scheduled empty', () => {
+    test('reports missing-bound and leaves scheduled empty', () => {
         const { state, problems } = run([
             entry('A'),
             entry('B', { from: [endOf('A')] }),
@@ -153,8 +164,8 @@ describe('schedule', () => {
         expect(state.entry('A').scheduled).toEqual([]);
         expect(state.entry('B').scheduled).toEqual([]);
         expect(problems.map((p) => [p.code, p.ids])).toEqual([
-            ['missing-start', ['A']],
-            ['missing-start', ['B']],
+            ['missing-bound', ['A']],
+            ['missing-bound', ['B']],
         ]);
     });
 
@@ -317,3 +328,208 @@ describe('schedule with availability', () => {
         expect(state.entry('A').scheduled).toEqual([]);
     });
 });
+
+describe('schedule offsets', () => {
+    const a = () => entry('A', { from: [day('03-01')], effort: 'P2D' });
+
+    test('a positive offset adds elapsed time to the reference', () => {
+        const { state } = run([a(), entry('B', { from: [endOf('A', 'P2D')] })]);
+        expect(span(state, 'B')[0]).toBe('2026-03-05T00:00:00Z');
+    });
+
+    test('a negative offset subtracts elapsed time', () => {
+        const { state } = run([
+            a(),
+            entry('B', { from: [endOf('A', '-P1D')] }),
+        ]);
+        expect(span(state, 'B')[0]).toBe('2026-03-02T00:00:00Z');
+    });
+
+    test('a day of offset is 24 hours across the spring change', () => {
+        const { state } = run(
+            [
+                entry('A', {
+                    from: [at('2026-03-28T10:00:00Z')],
+                    effort: 'PT1H',
+                }),
+                entry('B', { from: [endOf('A', 'P1D')] }),
+            ],
+            'Europe/Berlin',
+        );
+        expect(
+            state
+                .entry('B')
+                .scheduled[0].start.toZonedDateTimeISO('Europe/Berlin')
+                .toPlainDateTime()
+                .toString(),
+        ).toBe('2026-03-29T13:00:00');
+    });
+});
+
+describe('schedule by kind', () => {
+    const weekdays = TimeSet.weekly(
+        Object.fromEntries(
+            ['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [
+                d,
+                [['09:00', '17:00']],
+            ]),
+        ),
+        'UTC',
+    );
+    function scheduled(entries, availability = TimeSet.always) {
+        const state = new State({ timeZone: 'UTC', availability });
+        state.replaceAll(entries);
+        return { state, ...schedule(state) };
+    }
+
+    test('a task with only until ends at it', () => {
+        const { state, problems } = scheduled([
+            entry('C', { until: [day('12-18')], effort: 'PT3H' }),
+        ]);
+        expect(problems).toEqual([]);
+        expect(state.entry('C').scheduled).toEqual([
+            {
+                planned: 'C#0',
+                start: at('2026-12-17T21:00Z'),
+                end: day('12-18'),
+            },
+        ]);
+    });
+
+    test('a task with only until ends in the last available time before it', () => {
+        const { state } = scheduled(
+            [entry('C', { until: [at('2026-12-19T12:00Z')], effort: 'PT3H' })],
+            weekdays,
+        );
+        expect(state.entry('C').scheduled).toEqual([
+            {
+                planned: 'C#0',
+                start: at('2026-12-18T14:00Z'),
+                end: at('2026-12-18T17:00Z'),
+            },
+        ]);
+    });
+
+    test('a task with only until and no available time', () => {
+        const { state, problems } = scheduled(
+            [entry('C', { until: [day('12-18')], effort: 'PT3H' })],
+            TimeSet.never,
+        );
+        expect(problems.map((p) => p.code)).toEqual(['no-available-time']);
+        expect(state.entry('C').scheduled).toEqual([]);
+    });
+
+    test('a task with from is placed from it even if late', () => {
+        const { state, problems } = scheduled([
+            entry('B', {
+                from: [day('12-10')],
+                until: [at('2026-12-10T04:00Z')],
+                effort: 'PT8H',
+            }),
+        ]);
+        expect(state.entry('B').scheduled[0].start).toEqual(day('12-10'));
+        expect(problems.map((p) => p.code)).toEqual(['late']);
+    });
+
+    test('a milestone with from sits at its earliest start', () => {
+        const { state, problems } = scheduled([
+            entry('A', { from: [day('12-01')], effort: 'P2D' }),
+            entry('M', { kind: 'milestone', from: [endOf('A')] }),
+        ]);
+        expect(problems).toEqual([]);
+        expect(state.entry('M').scheduled).toEqual([
+            { planned: 'M#0', start: day('12-03'), end: day('12-03') },
+        ]);
+    });
+
+    test('a milestone with only until sits at it, ignoring availability', () => {
+        const { state } = scheduled(
+            [entry('M', { kind: 'milestone', until: [day('12-19')] })],
+            weekdays,
+        );
+        expect(state.entry('M').scheduled).toEqual([
+            { planned: 'M#0', start: day('12-19'), end: day('12-19') },
+        ]);
+    });
+
+    test('start and end references to a milestone are its instant', () => {
+        const { state } = scheduled([
+            entry('M', { kind: 'milestone', until: [day('12-18')] }),
+            entry('D', { from: [endOf('M')] }),
+            entry('E', { from: [startOf('M')] }),
+        ]);
+        expect(state.entry('D').scheduled[0].start).toEqual(day('12-18'));
+        expect(state.entry('E').scheduled[0].start).toEqual(day('12-18'));
+    });
+
+    test('a group spans its bounds, ignoring availability', () => {
+        const { state, problems } = scheduled(
+            [
+                entry('A', {
+                    from: [at('2026-12-04T09:00Z')],
+                    effort: 'PT16H',
+                }),
+                entry('C', { from: [endOf('A')], effort: 'PT8H' }),
+                entry('P', {
+                    kind: 'group',
+                    from: [startOf('A')],
+                    until: [endOf('C')],
+                }),
+            ],
+            weekdays,
+        );
+        expect(problems).toEqual([]);
+        expect(state.entry('P').scheduled).toEqual([
+            {
+                planned: 'P#0',
+                start: at('2026-12-04T09:00Z'),
+                end: at('2026-12-08T17:00Z'),
+            },
+        ]);
+    });
+
+    test('a dependent of a group follows its end', () => {
+        const { state } = scheduled([
+            entry('A', { from: [day('12-01')] }),
+            entry('C', { from: [endOf('A')], effort: 'P2D' }),
+            entry('P', {
+                kind: 'group',
+                from: [startOf('A')],
+                until: [endOf('C')],
+            }),
+            entry('D', { from: [endOf('P')] }),
+        ]);
+        expect(state.entry('D').scheduled[0].start).toEqual(
+            scheduledEndOf(state, 'C'),
+        );
+    });
+
+    test('a group ending before it starts is empty-group', () => {
+        const { state, problems } = scheduled([
+            entry('A', { from: [day('12-10')] }),
+            entry('C', { from: [day('12-01')] }),
+            entry('P', {
+                kind: 'group',
+                from: [startOf('A')],
+                until: [endOf('C')],
+            }),
+        ]);
+        expect(problems.map((p) => [p.code, p.ids])).toEqual([
+            ['empty-group', ['P']],
+        ]);
+        expect(state.entry('P').scheduled).toEqual([]);
+    });
+
+    test('unusable from bounds give missing-bound without late placement', () => {
+        const { state, problems } = scheduled([
+            entry('B', { from: [endOf('X')], until: [day('12-18')] }),
+        ]);
+        expect(problems.map((p) => p.code)).toEqual([
+            'unknown-ref',
+            'missing-bound',
+        ]);
+        expect(state.entry('B').scheduled).toEqual([]);
+    });
+});
+
+const scheduledEndOf = (state, id) => state.entry(id).scheduled.at(-1).end;

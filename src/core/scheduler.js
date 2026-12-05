@@ -5,7 +5,7 @@ import {
     formatDuration,
     isExactDuration,
 } from '../time/temporal_utils.js';
-import { scheduledEnd, scheduledStart } from './state.js';
+import { earliestOf, earliestStart, resolveReference } from './propagators.js';
 
 const SEARCH_LIMIT_YEARS = 10;
 
@@ -18,19 +18,108 @@ const sameScheduled = (a, b) =>
             scheduled.end.equals(b[i].end),
     );
 
+function lateProblem(state, entry, end, ownLatestEnd) {
+    if (!ownLatestEnd || Temporal.Instant.compare(end, ownLatestEnd) <= 0)
+        return [];
+    const excess = formatDuration(
+        durationBetween(ownLatestEnd, end, state.timeZone),
+    );
+    return [
+        {
+            code: 'late',
+            message: `${entry.id} ends ${excess} after its until bound`,
+            ids: [entry.id],
+        },
+    ];
+}
+
 /**
- * Recomputes `scheduled` of every entry from `planned`, forward only.
+ * Places one PlannedSlot by its entry's kind: a task with `from` as early as
+ * possible, a task without `from` as late as possible before `latestEnd`.
  * @param {import('./state.js').State} state
- * @returns {{ changed: Set<string>, problems: object[] }}
+ * @param {{ earliestStart?: Temporal.Instant, ownLatestEnd?: Temporal.Instant }} timing
+ * @param {Temporal.Instant | undefined} latestEnd
+ * @returns {{ scheduled: object[], problems: object[] }}
  */
-export function schedule(state) {
+function placePlanned(state, entry, planned, timing, latestEnd) {
+    const failed = (code, message) => ({
+        scheduled: [],
+        problems: [{ code, message, ids: [entry.id] }],
+    });
+    const slot = (start, end) => ({ planned: planned.id, start, end });
+    const { earliestStart: start, ownLatestEnd } = timing;
+    const hasFrom = planned.from.length > 0;
+
+    if (entry.kind === 'group') {
+        if (!start || !latestEnd)
+            return failed(
+                'missing-bound',
+                `${entry.id} needs a usable from and until bound`,
+            );
+        if (Temporal.Instant.compare(latestEnd, start) < 0)
+            return failed('empty-group', `${entry.id} ends before it starts`);
+        return { scheduled: [slot(start, latestEnd)], problems: [] };
+    }
+    if (hasFrom ? !start : !latestEnd)
+        return failed(
+            'missing-bound',
+            `${entry.id} has no usable ${hasFrom ? 'from' : 'until'} bound`,
+        );
+    if (entry.kind === 'milestone') {
+        const instant = start ?? latestEnd;
+        return {
+            scheduled: [slot(instant, instant)],
+            problems: lateProblem(state, entry, instant, ownLatestEnd),
+        };
+    }
+    if (planned.effort.sign <= 0)
+        return failed(
+            'non-positive-effort',
+            `${entry.id} needs a positive effort`,
+        );
+    if (!isExactDuration(planned.effort))
+        return failed(
+            'non-exact-effort',
+            `${entry.id} has an effort in months or years`,
+        );
+    const { availability, timeZone } = state;
+    const taken = hasFrom
+        ? availability.take(
+              start,
+              planned.effort,
+              add(start, SEARCH_LIMIT_YEARS, 'year', timeZone),
+          )
+        : availability.takeBefore(
+              latestEnd,
+              planned.effort,
+              add(latestEnd, -SEARCH_LIMIT_YEARS, 'year', timeZone),
+          );
+    if (!taken)
+        return failed(
+            'no-available-time',
+            `${entry.id} finds no available time within ${SEARCH_LIMIT_YEARS} years`,
+        );
+    return {
+        scheduled: taken.map((interval) => slot(interval.start, interval.end)),
+        problems: hasFrom
+            ? lateProblem(state, entry, taken.at(-1).end, ownLatestEnd)
+            : [],
+    };
+}
+
+/**
+ * Forward pass: per PlannedSlot its timing, keyed by PlannedSlot id, and its
+ * placement against its own latest end.
+ * @param {import('./state.js').State} state
+ */
+function scheduleForward(state) {
     const { order, members, blocked } = state.order();
     const problems = [];
     const changed = new Set();
+    const timing = new Map();
     // Entries scheduled so far in this run; references to others are unusable.
     const placed = new Set();
 
-    // Instant of a bound, or undefined when it cannot be resolved.
     function resolve(entry, bound) {
         if (bound instanceof Temporal.Instant) return bound;
         const target = state.entry(bound.ref);
@@ -43,78 +132,30 @@ export function schedule(state) {
             return undefined;
         }
         if (!placed.has(target)) return undefined;
-        return bound.at === 'start'
-            ? scheduledStart(target)
-            : scheduledEnd(target);
+        return resolveReference(target, bound);
     }
 
     function place(entry) {
         const scheduled = [];
         for (const planned of entry.planned) {
-            const starts = planned.from.map((b) => resolve(entry, b));
-            const limits = planned.until.map((b) => resolve(entry, b));
-            const usable = starts.filter(Boolean);
-            if (usable.length === 0) {
-                problems.push({
-                    code: 'missing-start',
-                    message: `${entry.id} has no usable from bound`,
-                    ids: [entry.id],
-                });
-                continue;
-            }
-            const start = usable.reduce((a, b) =>
-                Temporal.Instant.compare(a, b) >= 0 ? a : b,
+            const plannedTiming = {
+                earliestStart: earliestStart(
+                    planned.from.map((bound) => resolve(entry, bound)),
+                ),
+                ownLatestEnd: earliestOf(
+                    planned.until.map((bound) => resolve(entry, bound)),
+                ),
+            };
+            timing.set(planned.id, plannedTiming);
+            const placement = placePlanned(
+                state,
+                entry,
+                planned,
+                plannedTiming,
+                plannedTiming.ownLatestEnd,
             );
-            if (planned.effort.sign <= 0) {
-                problems.push({
-                    code: 'non-positive-effort',
-                    message: `${entry.id} needs a positive effort`,
-                    ids: [entry.id],
-                });
-                continue;
-            }
-            if (!isExactDuration(planned.effort)) {
-                problems.push({
-                    code: 'non-exact-effort',
-                    message: `${entry.id} has an effort in months or years`,
-                    ids: [entry.id],
-                });
-                continue;
-            }
-            const searchLimit = add(
-                start,
-                SEARCH_LIMIT_YEARS,
-                'year',
-                state.timeZone,
-            );
-            const taken = state.availability.take(
-                start,
-                planned.effort,
-                searchLimit,
-            );
-            if (!taken) {
-                problems.push({
-                    code: 'no-available-time',
-                    message: `${entry.id} finds no available time within ${SEARCH_LIMIT_YEARS} years`,
-                    ids: [entry.id],
-                });
-                continue;
-            }
-            for (const interval of taken)
-                scheduled.push({ planned: planned.id, ...interval });
-            const end = taken.at(-1).end;
-            for (const limit of limits) {
-                if (!limit || Temporal.Instant.compare(end, limit) <= 0)
-                    continue;
-                const excess = formatDuration(
-                    durationBetween(limit, end, state.timeZone),
-                );
-                problems.push({
-                    code: 'late',
-                    message: `${entry.id} ends ${excess} after its until bound`,
-                    ids: [entry.id],
-                });
-            }
+            scheduled.push(...placement.scheduled);
+            problems.push(...placement.problems);
         }
         if (!sameScheduled(entry.scheduled, scheduled)) changed.add(entry.id);
         entry.scheduled = scheduled;
@@ -139,5 +180,15 @@ export function schedule(state) {
         place(entry);
         placed.add(entry);
     }
+    return { changed, problems, timing };
+}
+
+/**
+ * Recomputes `scheduled` of every entry from `planned`.
+ * @param {import('./state.js').State} state
+ * @returns {{ changed: Set<string>, problems: object[] }}
+ */
+export function schedule(state) {
+    const { changed, problems } = scheduleForward(state);
     return { changed, problems };
 }
