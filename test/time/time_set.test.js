@@ -305,6 +305,18 @@ describe('TimeSet.weekly', () => {
                 { start: from, end: at('2026-10-28T00:00:00.000000001Z') },
             ]);
         });
+        test.each([
+            [200, '2026-07-20T00:00:00.000000001Z'],
+            [400, '2027-02-05T00:00:00.000000001Z'],
+        ])('take of %i days and 1 ns is exact', (days, end) =>
+            expect(
+                TimeSet.always.take(
+                    at('2026-01-01T00:00Z'),
+                    Temporal.Duration.from({ days, nanoseconds: 1 }),
+                    far,
+                ),
+            ).toEqual([{ start: at('2026-01-01T00:00Z'), end: at(end) }]),
+        );
         test('take of nothing is empty', () =>
             expect(office.take(at('2026-12-07T00:00Z'), hours(0), far)).toEqual(
                 [],

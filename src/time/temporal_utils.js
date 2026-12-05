@@ -187,6 +187,48 @@ export function exactDuration(duration) {
         .round({ largestUnit: 'hour' });
 }
 
+const NS_PER_MICROSECOND = 1_000n;
+const NS_PER_MILLISECOND = 1_000n * NS_PER_MICROSECOND;
+const NS_PER_SECOND = 1_000n * NS_PER_MILLISECOND;
+const NS_PER_MINUTE = 60n * NS_PER_SECOND;
+const NS_PER_HOUR = 60n * NS_PER_MINUTE;
+
+/**
+ * BigInt, because Number is exact only up to about 104 days of nanoseconds.
+ * @param {Temporal.Duration} duration exact: no years, months, weeks or days
+ * @returns {bigint}
+ */
+export function durationNanoseconds(duration) {
+    return (
+        BigInt(duration.hours) * NS_PER_HOUR +
+        BigInt(duration.minutes) * NS_PER_MINUTE +
+        BigInt(duration.seconds) * NS_PER_SECOND +
+        BigInt(duration.milliseconds) * NS_PER_MILLISECOND +
+        BigInt(duration.microseconds) * NS_PER_MICROSECOND +
+        BigInt(duration.nanoseconds)
+    );
+}
+
+/** @returns {Temporal.Duration} exact time balanced to days of 24 h */
+export function nanosecondsToDuration(nanoseconds) {
+    return Temporal.Duration.from({
+        hours: Number(nanoseconds / NS_PER_HOUR),
+        nanoseconds: Number(nanoseconds % NS_PER_HOUR),
+    }).round({ largestUnit: 'day' });
+}
+
+/** @returns {bigint} nanoseconds from start to end */
+export function nanosecondsBetween(start, end) {
+    return end.epochNanoseconds - start.epochNanoseconds;
+}
+
+/** @param {bigint} nanoseconds */
+export function addNanoseconds(instant, nanoseconds) {
+    return Temporal.Instant.fromEpochNanoseconds(
+        instant.epochNanoseconds + nanoseconds,
+    );
+}
+
 /**
  * Parse input into Temporal.Instant
  * Handles: Instant, Date, string ("YYYY-MM-DD" or "YYYY-MM-DD HH:mm:ss.SSS")
