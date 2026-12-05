@@ -153,25 +153,27 @@
 
             <div class="row my-5">
                 <div class="col-md-3 px-5 py-1">
-                    <h3 class="text-center">...or <em>ignore</em> them</h3>
+                    <h3 class="text-center">
+                        ...or count only <em>available</em> time
+                    </h3>
                     <p>
-                        Remove time periods from your Gantt - they're now
-                        completely ignored.
+                        Weekends and holidays are unavailable: bars skip them
+                        and their shaded gaps stay visible.
                     </p>
                     <div class="form-check form-switch">
                         <input
                             class="form-check-input"
                             type="checkbox"
                             role="switch"
-                            id="ignore-weekends"
+                            id="exclude-weekends"
                             checked
                         />
-                        <label class="form-check-label" for="ignore-weekends"
-                            >Ignore weekends</label
+                        <label class="form-check-label" for="exclude-weekends"
+                            >Exclude weekends</label
                         >
                     </div>
                 </div>
-                <div class="chart col-md-9" id="ignore"></div>
+                <div class="chart col-md-9" id="availability"></div>
             </div>
             <div class="row my-4">
                 <div class="col-md-9 chart" id="styling"></div>
@@ -580,19 +582,23 @@
                 { highlights: weekendHighlights({}) },
             );
 
-            const ignoreState = (ignoreWeekends) => ({
+            const availabilityState = (excludeWeekends) => ({
                 entries: entriesSpread,
                 timeSets: TIME_SETS,
-                ...(ignoreWeekends && {
+                ...(excludeWeekends && {
                     availability: { difference: ['always', 'off'] },
                 }),
             });
-            const ignore = new Gantt('#ignore', ignoreState(true), {
-                snap_at: '15min',
-                scroll_to: 'today',
-                view_mode_select: true,
-                infinite_padding: true,
-            });
+            const availabilityChart = new Gantt(
+                '#availability',
+                availabilityState(true),
+                {
+                    snap_at: '15min',
+                    scroll_to: 'today',
+                    view_mode_select: true,
+                    infinite_padding: true,
+                },
+            );
 
             const styling = new Gantt(
                 '#styling',
@@ -679,8 +685,10 @@
                     });
                 };
             }
-            document.getElementById('ignore-weekends').onchange = (e) => {
-                ignore.setState(ignoreState(e.currentTarget.checked));
+            document.getElementById('exclude-weekends').onchange = (e) => {
+                availabilityChart.setState(
+                    availabilityState(e.currentTarget.checked),
+                );
             };
 
             for (let [chart, details, after] of UPDATES) {
