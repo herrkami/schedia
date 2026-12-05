@@ -72,7 +72,7 @@ Grid step is the visual rhythm (a line per day); snap is the interaction quantum
 
 ### Temporal predicates in Gantt
 
-`isIgnored(instant)`, `isHighlighted(instant)` (and future categories such as deadlines or phase markers) belong in Gantt.
+`isIgnored(instant)`, `isHighlighted(instant)` (and future categories such as `until` markers or phase markers) belong in Gantt.
 
 - Why: Scheduler needs `isIgnored` for durations, Chart needs both for rendering; Gantt is their common owner.
 - Status: superseded by time sets: the predicates were replaced by TimeSets (availability and highlights) and shades in the Grid.
@@ -84,6 +84,14 @@ E.g. bar drag is handled in Bars, which calls `chart.viewport` and `chart.core`.
 - Why: the component tree is the interface.
 - Rejected: dedicated context objects passed to handlers.
 
+### The renderer knows the chart, not the facade
+
+`src/render/` components take the `Chart`; the `Chart` takes `{ core, options, config, emit }`. It imports only `src/time/` and `src/core/`. The facade keeps its event emitter private and hands the chart an `emit` callback; it also owns bar refreshes.
+
+- Why: the renderer is testable and reusable without the facade, and host events leave through one callback.
+- Bars no longer subscribe to core `change`. The facade calls `chart.refresh(changed)`, except while a `load` or a structural edit is followed by a full render, so bars are not moved twice (and never onto stale rows).
+- The `popup` function and its action callbacks now receive the Chart, not the Gantt (public behaviour change).
+- Rejected: a `load` flag in the core's `change` payload (leaks a renderer concern into the core).
 ### Planner writes `planned`, Scheduler writes `scheduled`
 
 Bar reads positions from Viewport and never changes entries. A drag becomes a request to the Planner, the only writer of `planned` and `progress`; the Scheduler is the only writer of `scheduled`.
@@ -93,7 +101,7 @@ Bar reads positions from Viewport and never changes entries. A drag becomes a re
 
 ### Cycles: only members are problems, edits are rejected only when they create one
 
-`State.order()` returns `{ order, cyclic, members, blocked }`. Only true cycle members get the scheduler's `cycle` problem; entries merely blocked by a cycle are scheduled after the members and see their slots. The Planner rejects `cycle` only for members an `add` / `update` would newly create, so a loaded cycle does not block unrelated edits.
+`State.order()` returns `{ order, cyclic, members, blocked }`. Only true cycle members get the scheduler's `cycle` problem; entries merely blocked by a cycle are scheduled after the members and see their ScheduledSlots. The Planner rejects `cycle` only for members an `add` / `update` would newly create, so a loaded cycle does not block unrelated edits.
 
 - Why: one bad reference should not freeze the chart or hide the entries depending on it.
 - Rejected: rejecting every edit while any cycle exists; reporting all unordered entries as cycle members.
@@ -102,8 +110,8 @@ Bar reads positions from Viewport and never changes entries. A drag becomes a re
 
 A `move` / `resize` that starts before a `from` reference is rejected. Overrunning an `until` is the scheduler's `late` problem; references to unknown entries are skipped.
 
-- Why: an `until` is a deadline the user may knowingly miss, and the chart should show that; a `from` is a dependency the drag must respect.
-- Rejected: rejecting `until` overruns (the drag would feel stuck at deadlines).
+- Why: an `until` is a latest end the user may knowingly miss, and the chart should show that; a `from` is an earliest start the drag must respect.
+- Rejected: rejecting `until` overruns (the drag would feel stuck at `until` bounds).
 
 ### Invalid input yields problems, never exceptions
 
@@ -163,7 +171,26 @@ A `TimeSet` is an immutable tree of weekly patterns, interval lists and union / 
 `availability` in the StateSpec is a ref (id, `always`, `never` or inline spec) into `timeSets`; the Scheduler places every effort into it.
 
 - Why: one rule for the whole chart is the smallest thing that covers weekends and office hours.
-- Rejected: an inline Scheduler option (not part of the State, so `getState` would lose it); a reference per entry (no use case yet); contexts (the open proposal, step 4, will supersede this).
+- Rejected: an inline Scheduler option (not part of the State, so `getState` would lose it); a reference per entry (no use case yet); contexts (step 4 of the roadmap will supersede this).
+
+### Operands of a TimeSetSpec are refs: an id, `always`, `never` or an inline spec
+
+`{ union: ['office', { intervals: [...] }] }` is valid, and `availability` takes the same ref. `formatTimeSets` writes an operand by id when it is a named TimeSet (found by identity) and inline otherwise. `always` and `never` are reserved and cannot name a TimeSet.
+
+- Why: a TimeSet built in code (`office.union(TimeSet.of(...))`) has unnamed operands that must still export; refs make the format total.
+- The members of a cycle are dropped with one shared `time-set-cycle` problem. A TimeSet using a dropped one (broken or in a cycle) that is not itself a member is dropped with its own `unknown-time-set` problem.
+- Rejected: ids only (an unnamed operand could not be exported); auto-naming unnamed operands (invents ids the user never wrote).
+
+### `take(start, amount, limit)` replaces the design's `next(instant)`
+
+The Scheduler asks `availability.take(start, effort, limit)` and gets the Intervals that hold the effort, or `null` when the effort does not fit before `limit`.
+
+- Why: the Scheduler needs the Intervals (one ScheduledSlot each), not only the next instant. `null` at the limit makes a sparse or empty availability terminate with `no-available-time`.
+- Rejected: `next(instant)` plus a caller loop over `intervals` (the loop, its chunking and its termination would live in the Scheduler instead of next to the TimeSet's evaluation).
+
+### Known gap: an `intervals` TimeSet's own `timeZone` is not exported
+
+`TimeSet.of` keeps instants only, so `formatTimeSets` writes `intervals` in the State's time zone. A spec that gave an `intervals` TimeSet another `timeZone` round trips to the same instants with different text. `weekly` keeps its zone because the zone is part of its meaning.
 
 ### Effort is exact time in available time
 
@@ -212,9 +239,9 @@ Unavailable time and highlights are filled rects spanning the full grid body bel
 - Why: a fill reads at every zoom level; hatch patterns alias and need a pattern per color.
 - Rejected: SVG hatch patterns.
 
-## Open proposal: entries with planned/scheduled slots, time sets and contexts
+## Roadmap: entries, time sets and contexts
 
-Not decided in detail; the direction is agreed. Built in four steps, each designed separately:
+The direction is agreed; each step is decided in its own design. Built in four steps, each designed separately:
 
 1. Done: restructure into spec layer, State, Planner, Scheduler and renderer with planned/scheduled as the interfaces; scheduler trivial. Design: [specs/2026-12-04-core-split-design.md](specs/2026-12-04-core-split-design.md).
 2. Done: time sets; renderer highlights move onto them. Design: [specs/2026-12-05-time-sets-design.md](specs/2026-12-05-time-sets-design.md).
@@ -222,13 +249,13 @@ Not decided in detail; the direction is agreed. Built in four steps, each design
 4. Contexts with capacity, and placement.
 
 - **Temporal only inside.** Readable values (`'2d'`, date-only) are converted by the spec layer, in both directions; engines never see strings.
-- **Entries with `planned` vs `scheduled` slots, split by writer.** An entry is one chart row. `planned` (user via Planner only): PlannedSlots with effort, `from` / `until`, constraints, preferences. `scheduled` (Scheduler only): ScheduledSlots (`start`, `end`), each pointing to its PlannedSlot. The renderer reads `scheduled` and turns drags into `planned` edits. An entry crossing unavailable time gets several ScheduledSlots; the renderer draws the gaps.
+- **Entries with PlannedSlots and ScheduledSlots, split by writer.** An entry is one chart row. `planned` (user via Planner only): PlannedSlots with effort, `from` / `until`, constraints, preferences. `scheduled` (Scheduler only): ScheduledSlots (`start`, `end`), each pointing to its PlannedSlot. The renderer reads `scheduled` and turns drags into `planned` edits. An entry crossing unavailable time gets several ScheduledSlots; the renderer draws the gaps.
 - **Spec** is the readable, JSON-safe form (`StateSpec`, `EntrySpec`) and mirrors the State; the spec layer converts it. No Frappe input format.
 - **State** is everything the core knows (entries, `timeZone`, later contexts and time sets). Rejected: "Model" (it describes, it does not model; the rules are in Planner and Scheduler), `SpecState` (the spec is the State's readable snapshot, not its source), `Plan` / `Schedule` (clash with `planned` / `scheduled`).
 - **`timeZone` is State-wide** (default UTC); _calendar_ means only Temporal's calendar system, never availability.
 - **Progress is a recorded fact**, neither planned nor scheduled. The Scheduler currently places the whole effort; placing only the remaining effort comes with step 4.
 - **`kind`**: `task`, `group` (spans its children via references, uses no capacity), `milestone`. Explicit, not inferred from zero effort.
-- **Dependencies are references** in `from` / `until` (`'A.end'` in the spec); arrows are derived from them.
+- **Arrows come from references** in `from` / `until` (`'A.end'` in the spec); arrows are derived from them.
 - **Time set**: a set of intervals, possibly recurring, in a time zone; `contains(t)`, `intervals(from, to)`, union / intersection / difference. Replaces per-day predicates (`isIgnored`, `isHighlighted`) at any resolution. Highlights are named time sets with a display role only.
 - **Context**: `{ id, name, availability: TimeSet = always, capacity = ∞ }`. A project, a person and a room are all contexts; a task lists several (`contexts: [ids]`). Only finite capacity competes for time. Allowed time for a task = its window ∩ the availability of its contexts. The renderer may group rows by context or shade a context's unavailable time.
 - **Scheduler pipeline:** exact propagation (earliest / latest, slack, conflicts, critical path) → swappable policy (order choices) → fixed placement (fills effort into free capacity).
@@ -307,34 +334,6 @@ The library's CSS is not wrapped in `@layer`.
 
 - Why: unlayered host styles beat layered ones regardless of specificity, so a host page's reset (e.g. Bootstrap's `button`/`select` rules) would restyle the chart's controls. Customization goes through the `--g-*` custom properties instead.
 - Rejected: `@layer tempogatchi` (easy overrides, but host resets win).
-
-### The renderer knows the chart, not the facade
-
-`src/render/` components take the `Chart`; the `Chart` takes `{ core, options, config, emit }`. It imports only `src/time/` and `src/core/`. The facade keeps its event emitter private and hands the chart an `emit` callback; it also owns bar refreshes.
-
-- Why: the renderer is testable and reusable without the facade, and host events leave through one callback.
-- Bars no longer subscribe to core `change`. The facade calls `chart.refresh(changed)`, except while a `load` or a structural edit is followed by a full render, so bars are not moved twice (and never onto stale rows).
-- The `popup` function and its action callbacks now receive the Chart, not the Gantt (public behaviour change).
-- Rejected: a `load` flag in the core's `change` payload (leaks a renderer concern into the core).
-
-### Operands of a TimeSetSpec are refs: an id, `always`, `never` or an inline spec
-
-`{ union: ['office', { intervals: [...] }] }` is valid, and `availability` takes the same ref. `formatTimeSets` writes an operand by id when it is a named TimeSet (found by identity) and inline otherwise. `always` and `never` are reserved and cannot name a TimeSet.
-
-- Why: a TimeSet built in code (`office.union(TimeSet.of(...))`) has unnamed operands that must still export; refs make the format total.
-- The members of a cycle are dropped with one shared `time-set-cycle` problem. A TimeSet using a dropped one (broken or in a cycle) that is not itself a member is dropped with its own `unknown-time-set` problem.
-- Rejected: ids only (an unnamed operand could not be exported); auto-naming unnamed operands (invents ids the user never wrote).
-
-### `take(start, amount, limit)` replaces the design's `next(instant)`
-
-The Scheduler asks `availability.take(start, effort, limit)` and gets the Intervals that hold the effort, or `null` when the effort does not fit before `limit`.
-
-- Why: the Scheduler needs the Intervals (one ScheduledSlot each), not only the next instant. `null` at the limit makes a sparse or empty availability terminate with `no-available-time`.
-- Rejected: `next(instant)` plus a caller loop over `intervals` (the loop, its chunking and its termination would live in the Scheduler instead of next to the TimeSet's evaluation).
-
-### Known gap: an `intervals` TimeSet's own `timeZone` is not exported
-
-`TimeSet.of` keeps instants only, so `formatTimeSets` writes `intervals` in the State's time zone. A spec that gave an `intervals` TimeSet another `timeZone` round trips to the same instants with different text. `weekly` keeps its zone because the zone is part of its meaning.
 
 ## Propagation
 
