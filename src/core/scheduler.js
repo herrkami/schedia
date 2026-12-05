@@ -1,10 +1,12 @@
 import {
     Temporal,
-    addDuration,
+    add,
     durationBetween,
     formatDuration,
 } from '../time/temporal_utils.js';
 import { scheduledEnd, scheduledStart } from './state.js';
+
+const SEARCH_LIMIT_YEARS = 10;
 
 const sameSlots = (a, b) =>
     a.length === b.length &&
@@ -62,8 +64,29 @@ export function schedule(state) {
             const start = usable.reduce((a, b) =>
                 Temporal.Instant.compare(a, b) >= 0 ? a : b,
             );
-            const end = addDuration(start, slot.effort, state.timeZone);
-            slots.push({ planned: slot.id, start, end });
+            const searchLimit = add(
+                start,
+                SEARCH_LIMIT_YEARS,
+                'year',
+                state.timeZone,
+            );
+            const taken = state.availability.take(
+                start,
+                slot.effort,
+                searchLimit,
+            );
+            if (!taken) {
+                problems.push({
+                    code: 'no-available-time',
+                    message: `${entry.id} finds no available time within ${SEARCH_LIMIT_YEARS} years`,
+                    ids: [entry.id],
+                });
+                continue;
+            }
+            for (const { start, end } of taken)
+                slots.push({ planned: slot.id, start, end });
+            if (taken.length === 0) continue;
+            const end = taken.at(-1).end;
             for (const limit of limits) {
                 if (!limit || Temporal.Instant.compare(end, limit) <= 0)
                     continue;

@@ -31,7 +31,7 @@ describe('dragEdit', () => {
         expect(edit.type).toBe('resize');
         expect(edit.id).toBe('A');
         expect(edit.from).toBe(from);
-        expect(edit.effort.toString()).toBe('P3D');
+        expect(edit.effort.toString()).toBe('P3DT1H');
     });
 
     test('right handle keeps the start across the DST change', () => {

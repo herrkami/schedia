@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { State } from '../../src/core/state.js';
 import { schedule } from '../../src/core/scheduler.js';
+import { TimeSet } from '../../src/time/time_set.js';
 
 const at = (iso) => Temporal.Instant.from(iso);
 
@@ -166,7 +167,7 @@ describe('schedule', () => {
         expect(run([])).toMatchObject({ changed: new Set(), problems: [] });
     });
 
-    test('adds effort in the state time zone', () => {
+    test('counts effort as exact time across DST', () => {
         const { state } = run(
             [
                 entry('A', {
@@ -178,7 +179,99 @@ describe('schedule', () => {
         );
         expect(span(state, 'A')).toEqual([
             '2026-03-28T23:00:00Z',
-            '2026-03-29T22:00:00Z',
+            '2026-03-29T23:00:00Z',
         ]);
+    });
+});
+
+describe('schedule with availability', () => {
+    const weekdays = TimeSet.weekly(
+        Object.fromEntries(
+            ['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [
+                d,
+                [['09:00', '17:00']],
+            ]),
+        ),
+        'UTC',
+    );
+    function scheduled(entries, availability = TimeSet.always) {
+        const state = new State({ timeZone: 'UTC', availability });
+        state.replaceAll(entries);
+        return { state, ...schedule(state) };
+    }
+
+    test('effort across a weekend gives two ScheduledSlots', () => {
+        const { state } = scheduled(
+            [entry('A', { effort: 'PT16H', from: [at('2026-12-04T09:00Z')] })],
+            weekdays,
+        );
+        expect(state.entry('A').scheduled).toEqual([
+            {
+                planned: 'A#0',
+                start: at('2026-12-04T09:00Z'),
+                end: at('2026-12-04T17:00Z'),
+            },
+            {
+                planned: 'A#0',
+                start: at('2026-12-07T09:00Z'),
+                end: at('2026-12-07T17:00Z'),
+            },
+        ]);
+    });
+    test('start in unavailable time moves to the next available instant', () => {
+        const { state } = scheduled(
+            [entry('A', { effort: 'PT1H', from: [at('2026-12-05T12:00Z')] })],
+            weekdays,
+        );
+        expect(state.entry('A').scheduled[0].start).toEqual(
+            at('2026-12-07T09:00Z'),
+        );
+    });
+    test('references see the last end', () => {
+        const { state } = scheduled(
+            [
+                entry('A', {
+                    effort: 'PT16H',
+                    from: [at('2026-12-04T09:00Z')],
+                }),
+                entry('B', { effort: 'PT1H', from: [endOf('A')] }),
+            ],
+            weekdays,
+        );
+        expect(state.entry('B').scheduled[0].start).toEqual(
+            at('2026-12-08T09:00Z'),
+        );
+    });
+    test('no-available-time terminates', () => {
+        const { state, problems } = scheduled(
+            [entry('A', { effort: 'PT1H', from: [at('2026-01-01T00:00Z')] })],
+            TimeSet.never,
+        );
+        expect(problems.map((p) => p.code)).toEqual(['no-available-time']);
+        expect(problems[0].ids).toEqual(['A']);
+        expect(state.entry('A').scheduled).toEqual([]);
+    });
+    test('late against the last end', () => {
+        const { problems } = scheduled(
+            [
+                entry('A', {
+                    effort: 'PT16H',
+                    from: [at('2026-12-04T09:00Z')],
+                    until: [at('2026-12-05T00:00Z')],
+                }),
+            ],
+            weekdays,
+        );
+        expect(problems.map((p) => p.code)).toEqual(['late']);
+    });
+    test('always is exact time across DST', () => {
+        const state = new State({ timeZone: 'Europe/Berlin' });
+        state.replaceAll([
+            entry('A', { effort: 'P2D', from: [at('2026-03-27T23:00Z')] }),
+        ]);
+        schedule(state);
+        expect(state.entry('A').scheduled[0].end).toEqual(
+            at('2026-03-29T23:00Z'),
+        );
     });
 });
