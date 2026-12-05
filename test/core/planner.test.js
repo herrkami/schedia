@@ -294,3 +294,106 @@ describe('Planner resize by instants', () => {
         expect(state.entry('Z')).toBeUndefined();
     });
 });
+
+describe('Planner kinds and offsets', () => {
+    const at = (iso) => Temporal.Instant.from(iso);
+    const parse = (spec) => parseEntry(spec, 'UTC').entry;
+    function kindSetup(...specs) {
+        const state = new State();
+        state.replaceAll(specs.map(parse));
+        schedule(state);
+        return { state, planner: new Planner(state) };
+    }
+    const move = (id, iso) => ({ type: 'move', id, from: at(iso) });
+
+    test('move of an entry with only until shifts until, adds no from', () => {
+        const { state, planner } = kindSetup({
+            id: 'C',
+            until: '2026-03-10',
+            effort: '2d',
+        });
+        expect(planner.apply(move('C', '2026-03-10T00:00Z')).granted).toBe(
+            true,
+        );
+        const [planned] = state.entry('C').planned;
+        expect(planned.from).toEqual([]);
+        expect(planned.until.map(String)).toEqual(['2026-03-12T00:00:00Z']);
+    });
+
+    test('move of an unscheduled entry without from is rejected', () => {
+        const state = new State();
+        state.replaceAll([
+            parse({ id: 'C', until: '2026-03-10', effort: '2d' }),
+        ]);
+        const planner = new Planner(state);
+        expect(planner.apply(move('C', '2026-03-10T00:00Z'))).toMatchObject({
+            granted: false,
+            rejection: { code: 'invalid-edit', ids: ['C'] },
+        });
+    });
+
+    test('milestone move rewrites until, or from if it has one', () => {
+        const { state, planner } = kindSetup(
+            { id: 'A', from: '2026-03-02', effort: '2d' },
+            { id: 'M', kind: 'milestone', until: '2026-03-09' },
+            { id: 'N', kind: 'milestone', from: 'A.end' },
+        );
+        planner.apply(move('M', '2026-03-12T00:00Z'));
+        expect(state.entry('M').planned[0].until.map(String)).toEqual([
+            '2026-03-12T00:00:00Z',
+        ]);
+        expect(state.entry('M').planned[0].from).toEqual([]);
+        expect(planner.apply(move('N', '2026-03-05T00:00Z')).granted).toBe(
+            true,
+        );
+        expect(String(state.entry('N').planned[0].from[0])).toBe(
+            '2026-03-05T00:00:00Z',
+        );
+        expect(planner.apply(move('N', '2026-03-03T00:00Z'))).toMatchObject({
+            granted: false,
+            rejection: { code: 'before-reference' },
+        });
+    });
+
+    test('milestone resize, group move and resize are invalid-edit', () => {
+        const { planner } = kindSetup(
+            { id: 'A', from: '2026-03-02', effort: '2d' },
+            { id: 'M', kind: 'milestone', until: '2026-03-09' },
+            { id: 'G', kind: 'group', from: 'A.start', until: 'M.end' },
+        );
+        const edits = [
+            { type: 'resize', id: 'M', end: at('2026-03-10T00:00Z') },
+            move('G', '2026-03-10T00:00Z'),
+            { type: 'resize', id: 'G', end: at('2026-03-10T00:00Z') },
+        ];
+        for (const edit of edits) {
+            expect(planner.apply(edit).rejection.code).toBe('invalid-edit');
+        }
+    });
+
+    test('before-reference counts the offset', () => {
+        const { planner } = kindSetup(
+            { id: 'A', from: '2026-03-02', effort: '2d' },
+            { id: 'B', from: 'A.end + 1d', effort: '1d' },
+        );
+        planner.setSnap(Temporal.Duration.from('PT1H'));
+        expect(planner.apply(move('B', '2026-03-04T12:00Z'))).toMatchObject({
+            granted: false,
+            rejection: { code: 'before-reference', ids: ['B', 'A'] },
+        });
+        expect(planner.apply(move('B', '2026-03-05T00:00Z')).granted).toBe(
+            true,
+        );
+    });
+
+    test('remove drops the offset reference and keeps other bounds', () => {
+        const { state, planner } = kindSetup(
+            { id: 'A', from: '2026-03-02', effort: '2d' },
+            { id: 'B', from: ['2026-03-01', 'A.end + 2d'], effort: '1d' },
+        );
+        planner.apply({ type: 'remove', id: 'A' });
+        expect(state.entry('B').planned[0].from.map(String)).toEqual([
+            '2026-03-01T00:00:00Z',
+        ]);
+    });
+});

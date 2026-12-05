@@ -1,12 +1,12 @@
-import { Temporal, isExactDuration } from '../time/temporal_utils.js';
-import { snap } from './snap.js';
 import {
-    State,
-    plannedSpan,
-    referencesOf,
-    scheduledEnd,
-    scheduledStart,
-} from './state.js';
+    Temporal,
+    addNanoseconds,
+    isExactDuration,
+    nanosecondsBetween,
+} from '../time/temporal_utils.js';
+import { resolveReference } from './propagators.js';
+import { snap } from './snap.js';
+import { State, plannedSpan, referencesOf } from './state.js';
 
 const reject = (code, message, ids) => ({
     granted: false,
@@ -52,10 +52,10 @@ function malformation(edit) {
     }
 }
 
-// `from` with every fixed instant replaced by `instant`, references kept.
-function withFixedFrom(from, instant) {
-    const first = from.findIndex(isFixed);
-    const rest = from.filter((bound) => !isFixed(bound));
+// `bounds` with every fixed instant replaced by `instant`, references kept.
+function withFixed(bounds, instant) {
+    const first = bounds.findIndex(isFixed);
+    const rest = bounds.filter((bound) => !isFixed(bound));
     if (first < 0) return [instant, ...rest];
     return [...rest.slice(0, first), instant, ...rest.slice(first)];
 }
@@ -120,7 +120,7 @@ export class Planner {
                 return grant(edit.id);
             }
             case 'move':
-                return this.#reposition(known, this.snap(edit.from));
+                return this.#move(known, this.snap(edit.from));
             case 'resize':
                 return this.#resize(known, edit);
         }
@@ -215,6 +215,41 @@ export class Planner {
         return { granted: true, changed };
     }
 
+    // `start` is snapped. A group follows its children; a milestone or an
+    // entry placed as late as possible is moved through its fixed `until`.
+    #move(entry, start) {
+        const { id } = entry;
+        if (entry.kind === 'group') {
+            return reject('invalid-edit', `invalid edit: ${id} is a group`, [
+                id,
+            ]);
+        }
+        const [firstPlanned] = entry.planned;
+        if (firstPlanned.from.length > 0) return this.#reposition(entry, start);
+        let end = start;
+        if (entry.kind === 'task') {
+            const span = plannedSpan(entry, firstPlanned.id);
+            if (!span) {
+                return reject(
+                    'invalid-edit',
+                    `invalid edit: ${id} has no scheduled span to keep`,
+                    [id],
+                );
+            }
+            end = addNanoseconds(
+                start,
+                nanosecondsBetween(span.start, span.end),
+            );
+        }
+        this.state.replace(
+            withFirstPlanned(entry, {
+                ...firstPlanned,
+                until: withFixed(firstPlanned.until, end),
+            }),
+        );
+        return grant(id);
+    }
+
     // `start` is snapped; `effort` stays if omitted.
     #reposition(entry, start, effort) {
         const { id } = entry;
@@ -223,10 +258,7 @@ export class Planner {
             if (isFixed(bound)) continue;
             const target = this.state.entry(bound.ref);
             if (!target) continue;
-            const limit =
-                bound.at === 'start'
-                    ? scheduledStart(target)
-                    : scheduledEnd(target);
+            const limit = resolveReference(target, bound);
             if (limit && Temporal.Instant.compare(start, limit) < 0) {
                 return reject(
                     'before-reference',
@@ -238,7 +270,7 @@ export class Planner {
         this.state.replace(
             withFirstPlanned(entry, {
                 ...firstPlanned,
-                from: withFixedFrom(firstPlanned.from, start),
+                from: withFixed(firstPlanned.from, start),
                 effort: effort ?? firstPlanned.effort,
             }),
         );
@@ -248,6 +280,13 @@ export class Planner {
     // Sets planned[0] to the available time between the new start and end;
     // the given instants are snapped.
     #resize(entry, { id, from, end }) {
+        if (entry.kind !== 'task') {
+            return reject(
+                'invalid-edit',
+                `invalid edit: ${id} is a ${entry.kind}`,
+                [id],
+            );
+        }
         const [firstPlanned] = entry.planned;
         const span = plannedSpan(entry, firstPlanned.id);
         if ((from === undefined || end === undefined) && !span) {
