@@ -3,6 +3,7 @@ import {
     add,
     durationBetween,
     formatDuration,
+    isExactDuration,
 } from '../time/temporal_utils.js';
 import { scheduledEnd, scheduledStart } from './state.js';
 
@@ -68,6 +69,14 @@ export function schedule(state) {
                 problems.push({
                     code: 'non-positive-effort',
                     message: `${entry.id} needs a positive effort`,
+                    ids: [entry.id],
+                });
+                continue;
+            }
+            if (!isExactDuration(planned.effort)) {
+                problems.push({
+                    code: 'non-exact-effort',
+                    message: `${entry.id} has an effort in months or years`,
                     ids: [entry.id],
                 });
                 continue;

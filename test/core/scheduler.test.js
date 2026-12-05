@@ -303,4 +303,17 @@ describe('schedule with availability', () => {
         ]);
         expect(state.entry('A').scheduled).toEqual([]);
     });
+    test('an effort in months is a problem and places nothing', () => {
+        const { state, problems } = scheduled([
+            entry('A', { effort: 'P1M', from: [at('2026-12-04T09:00Z')] }),
+        ]);
+        expect(problems).toEqual([
+            {
+                code: 'non-exact-effort',
+                message: 'A has an effort in months or years',
+                ids: ['A'],
+            },
+        ]);
+        expect(state.entry('A').scheduled).toEqual([]);
+    });
 });

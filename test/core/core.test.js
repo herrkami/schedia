@@ -193,6 +193,22 @@ describe('Core load', () => {
         expect(problems.map((p) => p.code)).toContain('cycle');
     });
 
+    test('an effort in years yields a problem, not an exception', () => {
+        const core = new Core();
+        const hand = {
+            ...entry(A),
+            planned: [
+                {
+                    ...entry(A).planned[0],
+                    effort: Temporal.Duration.from('P1Y'),
+                },
+            ],
+        };
+        const { problems } = core.load({ entries: [hand] });
+        expect(problems.map((p) => p.code)).toEqual(['non-exact-effort']);
+        expect(core.state.entry('A').scheduled).toEqual([]);
+    });
+
     test('emits change with all ids', () => {
         const core = new Core();
         const seen = [];

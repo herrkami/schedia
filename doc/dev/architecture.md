@@ -26,7 +26,7 @@ Converts between the readable, JSON-safe form and parsed entries.
 - `time_set.js`: `parseTimeSets(spec, timeZone)` / `formatTimeSets(timeSets, timeZone)`: the `timeSets` map of TimeSetSpecs (`{ weekly, timeZone? }`, `{ intervals }`, `{ union }`, `{ intersection }`, `{ difference }`); an operand is a named id, `'always'`, `'never'` or an inline TimeSetSpec.
 - `parseEntry(spec, timeZone)` → `{ entry }` or `{ problem }`; `formatEntry(entry, timeZone)`.
 - Entry fields: `id`, `name`, `kind` (`'task'`), `progress` (0-100), `display`, and one slot given inline (`effort`, `from`, `until`) or several in `planned: [...]`.
-- Bounds: `from` / `until` take a time (any `Temporal` type, ISO string, plain date) or a reference `'A.end'` / `'A.start'`; a list combines several, and an entry starts at the latest `from` bound. Every slot needs at least one fixed `from` time (`missing-start` otherwise). `until` is exclusive like every end: a date-only `until` is the start of that day. `effort` is a positive duration (`'3h'`, `'1d 2h'`, `'PT3H'`).
+- Bounds: `from` / `until` take a time (any `Temporal` type, ISO string, plain date) or a reference `'A.end'` / `'A.start'`; a list combines several, and an entry starts at the latest `from` bound. Every PlannedSlot needs at least one fixed `from` time (`missing-start` otherwise). `until` is exclusive like every end: a date-only `until` is the start of that day. `effort` is a positive duration (`'3h'`, `'1d 2h'`, `'PT3H'`).
 - `values.js` holds the value converters (`parseTime`, `parseBound`, `formatEffort`, …).
 
 ### Core: `src/core/`
@@ -43,7 +43,7 @@ Converts between the readable, JSON-safe form and parsed entries.
         - `progress { id, progress }`: a finite number, clamped to 0-100
         - `add { entry }`, `update { id, entry }`: parsed entries; `update` cannot change the id
         - `remove { id }`: also drops the references to the removed entry from its dependents
-    - `move` and `resize` snap `from`; `resize` also snaps `end` and sets `planned[0].effort` to `availability.measure(from, end)`.
+    - `move` and `resize` snap `from`; `resize` also snaps `end` and sets `planned[0].effort` to `availability.measure(from, to)`.
     - `snap(instant)` rounds to `snapDuration` (`setSnap`).
 
 Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejection }`.
@@ -59,8 +59,9 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 | `unknown-time-set`                                | spec      | a TimeSet or `availability` names an unknown or dropped TimeSet (load problem)                   |
 | `time-set-cycle`                                  | spec      | TimeSets reference each other in a cycle (load problem)                                          |
 | `no-available-time`                               | Scheduler | an effort finds no available time within 10 years (load problem)                                 |
+| `non-exact-effort`                                | Scheduler | a loaded entry has an effort in months or years (load problem)                                   |
 
-- `schedule(state)` (Scheduler): the only writer of `scheduled`. Forward only: an entry starts at the latest of its `from` bounds and `state.availability.take(start, effort, limit)` places its effort into available time, giving one ScheduledSlot per Interval used (several when it crosses unavailable time). Returns `{ changed, problems }` with problems `unknown-ref`, `missing-start`, `non-positive-effort`, `no-available-time` (none found within 10 years), `late` (end after an `until` bound) and `cycle`. Dependents follow a later predecessor and return to their own `from` when it moves back.
+- `schedule(state)` (Scheduler): the only writer of `scheduled`. Forward only: an entry starts at the latest of its `from` bounds and `state.availability.take(start, effort, limit)` places its effort into available time, giving one ScheduledSlot per Interval used (several when it crosses unavailable time). Returns `{ changed, problems }` with problems `unknown-ref`, `missing-start`, `non-positive-effort`, `non-exact-effort`, `no-available-time` (none found within 10 years), `late` (end after an `until` bound) and `cycle`. Dependents follow a later predecessor and return to their own `from` when it moves back.
 - `snap(instant, duration, timeZone)`: calendar-aligned rounding by an ordered rule table (`snap.js`).
 - `Emitter` (`events.js`): `on`, `off`, `emit`.
 
@@ -117,7 +118,7 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 ## Utilities
 
-- `src/time/time_set.js`: `TimeSet`, an immutable lazy tree of weekly patterns, interval lists and union / intersection / difference nodes (`contains`, `intervals(from, to)`, `measure(from, end)`, `take(start, amount, limit)`). `TimeSet.always` and `TimeSet.never` are the identities. Nothing is materialized; queries walk the tree for the requested range.
+- `src/time/time_set.js`: `TimeSet`, an immutable lazy tree of weekly patterns, interval lists and union / intersection / difference nodes (`contains`, `intervals(from, to)`, `measure(from, to)`, `take(start, amount, limit)`). `TimeSet.always` and `TimeSet.never` are the identities. Nothing is materialized; queries walk the tree for the requested range.
 - `src/time/temporal_utils.js`: parsing with fallbacks, durations in short format (`1d`, `2h`, `30min`, compound `1d 2h`) or ISO 8601, arithmetic (`addDuration`, `durationBetween`, `floor`), relative offsets, multi-language formatting. Re-exports `Temporal` from `temporal-polyfill`.
 - `src/render/svg_utils.js`: SVG element creation, DOM helpers (`$`), animation.
 - `src/render/view_modes.js`: view modes (Hour, Quarter Day, Half Day, Day, Week, Month, Year) and default options.
