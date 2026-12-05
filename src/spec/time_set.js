@@ -1,6 +1,6 @@
 import { TimeSet } from '../time/time_set.js';
-import { isValidTimeZone } from '../time/temporal_utils.js';
-import { formatTime, parseTime } from './values.js';
+import { formatTime, isValidTimeZone } from '../time/temporal_utils.js';
+import { parseTime } from './values.js';
 
 const KINDS = ['weekly', 'intervals', 'union', 'intersection', 'difference'];
 const KINDS_WITH_TIME_ZONE = ['weekly', 'intervals'];

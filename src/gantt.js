@@ -21,7 +21,7 @@ import { DEFAULT_OPTIONS, DEFAULT_VIEW_MODES } from './render/view_modes';
 
 import './styles/gantt.css';
 
-const SLOT_KEYS = ['effort', 'from', 'until'];
+const PLANNED_SLOT_KEYS = ['effort', 'from', 'until'];
 // Edits that can change rows or references, so the whole chart is rebuilt.
 const STRUCTURAL_EDITS = ['add', 'remove', 'update'];
 
@@ -52,7 +52,7 @@ function parseEntryEdit(edit, state) {
         if (!current) return { edit: { type: 'update', id: edit.id } };
         const base = formatEntry(current, state.timeZone);
         if (edit.entry?.planned !== undefined) {
-            for (const key of SLOT_KEYS) delete base[key];
+            for (const key of PLANNED_SLOT_KEYS) delete base[key];
         }
         spec = { ...base, ...edit.entry, id: edit.id };
     }

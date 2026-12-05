@@ -6,10 +6,13 @@ import {
     exactDuration,
     floor,
     formatDuration,
+    formatEffort,
+    formatTime,
     isExactDuration,
     isValidTimeZone,
     parseDuration,
     parseInstant,
+    toInstant,
     toPlainDateTime,
     tryParseDuration,
 } from '../../src/time/temporal_utils.js';
@@ -136,6 +139,29 @@ describe('exactDuration', () => {
         );
         expect(() => exactDuration(Temporal.Duration.from('P1M'))).toThrow(
             RangeError,
+        );
+    });
+});
+
+describe('formatEffort', () => {
+    test('writes each field unbalanced', () => {
+        expect(formatEffort(Temporal.Duration.from('P1DT2H'))).toBe('1d 2h');
+        expect(formatEffort(Temporal.Duration.from('P1Y2M3W'))).toBe(
+            '1y 2mo 3w',
+        );
+        expect(formatEffort(Temporal.Duration.from('PT90M'))).toBe('90min');
+    });
+});
+
+describe('formatTime', () => {
+    const tz = 'Europe/Berlin';
+    const at = (iso) => toInstant(Temporal.PlainDateTime.from(iso), tz);
+
+    test('writes a date alone at midnight, else minutes or seconds', () => {
+        expect(formatTime(at('2026-03-05T10:30'), tz)).toBe('2026-03-05T10:30');
+        expect(formatTime(at('2026-03-05'), tz)).toBe('2026-03-05');
+        expect(formatTime(at('2026-03-05T10:30:15'), tz)).toBe(
+            '2026-03-05T10:30:15',
         );
     });
 });

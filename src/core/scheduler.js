@@ -3,16 +3,16 @@ import {
     add,
     durationNanoseconds,
     exactDuration,
-    formatDuration,
+    formatEffort,
+    formatTime,
     isExactDuration,
     nanosecondsBetween,
     nanosecondsToDuration,
-    toPlainDateTime,
 } from '../time/temporal_utils.js';
 import {
     SEARCH_LIMIT_YEARS,
     earliestOf,
-    earliestStart,
+    latestOf,
     latestStart,
     limitFromDependent,
     resolveReference,
@@ -23,10 +23,10 @@ const isFixed = (bound) => bound instanceof Temporal.Instant;
 const references = (bounds) => bounds.filter((bound) => !isFixed(bound));
 
 const sameInstant = (a, b) => (a && b ? a.equals(b) : a === b);
-const durationOrder = (duration) =>
+const exactNanoseconds = (duration) =>
     durationNanoseconds(exactDuration(duration));
 const sameDuration = (a, b) =>
-    a && b ? durationOrder(a) === durationOrder(b) : a === b;
+    a && b ? exactNanoseconds(a) === exactNanoseconds(b) : a === b;
 const sameScheduled = (a, b) =>
     a.length === b.length &&
     a.every(
@@ -36,18 +36,13 @@ const sameScheduled = (a, b) =>
             scheduled.end.equals(b[i].end),
     );
 
-const formatOffset = (duration) =>
-    formatDuration(duration, { shortForm: true });
-
-function formatBound(bound, timeZone) {
-    if (isFixed(bound))
-        return toPlainDateTime(bound, timeZone).toString({
-            smallestUnit: 'minute',
-        });
+/** A bound as a spec writes it, e.g. for a problem message. */
+export function describeBound(bound, timeZone) {
+    if (isFixed(bound)) return formatTime(bound, timeZone);
     const text = `${bound.ref}.${bound.at}`;
     if (!bound.offset || bound.offset.sign === 0) return text;
     const sign = bound.offset.sign < 0 ? '-' : '+';
-    return `${text} ${sign} ${formatOffset(bound.offset.abs())}`;
+    return `${text} ${sign} ${formatEffort(bound.offset.abs())}`;
 }
 
 /** One `late` problem per resolved `until` bound that `end` misses. */
@@ -58,10 +53,10 @@ function lateProblems(state, entry, end, until) {
                 instant && Temporal.Instant.compare(end, instant) > 0,
         )
         .map(({ bound, instant }) => {
-            const excess = formatOffset(
+            const excess = formatEffort(
                 nanosecondsToDuration(nanosecondsBetween(instant, end)),
             );
-            const missed = formatBound(bound, state.timeZone);
+            const missed = describeBound(bound, state.timeZone);
             return {
                 code: 'late',
                 message: `${entry.id} ends ${excess} after its until bound ${missed}`,
@@ -86,7 +81,11 @@ function placePlanned(state, entry, planned, limits) {
         scheduled: [],
         problems: [{ code, message, ids: [entry.id] }],
     });
-    const slot = (start, end) => ({ planned: planned.id, start, end });
+    const scheduledSlot = (start, end) => ({
+        planned: planned.id,
+        start,
+        end,
+    });
     const { earliestStart: start, latestEnd, until } = limits;
     const hasFrom = planned.from.length > 0;
 
@@ -98,7 +97,7 @@ function placePlanned(state, entry, planned, limits) {
             );
         if (Temporal.Instant.compare(latestEnd, start) < 0)
             return failed('empty-group', `${entry.id} ends before it starts`);
-        return { scheduled: [slot(start, latestEnd)], problems: [] };
+        return { scheduled: [scheduledSlot(start, latestEnd)], problems: [] };
     }
     if (hasFrom ? !start : !latestEnd)
         return failed(
@@ -108,7 +107,7 @@ function placePlanned(state, entry, planned, limits) {
     if (entry.kind === 'milestone') {
         const instant = start ?? latestEnd;
         return {
-            scheduled: [slot(instant, instant)],
+            scheduled: [scheduledSlot(instant, instant)],
             problems: hasFrom ? lateProblems(state, entry, instant, until) : [],
         };
     }
@@ -140,7 +139,9 @@ function placePlanned(state, entry, planned, limits) {
             `${entry.id} finds no available time within ${SEARCH_LIMIT_YEARS} years`,
         );
     return {
-        scheduled: taken.map((interval) => slot(interval.start, interval.end)),
+        scheduled: taken.map((interval) =>
+            scheduledSlot(interval.start, interval.end),
+        ),
         problems: hasFrom
             ? lateProblems(state, entry, taken.at(-1).end, until)
             : [],
@@ -217,7 +218,7 @@ function scheduleForward(state, sequence, problems) {
             }));
             const ownLatestEnd = earliestOf(until.map((u) => u.instant));
             const plannedTiming = {
-                earliestStart: earliestStart(
+                earliestStart: latestOf(
                     planned.from.map((bound) => resolver.resolve(entry, bound)),
                 ),
                 until,
@@ -225,10 +226,12 @@ function scheduleForward(state, sequence, problems) {
                 latestEnd: ownLatestEnd,
             };
             timing.set(planned.id, plannedTiming);
-            const placement = placePlanned(state, entry, planned, {
-                ...plannedTiming,
-                latestEnd: ownLatestEnd,
-            });
+            const placement = placePlanned(
+                state,
+                entry,
+                planned,
+                plannedTiming,
+            );
             scheduled.push(...placement.scheduled);
         }
         entry.scheduled = scheduled;
@@ -300,7 +303,7 @@ function propagateBackward(state, { order, members, blocked }, timing) {
  * Phase 3: entries without `from` at their full latest end, the others from
  * their re-resolved `from` bounds; groups span their re-resolved bounds.
  */
-function placeLate(state, sequence, timing, problems) {
+function placeFinal(state, sequence, timing, problems) {
     const resolver = boundResolver(state, null);
     inReferenceOrder(sequence, resolver, (entry) => {
         const resolveAll = (bounds) =>
@@ -308,9 +311,7 @@ function placeLate(state, sequence, timing, problems) {
         const scheduled = [];
         for (const planned of entry.planned) {
             const plannedTiming = timing.get(planned.id);
-            plannedTiming.earliestStart = earliestStart(
-                resolveAll(planned.from),
-            );
+            plannedTiming.earliestStart = latestOf(resolveAll(planned.from));
             let latestEnd;
             if (entry.kind === 'group') {
                 latestEnd = earliestOf(resolveAll(planned.until));
@@ -347,7 +348,8 @@ function slackOf(state, entry, timing) {
         })
         .reduce(
             (least, slack) =>
-                slack && (!least || durationOrder(slack) < durationOrder(least))
+                slack &&
+                (!least || exactNanoseconds(slack) < exactNanoseconds(least))
                     ? slack
                     : least,
             null,
@@ -379,7 +381,7 @@ export function schedule(state) {
         });
     }
     propagateBackward(state, sequence, timing);
-    placeLate(state, sequence, timing, problems);
+    placeFinal(state, sequence, timing, problems);
 
     const cyclic = new Set(members);
     for (const entry of state.entries) {

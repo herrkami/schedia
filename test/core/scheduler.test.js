@@ -116,7 +116,7 @@ describe('schedule', () => {
         expect(problems).toHaveLength(1);
         expect(problems[0]).toMatchObject({ code: 'late', ids: ['B'] });
         expect(problems[0].message).toBe(
-            'B ends 2d after its until bound 2026-03-10T00:00',
+            'B ends 2d after its until bound 2026-03-10',
         );
     });
 
@@ -525,7 +525,7 @@ describe('schedule by kind', () => {
         expect(state.entry('P').scheduled).toEqual([]);
     });
 
-    test('unusable from bounds give missing-bound without late placement', () => {
+    test('unusable from bounds give missing-bound and no placement', () => {
         const { state, problems } = scheduled([
             entry('B', { from: [endOf('X')], until: [day('12-18')] }),
         ]);
@@ -592,7 +592,7 @@ describe('schedule latest end and slack', () => {
         expect(slackOf(state, 'A')).toBe('PT16H');
     });
 
-    test('a dependent deadline gives its target negative slack', () => {
+    test('an until bound of a dependent gives its target negative slack', () => {
         const { state, problems } = run([
             entry('A', { from: [day('12-01')] }),
             entry('B', { from: [endOf('A')], until: [day('12-02')] }),
@@ -603,7 +603,7 @@ describe('schedule latest end and slack', () => {
         expect(problems).toEqual([
             {
                 code: 'late',
-                message: 'B ends 1d after its until bound 2026-12-02T00:00',
+                message: 'B ends 1d after its until bound 2026-12-02',
                 ids: ['B'],
             },
         ]);
@@ -688,7 +688,7 @@ describe('schedule latest end and slack', () => {
         ]);
         expect(problems.map((p) => p.message)).toEqual([
             'B ends 1d after its until bound A.end + 2d',
-            'B ends 2d after its until bound 2026-12-03T00:00',
+            'B ends 2d after its until bound 2026-12-03',
         ]);
     });
 
@@ -752,7 +752,7 @@ describe('schedule latest end and slack', () => {
         expect(slackOf(state, 'C')).toBe('-P1D');
     });
 
-    test('a group follows its child moved by late placement', () => {
+    test('a group follows its child moved by final placement', () => {
         const { state } = run([
             entry('C', { until: [day('12-10')] }),
             entry('P', {
@@ -838,7 +838,7 @@ describe('schedule latest end and slack', () => {
         }
     });
 
-    test('a changed dependent deadline lists the referenced entry', () => {
+    test('a changed until bound of a dependent lists the referenced entry', () => {
         const a = entry('A', { from: [day('12-01')] });
         const b = entry('B', { from: [endOf('A')], until: [day('12-10')] });
         const state = new State();

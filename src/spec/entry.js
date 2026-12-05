@@ -3,12 +3,13 @@ import {
     isExactDuration,
     tryParseDuration,
 } from '../time/temporal_utils.js';
-import { formatBound, formatEffort, parseBound } from './values.js';
+import { formatEffort } from '../time/temporal_utils.js';
+import { formatBound, parseBound } from './values.js';
 
 const KINDS = ['task', 'group', 'milestone'];
 const ID_RULE = /^[A-Za-z0-9_-]+$/;
 const isEffortless = (kind) => kind !== 'task';
-const SLOT_KEYS = ['effort', 'from', 'until'];
+const PLANNED_SLOT_KEYS = ['effort', 'from', 'until'];
 
 const problem = (code, message, ids = []) => ({ code, message, ids });
 const invalid = (id, message) =>
@@ -55,22 +56,22 @@ function parseEffort(id, value) {
     return { effort };
 }
 
-function parseSlot(id, kind, index, slotSpec, timeZone) {
+function parsePlannedSlot(id, kind, index, plannedSpec, timeZone) {
     let effort = new Temporal.Duration();
     if (isEffortless(kind)) {
-        if (slotSpec.effort !== undefined) {
+        if (plannedSpec.effort !== undefined) {
             return {
                 problem: invalid(id, `effort: not allowed for a ${kind}`),
             };
         }
     } else {
-        const parsed = parseEffort(id, slotSpec.effort);
+        const parsed = parseEffort(id, plannedSpec.effort);
         if (parsed.problem) return parsed;
         effort = parsed.effort;
     }
-    const from = parseBounds(id, 'from', slotSpec.from, timeZone);
+    const from = parseBounds(id, 'from', plannedSpec.from, timeZone);
     if (from.problem) return from;
-    const until = parseBounds(id, 'until', slotSpec.until, timeZone);
+    const until = parseBounds(id, 'until', plannedSpec.until, timeZone);
     if (until.problem) return until;
     const missing =
         kind === 'group'
@@ -86,7 +87,7 @@ function parseSlot(id, kind, index, slotSpec, timeZone) {
         };
     }
     return {
-        slot: {
+        planned: {
             id: `${id}#${index}`,
             effort,
             from: from.bounds,
@@ -127,9 +128,9 @@ export function parseEntry(spec, timeZone) {
         return { problem: invalid(id, 'display: must be an object') };
     }
 
-    let slotSpecs;
+    let plannedSpecs;
     if (spec.planned !== undefined) {
-        if (SLOT_KEYS.some((key) => spec[key] !== undefined)) {
+        if (PLANNED_SLOT_KEYS.some((key) => spec[key] !== undefined)) {
             return {
                 problem: invalid(
                     id,
@@ -142,24 +143,30 @@ export function parseEntry(spec, timeZone) {
                 problem: invalid(id, 'planned: must be a non-empty list'),
             };
         }
-        slotSpecs = spec.planned;
+        plannedSpecs = spec.planned;
     } else {
-        slotSpecs = [spec];
+        plannedSpecs = [spec];
     }
 
-    if (isEffortless(kind) && slotSpecs.length !== 1) {
+    if (isEffortless(kind) && plannedSpecs.length !== 1) {
         return {
             problem: invalid(
                 id,
-                `planned: a ${kind} needs exactly one entry in planned`,
+                `planned: a ${kind} needs exactly one PlannedSlot`,
             ),
         };
     }
     const planned = [];
-    for (const [index, slotSpec] of slotSpecs.entries()) {
-        const parsed = parseSlot(id, kind, index, slotSpec ?? {}, timeZone);
+    for (const [index, plannedSpec] of plannedSpecs.entries()) {
+        const parsed = parsePlannedSlot(
+            id,
+            kind,
+            index,
+            plannedSpec ?? {},
+            timeZone,
+        );
         if (parsed.problem) return parsed;
-        planned.push(parsed.slot);
+        planned.push(parsed.planned);
     }
     return {
         entry: {
@@ -176,18 +183,18 @@ export function parseEntry(spec, timeZone) {
     };
 }
 
-function formatSlot(slot, kind, timeZone) {
+function formatPlannedSlot(planned, kind, timeZone) {
     const spec = isEffortless(kind)
         ? {}
-        : { effort: formatEffort(slot.effort) };
-    if (slot.from.length > 0) {
+        : { effort: formatEffort(planned.effort) };
+    if (planned.from.length > 0) {
         spec.from = unwrapSingle(
-            slot.from.map((bound) => formatBound(bound, timeZone)),
+            planned.from.map((bound) => formatBound(bound, timeZone)),
         );
     }
-    if (slot.until.length > 0) {
+    if (planned.until.length > 0) {
         spec.until = unwrapSingle(
-            slot.until.map((bound) => formatBound(bound, timeZone)),
+            planned.until.map((bound) => formatBound(bound, timeZone)),
         );
     }
     return spec;
@@ -197,11 +204,11 @@ export function formatEntry(entry, timeZone) {
     const spec = { id: entry.id };
     if (entry.name !== entry.id) spec.name = entry.name;
     if (entry.kind !== 'task') spec.kind = entry.kind;
-    const slots = entry.planned.map((slot) =>
-        formatSlot(slot, entry.kind, timeZone),
+    const plannedSpecs = entry.planned.map((planned) =>
+        formatPlannedSlot(planned, entry.kind, timeZone),
     );
-    if (slots.length === 1) Object.assign(spec, slots[0]);
-    else spec.planned = slots;
+    if (plannedSpecs.length === 1) Object.assign(spec, plannedSpecs[0]);
+    else spec.planned = plannedSpecs;
     if (entry.progress !== 0) spec.progress = entry.progress;
     if (Object.keys(entry.display).length > 0)
         spec.display = { ...entry.display };

@@ -28,9 +28,9 @@ export function resolveReference(target, bound) {
     return addNanoseconds(instant, offset);
 }
 
-/** The latest of the usable from bounds. */
-export function earliestStart(bounds) {
-    return bounds.reduce(
+/** The latest of the defined instants. */
+export function latestOf(instants) {
+    return instants.reduce(
         (latest, b) =>
             b && (!latest || Temporal.Instant.compare(b, latest) > 0)
                 ? b
@@ -104,13 +104,11 @@ export function limitFromDependent(
  * elapsed time for milestones and groups. Null when either is open.
  * @returns {Temporal.Duration | null}
  */
-export function slackBetween(earliestStart, latestStart, availability, kind) {
-    if (!earliestStart || !latestStart) return null;
+export function slackBetween(earliest, latest, availability, kind) {
+    if (!earliest || !latest) return null;
     if (kind !== 'task')
-        return nanosecondsToDuration(
-            nanosecondsBetween(earliestStart, latestStart),
-        );
-    if (Temporal.Instant.compare(earliestStart, latestStart) <= 0)
-        return availability.measure(earliestStart, latestStart);
-    return availability.measure(latestStart, earliestStart).negated();
+        return nanosecondsToDuration(nanosecondsBetween(earliest, latest));
+    if (Temporal.Instant.compare(earliest, latest) <= 0)
+        return availability.measure(earliest, latest);
+    return availability.measure(latest, earliest).negated();
 }

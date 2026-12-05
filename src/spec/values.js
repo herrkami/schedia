@@ -1,8 +1,9 @@
 import {
     Temporal,
+    formatEffort,
+    formatTime,
     isExactDuration,
     toInstant,
-    toPlainDateTime,
     tryParseDuration,
 } from '../time/temporal_utils.js';
 
@@ -11,19 +12,6 @@ const STRING_PARSERS = [
     (str) => Temporal.ZonedDateTime.from(str).toInstant(),
     (str, timeZone) => toInstant(Temporal.PlainDateTime.from(str), timeZone),
 ];
-
-const EFFORT_FIELDS = [
-    ['years', 'y'],
-    ['months', 'mo'],
-    ['weeks', 'w'],
-    ['days', 'd'],
-    ['hours', 'h'],
-    ['minutes', 'min'],
-    ['seconds', 's'],
-    ['milliseconds', 'ms'],
-];
-
-const isMidnight = (pdt) => pdt.toPlainTime().equals(new Temporal.PlainTime());
 
 /** @returns {Temporal.Instant|null} */
 export function parseTime(value, timeZone) {
@@ -72,28 +60,10 @@ export function parseBound(value, timeZone) {
     };
 }
 
-export function formatTime(instant, timeZone) {
-    const local = toPlainDateTime(instant, timeZone);
-    if (isMidnight(local)) return local.toPlainDate().toString();
-    const wholeMinutes =
-        local.second === 0 &&
-        local.millisecond === 0 &&
-        local.microsecond === 0 &&
-        local.nanosecond === 0;
-    return local.toString(wholeMinutes ? { smallestUnit: 'minute' } : {});
-}
-
 export function formatBound(bound, timeZone) {
     if (bound instanceof Temporal.Instant) return formatTime(bound, timeZone);
     const text = `${bound.ref}.${bound.at}`;
     if (!bound.offset || bound.offset.sign === 0) return text;
     const sign = bound.offset.sign < 0 ? '-' : '+';
     return `${text} ${sign} ${formatEffort(bound.offset.abs())}`;
-}
-
-/** Unbalanced, e.g. P1DT2H gives '1d 2h'. */
-export function formatEffort(duration) {
-    return EFFORT_FIELDS.filter(([field]) => duration[field] !== 0)
-        .map(([field, short]) => `${duration[field]}${short}`)
-        .join(' ');
 }

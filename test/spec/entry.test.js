@@ -194,7 +194,7 @@ describe('parseEntry problems', () => {
             'effort',
         ],
         [
-            'group with two slots',
+            'group with two PlannedSlots',
             {
                 id: 'P',
                 kind: 'group',

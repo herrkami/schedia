@@ -546,6 +546,38 @@ export function formatDuration(duration, options = {}) {
     return parts.join(shortForm ? ' ' : ', ');
 }
 
+const EFFORT_FIELDS = [
+    ['years', 'y'],
+    ['months', 'mo'],
+    ['weeks', 'w'],
+    ['days', 'd'],
+    ['hours', 'h'],
+    ['minutes', 'min'],
+    ['seconds', 's'],
+    ['milliseconds', 'ms'],
+];
+
+/** Unbalanced, e.g. P1DT2H gives '1d 2h'; the form specs write efforts and offsets in. */
+export function formatEffort(duration) {
+    return EFFORT_FIELDS.filter(([field]) => duration[field] !== 0)
+        .map(([field, short]) => `${duration[field]}${short}`)
+        .join(' ');
+}
+
+const isMidnight = (pdt) => pdt.toPlainTime().equals(new Temporal.PlainTime());
+
+/** Local wall-clock time as specs write it: a date alone at midnight. */
+export function formatTime(instant, timeZone) {
+    const local = toPlainDateTime(instant, timeZone);
+    if (isMidnight(local)) return local.toPlainDate().toString();
+    const wholeMinutes =
+        local.second === 0 &&
+        local.millisecond === 0 &&
+        local.microsecond === 0 &&
+        local.nanosecond === 0;
+    return local.toString(wholeMinutes ? { smallestUnit: 'minute' } : {});
+}
+
 /**
  * Format an instant, showing only non-zero time units
  * @param {Temporal.Instant|Date|string} instant

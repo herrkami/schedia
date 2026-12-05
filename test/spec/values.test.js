@@ -1,12 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { Temporal } from '../../src/time/temporal_utils.js';
-import {
-    formatBound,
-    formatEffort,
-    formatTime,
-    parseBound,
-    parseTime,
-} from '../../src/spec/values.js';
+import { formatBound, parseBound, parseTime } from '../../src/spec/values.js';
 
 const tz = 'Europe/Berlin';
 
@@ -103,16 +97,6 @@ describe('parseBound', () => {
 });
 
 describe('format', () => {
-    test('formatTime', () => {
-        expect(formatTime(parseTime('2026-03-05 10:30', tz), tz)).toBe(
-            '2026-03-05T10:30',
-        );
-        expect(formatTime(parseTime('2026-03-05', tz), tz)).toBe('2026-03-05');
-        expect(formatTime(parseTime('2026-03-05 10:30:15', tz), tz)).toBe(
-            '2026-03-05T10:30:15',
-        );
-    });
-
     test('formatBound', () => {
         const dur = (iso) => Temporal.Duration.from(iso);
         expect(formatBound({ ref: 'A', at: 'start' }, tz)).toBe('A.start');
@@ -127,13 +111,5 @@ describe('format', () => {
         ).toBe('A.end');
         const midnight = parseTime('2026-03-05', tz);
         expect(formatBound(midnight, tz)).toBe('2026-03-05');
-    });
-
-    test('formatEffort', () => {
-        expect(formatEffort(Temporal.Duration.from('P1DT2H'))).toBe('1d 2h');
-        expect(formatEffort(Temporal.Duration.from('P1Y2M3W'))).toBe(
-            '1y 2mo 3w',
-        );
-        expect(formatEffort(Temporal.Duration.from('PT90M'))).toBe('90min');
     });
 });
