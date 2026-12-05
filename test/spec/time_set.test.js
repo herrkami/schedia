@@ -115,12 +115,26 @@ describe('time sets in the state spec', () => {
         expect(formatState(new State(parsed))).toEqual(input);
     });
 
+    test('an inline weekly availability keeps a zone different from the state', () => {
+        const input = {
+            timeZone: 'Europe/Berlin',
+            availability: {
+                weekly: { mon: [['09:00', '17:00']] },
+                timeZone: 'America/New_York',
+            },
+            entries: [],
+        };
+        const parsed = parseState(input);
+        expect(parsed.problems).toEqual([]);
+        expect(formatState(new State(parsed))).toEqual(input);
+    });
+
     test('unknown id', () => {
         const { problems, timeSets } = parseState({
             timeSets: { a: { union: ['nope'] } },
         });
         expect(codes(problems)).toEqual(['unknown-time-set']);
-        expect(problems[0].ids).toEqual(['a']);
+        expect(problems[0].ids).toEqual(['a', 'nope']);
         expect(timeSets.has('a')).toBe(false);
     });
 
@@ -133,6 +147,7 @@ describe('time sets in the state spec', () => {
             },
         });
         expect(codes(problems)).toEqual(['invalid-spec', 'unknown-time-set']);
+        expect(problems[1].ids).toEqual(['user', 'bad']);
         expect([...timeSets.keys()]).toEqual(['fine']);
     });
 

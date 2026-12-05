@@ -21,6 +21,44 @@ describe('TimeSet', () => {
         expect(A.difference(B).intervals(...R)).toEqual([
             iv('2026-01-01T00:00Z', '2026-01-02T00:00Z'),
         ]));
+    test('difference with a subtrahend spanning two minuend Intervals', () =>
+        expect(
+            TimeSet.of([
+                iv('2026-01-01T00:00Z', '2026-01-03T00:00Z'),
+                iv('2026-01-04T00:00Z', '2026-01-06T00:00Z'),
+            ])
+                .difference(
+                    TimeSet.of([iv('2026-01-02T00:00Z', '2026-01-05T00:00Z')]),
+                )
+                .intervals(...R),
+        ).toEqual([
+            iv('2026-01-01T00:00Z', '2026-01-02T00:00Z'),
+            iv('2026-01-05T00:00Z', '2026-01-06T00:00Z'),
+        ]));
+    test('difference with several subtrahends inside one minuend', () =>
+        expect(
+            TimeSet.of([iv('2026-01-01T00:00Z', '2026-01-10T00:00Z')])
+                .difference(
+                    TimeSet.of([
+                        iv('2026-01-02T00:00Z', '2026-01-03T00:00Z'),
+                        iv('2026-01-05T00:00Z', '2026-01-06T00:00Z'),
+                    ]),
+                )
+                .intervals(...R),
+        ).toEqual([
+            iv('2026-01-01T00:00Z', '2026-01-02T00:00Z'),
+            iv('2026-01-03T00:00Z', '2026-01-05T00:00Z'),
+            iv('2026-01-06T00:00Z', '2026-01-10T00:00Z'),
+        ]));
+    test('three-way intersection', () =>
+        expect(
+            TimeSet.of([iv('2026-01-01T00:00Z', '2026-01-10T00:00Z')])
+                .intersection(
+                    TimeSet.of([iv('2026-01-03T00:00Z', '2026-01-12T00:00Z')]),
+                    TimeSet.of([iv('2026-01-02T00:00Z', '2026-01-06T00:00Z')]),
+                )
+                .intervals(...R),
+        ).toEqual([iv('2026-01-03T00:00Z', '2026-01-06T00:00Z')]));
     test('touching Intervals merge', () =>
         expect(
             TimeSet.of([
@@ -255,6 +293,18 @@ describe('TimeSet.weekly', () => {
                 [
                     iv('2026-12-07T10:00Z', '2026-12-07T11:30Z'),
                     iv('2026-12-07T12:30Z', '2026-12-07T15:00Z'),
+                ],
+            ));
+        test('take starting inside an Interval keeps the start', () =>
+            expect(office.take(at('2026-12-07T09:00Z'), hours(1), far)).toEqual(
+                [iv('2026-12-07T09:00Z', '2026-12-07T10:00Z')],
+            ));
+        test('weekly take across a DST change keeps the wall clock', () =>
+            // Fri 2026-03-27 is UTC+1, Mon 2026-03-30 is UTC+2
+            expect(office.take(at('2026-03-27T18:00Z'), hours(8), far)).toEqual(
+                [
+                    iv('2026-03-27T18:00Z', '2026-03-27T23:00Z'),
+                    iv('2026-03-30T07:00Z', '2026-03-30T10:00Z'),
                 ],
             ));
         test('take starts at the next available instant', () =>

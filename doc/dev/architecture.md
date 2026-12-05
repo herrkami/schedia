@@ -48,18 +48,18 @@ Converts between the readable, JSON-safe form and parsed entries.
 
 Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejection }`.
 
-| Code                                              | From      | When                                                                                             |
-| ------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------ |
-| `invalid-spec`                                    | facade    | an `EntrySpec`, `from`, `end`, `effort` (also with a calendar unit) or `progress` does not parse |
-| `invalid-edit`                                    | Planner   | malformed edit: unknown type, missing or wrongly typed field, calendar-unit effort               |
-| `unknown-entry`, `duplicate-entry`, `unknown-ref` | Planner   | as named                                                                                         |
-| `cycle`                                           | Planner   | `add` / `update` would create a new cycle (existing ones are load problems)                      |
-| `non-positive-effort`                             | Planner   | effort ≤ 0, also after snapping a resize (the Scheduler reports it for loaded entries)           |
-| `before-reference`                                | Planner   | a `move` / `resize` start before a `from` reference                                              |
-| `unknown-time-set`                                | spec      | a TimeSet or `availability` names an unknown or dropped TimeSet (load problem)                   |
-| `time-set-cycle`                                  | spec      | TimeSets reference each other in a cycle (load problem)                                          |
-| `no-available-time`                               | Scheduler | an effort finds no available time within 10 years (load problem)                                 |
-| `non-exact-effort`                                | Scheduler | a loaded entry has an effort in months or years (load problem)                                   |
+| Code                                              | From      | When                                                                                                                                     |
+| ------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid-spec`                                    | facade    | an `EntrySpec`, `from`, `end`, `effort` (also with a calendar unit) or `progress` does not parse                                         |
+| `invalid-edit`                                    | Planner   | malformed edit: unknown type, missing or wrongly typed field, calendar-unit effort                                                       |
+| `unknown-entry`, `duplicate-entry`, `unknown-ref` | Planner   | as named                                                                                                                                 |
+| `cycle`                                           | Planner   | `add` / `update` would create a new cycle (existing ones are load problems)                                                              |
+| `non-positive-effort`                             | Planner   | effort ≤ 0, also after snapping a resize (the Scheduler reports it for loaded entries)                                                   |
+| `before-reference`                                | Planner   | a `move` / `resize` start before a `from` reference                                                                                      |
+| `unknown-time-set`                                | spec      | a TimeSet or `availability` names an unknown or dropped TimeSet; `ids`: owner, then the unknown id (`availability`: only the unknown id) |
+| `time-set-cycle`                                  | spec      | TimeSets reference each other in a cycle (load problem)                                                                                  |
+| `no-available-time`                               | Scheduler | an effort finds no available time within 10 years (load problem)                                                                         |
+| `non-exact-effort`                                | Scheduler | a loaded entry has an effort in months or years (load problem)                                                                           |
 
 - `schedule(state)` (Scheduler): the only writer of `scheduled`. Forward only: an entry starts at the latest of its `from` bounds and `state.availability.take(start, effort, limit)` places its effort into available time, giving one ScheduledSlot per Interval used (several when it crosses unavailable time). Returns `{ changed, problems }` with problems `unknown-ref`, `missing-start`, `non-positive-effort`, `non-exact-effort`, `no-available-time` (none found within 10 years), `late` (end after an `until` bound) and `cycle`. Dependents follow a later predecessor and return to their own `from` when it moves back.
 - `snap(instant, duration, timeZone)`: calendar-aligned rounding by an ordered rule table (`snap.js`).

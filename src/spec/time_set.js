@@ -17,9 +17,9 @@ class InvalidSpec extends Error {}
 
 // `problem` is null when it was already reported.
 class Unresolved extends Error {
-    constructor(problem) {
+    constructor(reported) {
         super();
-        this.problem = problem;
+        this.problem = reported;
     }
 }
 
@@ -168,14 +168,13 @@ export function parseTimeSets(spec, timeZone) {
                 problem(
                     'unknown-time-set',
                     `timeSets.${owner}: unknown time set ${id}`,
-                    [owner],
+                    [owner, id],
                 ),
             );
         }
         const at = resolving.indexOf(id);
         if (at >= 0) {
             const members = resolving.slice(at);
-            // Members fail silently: the cycle problem covers them.
             for (const member of members) cycleMembers.add(member);
             problems.push(
                 problem(
@@ -188,13 +187,14 @@ export function parseTimeSets(spec, timeZone) {
         }
         const set = resolve(id);
         if (set) return set;
+        // Cycle members fail silently: the cycle problem covers them.
         throw new Unresolved(
             cycleMembers.has(owner)
                 ? null
                 : problem(
                       'unknown-time-set',
                       `timeSets.${owner}: uses unusable time set ${id}`,
-                      [owner],
+                      [owner, id],
                   ),
         );
     };
