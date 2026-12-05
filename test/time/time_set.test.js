@@ -124,10 +124,11 @@ describe('TimeSet.weekly', () => {
             )[0],
         ).toEqual(iv('2026-03-30T07:00Z', '2026-03-30T10:30Z')));
     test('no horizon', () => {
-        expect(office.contains(at('2126-12-09T09:00Z'))).toBe(true); // a Monday 10:00 Berlin
-        expect(office.contains(at('1926-12-06T09:00Z'))).toBe(true); // a Monday 10:00 Berlin
+        // both are a Monday 10:00 Berlin
+        expect(office.contains(at('2126-12-09T09:00Z'))).toBe(true);
+        expect(office.contains(at('1926-12-06T09:00Z'))).toBe(true);
     });
-    test('a Monday interval starting before the range is clipped', () =>
+    test('Interval clipped to the range', () =>
         expect(
             office.intervals(at('2026-12-07T10:00Z'), at('2026-12-07T12:00Z')),
         ).toEqual([iv('2026-12-07T10:00Z', '2026-12-07T11:30Z')]));
@@ -150,9 +151,80 @@ describe('TimeSet.weekly', () => {
         const days = { mon: [['09:00', '10:00']] };
         const set = TimeSet.weekly(days, 'UTC');
         expect(set.op).toBe('weekly');
-        expect(set.args[0].days).toBe(days);
+        expect(set.args[0].days).toEqual(days);
         expect(set.args[0].timeZone).toBe('UTC');
     });
+    test('mutating the input afterwards changes nothing', () => {
+        const days = { mon: [['09:00', '10:00']] };
+        const set = TimeSet.weekly(days, 'UTC');
+        days.mon[0][1] = '99:99';
+        days.xyz = [];
+        expect(set.args[0].days).toEqual({ mon: [['09:00', '10:00']] });
+        expect(Object.isFrozen(set.args[0].days.mon[0])).toBe(true);
+        expect(
+            set.intervals(at('2026-12-07T00:00Z'), at('2026-12-08T00:00Z')),
+        ).toEqual([iv('2026-12-07T09:00Z', '2026-12-07T10:00Z')]);
+    });
+    test.each([
+        [null],
+        [undefined],
+        ['mon'],
+        [[]],
+        [{ mon: '09:00' }],
+        [{ mon: [null] }],
+        [{ mon: ['09:00'] }],
+        [{ mon: [['09:00']] }],
+        [{ mon: [['09:00', 10]] }],
+        [{ mon: [['09:00', '10:00', '11:00']] }],
+        [{ mon: [['24:00', '25:00']] }],
+    ])('malformed days %j throws RangeError', (days) =>
+        expect(() => TimeSet.weekly(days, 'UTC')).toThrow(RangeError),
+    );
+    test('invalid time zone throws', () =>
+        expect(() => TimeSet.weekly({}, 'Mars/Base')).toThrow(RangeError));
+    describe('DST in Europe/Berlin', () => {
+        const berlin = (range, day = 'sun') =>
+            TimeSet.weekly({ [day]: [range] }, 'Europe/Berlin');
+        const spring = [at('2026-03-29T00:00Z'), at('2026-03-30T00:00Z')];
+        const autumn = [at('2026-10-24T22:00Z'), at('2026-10-26T00:00Z')];
+
+        test('range inside the spring gap has no Interval', () =>
+            expect(berlin(['02:30', '03:30']).intervals(...spring)).toEqual(
+                [],
+            ));
+        test('range starting in the spring gap starts at the shifted time', () =>
+            // 02:30 does not exist; 'compatible' reads it as 03:30 (+02:00)
+            expect(berlin(['02:30', '04:00']).intervals(...spring)).toEqual([
+                iv('2026-03-29T01:30Z', '2026-03-29T02:00Z'),
+            ]));
+        test('range across the autumn fold starts at the earlier occurrence', () =>
+            expect(berlin(['02:00', '04:00']).intervals(...autumn)).toEqual([
+                iv('2026-10-25T00:00Z', '2026-10-25T03:00Z'),
+            ]));
+        test("'24:00' on a DST day spans 23 h or 25 h", () => {
+            const day = ['00:00', '24:00'];
+            expect(
+                berlin(day).intervals(
+                    at('2026-03-28T00:00Z'),
+                    at('2026-03-30T00:00Z'),
+                ),
+            ).toEqual([iv('2026-03-28T23:00Z', '2026-03-29T22:00Z')]);
+            expect(
+                berlin(day).intervals(
+                    at('2026-10-24T00:00Z'),
+                    at('2026-10-26T00:00Z'),
+                ),
+            ).toEqual([iv('2026-10-24T22:00Z', '2026-10-25T23:00Z')]);
+        });
+    });
+    test('local date differs from the UTC date of the range', () =>
+        // Sunday 23:30Z is Monday 00:30 in Berlin
+        expect(
+            TimeSet.weekly(
+                { mon: [['00:00', '01:00']] },
+                'Europe/Berlin',
+            ).intervals(at('2026-12-06T23:30Z'), at('2026-12-07T00:00Z')),
+        ).toEqual([iv('2026-12-06T23:30Z', '2026-12-07T00:00Z')]));
     test('weekly combines with Interval lists', () => {
         const christmas = TimeSet.of([
             iv('2026-12-24T23:00Z', '2026-12-27T23:00Z'),

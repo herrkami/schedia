@@ -63,35 +63,56 @@ function differenceOfIntervals(a, b) {
     return out;
 }
 
-const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const WALL_CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const minutesOfDay = (hhmm) => {
     const [hour, minute] = hhmm.split(':').map(Number);
     return hour * 60 + minute;
 };
 
-function validateWeekly(days, timeZone) {
+const isWallClock = (value, allow24) =>
+    typeof value === 'string' &&
+    (WALL_CLOCK.test(value) || (allow24 && value === '24:00'));
+
+// Returns a deep-frozen copy so later mutation cannot bypass the checks.
+function validatedWeekly(days, timeZone) {
     if (!isValidTimeZone(timeZone)) {
         throw new RangeError(`Invalid time zone ${timeZone}`);
     }
-    for (const [key, ranges] of Object.entries(days)) {
-        if (!WEEKDAY_KEYS.includes(key)) {
-            throw new RangeError(`Unknown weekday ${key}`);
-        }
-        for (const [start, end] of ranges) {
-            if (
-                !WALL_CLOCK.test(start) ||
-                !(WALL_CLOCK.test(end) || end === '24:00')
-            ) {
-                throw new RangeError(`Invalid time range ${start}-${end}`);
-            }
-            if (minutesOfDay(end) <= minutesOfDay(start)) {
-                throw new RangeError(
-                    `Time range ${start}-${end} must end after it starts`,
-                );
-            }
-        }
+    if (days === null || typeof days !== 'object' || Array.isArray(days)) {
+        throw new RangeError('Weekly days must be an object');
     }
+    const copy = {};
+    for (const [key, ranges] of Object.entries(days)) {
+        if (!DAY_KEYS.includes(key)) {
+            throw new RangeError(`Unknown day ${key}`);
+        }
+        if (!Array.isArray(ranges)) {
+            throw new RangeError(`Ranges of ${key} must be an array`);
+        }
+        copy[key] = Object.freeze(
+            ranges.map((range) => {
+                if (
+                    !Array.isArray(range) ||
+                    range.length !== 2 ||
+                    !isWallClock(range[0], false) ||
+                    !isWallClock(range[1], true)
+                ) {
+                    throw new RangeError(
+                        `Invalid time range ${JSON.stringify(range)}`,
+                    );
+                }
+                const [start, end] = range;
+                if (minutesOfDay(end) <= minutesOfDay(start)) {
+                    throw new RangeError(
+                        `Time range ${start}-${end} must end after it starts`,
+                    );
+                }
+                return Object.freeze([start, end]);
+            }),
+        );
+    }
+    return Object.freeze(copy);
 }
 
 const operands = (set, from, to) =>
@@ -116,7 +137,7 @@ const EVALUATORS = {
             Temporal.PlainDate.compare(date, last) <= 0;
             date = date.add({ days: 1 })
         ) {
-            for (const [start, end] of days[WEEKDAY_KEYS[date.dayOfWeek - 1]] ??
+            for (const [start, end] of days[DAY_KEYS[date.dayOfWeek - 1]] ??
                 []) {
                 intervals.push({
                     start: wallClockInstant(date, start, timeZone),
@@ -172,8 +193,9 @@ export class TimeSet {
      * @throws {RangeError} on an unknown day, malformed time, empty range or invalid zone
      */
     static weekly(days, timeZone) {
-        validateWeekly(days, timeZone);
-        return new TimeSet('weekly', [{ days, timeZone }]);
+        return new TimeSet('weekly', [
+            Object.freeze({ days: validatedWeekly(days, timeZone), timeZone }),
+        ]);
     }
 
     union(...others) {

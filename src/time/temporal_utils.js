@@ -62,14 +62,14 @@ export function toInstant(pdt, timeZone) {
     return pdt.toZonedDateTime(timeZone).toInstant();
 }
 
-/** @returns {Temporal.PlainDate} the date of instant on the wall clock of timeZone */
 export function localDate(instant, timeZone) {
     return instant.toZonedDateTimeISO(timeZone).toPlainDate();
 }
 
 /**
  * Instant of a wall-clock time on a date; '24:00' is the next date's midnight.
- * A time skipped by a DST change shifts forward ('compatible').
+ * A time skipped by a DST change shifts forward; a repeated time takes
+ * its earlier occurrence ('compatible').
  * @param {Temporal.PlainDate} date
  * @param {string} hhmm 'HH:MM'
  * @param {string} timeZone
