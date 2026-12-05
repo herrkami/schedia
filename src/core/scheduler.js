@@ -149,6 +149,47 @@ function placePlanned(state, entry, planned, limits) {
 }
 
 /**
+ * Places an entry's PlannedSlots one after another: those with `from` first
+ * to last, none starting before the previous one ends; those without `from`
+ * last to first, none ending after the next one starts.
+ * @param {(planned: object) => object} limitsOf placement limits of one
+ *   PlannedSlot before the sequence is applied
+ * @returns {{ scheduled: object[], problems: object[] }}
+ */
+function placeSequentially(state, entry, limitsOf) {
+    const placements = new Map();
+    const lastEnd = (placement) => placement?.scheduled.at(-1)?.end;
+    const firstStart = (placement) => placement?.scheduled[0]?.start;
+    let previous;
+    for (const planned of entry.planned) {
+        if (planned.from.length === 0) continue;
+        const limits = limitsOf(planned);
+        const earliestStart = latestOf([
+            limits.earliestStart,
+            lastEnd(previous),
+        ]);
+        previous = placePlanned(state, entry, planned, {
+            ...limits,
+            earliestStart,
+        });
+        placements.set(planned, previous);
+    }
+    let next;
+    for (const planned of [...entry.planned].reverse()) {
+        if (planned.from.length > 0) continue;
+        const limits = limitsOf(planned);
+        const latestEnd = earliestOf([limits.latestEnd, firstStart(next)]);
+        next = placePlanned(state, entry, planned, { ...limits, latestEnd });
+        placements.set(planned, next);
+    }
+    const ordered = entry.planned.map((planned) => placements.get(planned));
+    return {
+        scheduled: ordered.flatMap((placement) => placement.scheduled),
+        problems: ordered.flatMap((placement) => placement.problems),
+    };
+}
+
+/**
  * Resolves bounds against the entries placed so far in one pass; a
  * reference to an entry not yet placed is unusable. Reports bound problems
  * to `problems` unless it is null.
@@ -210,31 +251,24 @@ function scheduleForward(state, sequence, problems) {
     const timing = new Map();
     const resolver = boundResolver(state, problems);
     inReferenceOrder(sequence, resolver, (entry) => {
-        const scheduled = [];
         for (const planned of entry.planned) {
             const until = planned.until.map((bound) => ({
                 bound,
                 instant: resolver.resolve(entry, bound),
             }));
             const ownLatestEnd = earliestOf(until.map((u) => u.instant));
-            const plannedTiming = {
+            timing.set(planned.id, {
                 earliestStart: latestOf(
                     planned.from.map((bound) => resolver.resolve(entry, bound)),
                 ),
                 until,
                 ownLatestEnd,
                 latestEnd: ownLatestEnd,
-            };
-            timing.set(planned.id, plannedTiming);
-            const placement = placePlanned(
-                state,
-                entry,
-                planned,
-                plannedTiming,
-            );
-            scheduled.push(...placement.scheduled);
+            });
         }
-        entry.scheduled = scheduled;
+        entry.scheduled = placeSequentially(state, entry, (planned) =>
+            timing.get(planned.id),
+        ).scheduled;
     });
     return timing;
 }
@@ -308,7 +342,7 @@ function placeFinal(state, sequence, timing, problems) {
     inReferenceOrder(sequence, resolver, (entry) => {
         const resolveAll = (bounds) =>
             bounds.map((bound) => resolver.resolve(entry, bound));
-        const scheduled = [];
+        const finalLimits = new Map();
         for (const planned of entry.planned) {
             const plannedTiming = timing.get(planned.id);
             plannedTiming.earliestStart = latestOf(resolveAll(planned.from));
@@ -322,15 +356,17 @@ function placeFinal(state, sequence, timing, problems) {
             } else if (plannedTiming.ownLatestEnd) {
                 latestEnd = plannedTiming.latestEnd;
             }
-            const placement = placePlanned(state, entry, planned, {
+            finalLimits.set(planned, {
                 earliestStart: plannedTiming.earliestStart,
                 latestEnd,
                 until: plannedTiming.until,
             });
-            scheduled.push(...placement.scheduled);
-            problems.push(...placement.problems);
         }
-        entry.scheduled = scheduled;
+        const placement = placeSequentially(state, entry, (planned) =>
+            finalLimits.get(planned),
+        );
+        entry.scheduled = placement.scheduled;
+        problems.push(...placement.problems);
     });
 }
 

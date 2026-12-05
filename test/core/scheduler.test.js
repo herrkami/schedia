@@ -904,4 +904,40 @@ describe('schedule latest end and slack', () => {
             'unknown-ref',
         ]);
     });
+
+    describe('PlannedSlots of one entry', () => {
+        test('an entry without from places its PlannedSlots back to back', () => {
+            const { state } = run([
+                twoPlanned('X', [
+                    { effort: 'P1D', until: [day('03-10')] },
+                    { effort: 'P1D', until: [day('03-10')] },
+                ]),
+            ]);
+            expect(
+                state
+                    .entry('X')
+                    .scheduled.map((s) => [s.start, s.end].map(String)),
+            ).toEqual([
+                [day('03-08').toString(), day('03-09').toString()],
+                [day('03-09').toString(), day('03-10').toString()],
+            ]);
+        });
+
+        test('an entry with from starts a PlannedSlot after the previous one', () => {
+            const { state } = run([
+                twoPlanned('X', [
+                    { effort: 'P2D', from: [day('03-01')] },
+                    { effort: 'P1D', from: [day('03-02')] },
+                ]),
+            ]);
+            expect(
+                state
+                    .entry('X')
+                    .scheduled.map((s) => [s.start, s.end].map(String)),
+            ).toEqual([
+                [day('03-01').toString(), day('03-03').toString()],
+                [day('03-03').toString(), day('03-04').toString()],
+            ]);
+        });
+    });
 });
