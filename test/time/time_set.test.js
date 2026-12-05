@@ -418,10 +418,18 @@ describe('TimeSet.takeBefore', () => {
             ),
         ).toBeNull();
     });
-    test('takeBefore of nothing is empty', () =>
+    test('a zero amount takes nothing', () =>
         expect(
             TimeSet.always.takeBefore(at('2026-01-01T00:00Z'), hours(0), early),
         ).toEqual([]));
+    test('fills the limit exactly', () =>
+        expect(
+            TimeSet.always.takeBefore(
+                at('2026-01-03T00:00Z'),
+                hours(48),
+                at('2026-01-01T00:00Z'),
+            ),
+        ).toEqual([iv('2026-01-01T00:00Z', '2026-01-03T00:00Z')]));
     test('joins Intervals across chunk boundaries', () =>
         expect(
             TimeSet.always.takeBefore(

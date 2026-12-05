@@ -32,9 +32,9 @@ function randomState(random) {
     const count = 1 + Math.floor(random() * 8);
     const ids = Array.from({ length: count }, (_, i) => `E${i}`);
     const minutes = (range) => Math.round((random() * 2 - 1) * range);
-    const randomBound = (selfId) => {
+    const randomBound = () => {
         if (random() < 0.3) return BASE.add({ minutes: minutes(10 * 24 * 60) });
-        const ref = random() < 0.1 ? 'missing' : pick([...ids, selfId]);
+        const ref = random() < 0.1 ? 'missing' : pick(ids);
         const bound = { ref, at: pick(['start', 'end']) };
         if (random() < 0.6)
             bound.offset = Temporal.Duration.from({
@@ -42,25 +42,27 @@ function randomState(random) {
             });
         return bound;
     };
-    const bounds = (selfId) =>
-        Array.from({ length: Math.floor(random() * 3) }, () =>
-            randomBound(selfId),
-        );
+    const bounds = () =>
+        Array.from({ length: Math.floor(random() * 3) }, randomBound);
     const entries = ids.map((id) => {
         const kind = pick(['task', 'task', 'group', 'milestone']);
-        const effort =
-            kind === 'task'
-                ? Temporal.Duration.from({
-                      minutes: 1 + Math.floor(random() * 3 * 24 * 60),
-                  })
-                : new Temporal.Duration();
+        const plannedCount = kind === 'task' && random() < 0.3 ? 2 : 1;
+        const planned = Array.from({ length: plannedCount }, (_, index) => ({
+            id: `${id}#${index}`,
+            effort:
+                kind === 'task'
+                    ? Temporal.Duration.from({
+                          minutes: 1 + Math.floor(random() * 3 * 24 * 60),
+                      })
+                    : new Temporal.Duration(),
+            from: bounds(),
+            until: bounds(),
+        }));
         return {
             id,
             name: id,
             kind,
-            planned: [
-                { id: `${id}#0`, effort, from: bounds(id), until: bounds(id) },
-            ],
+            planned,
             scheduled: [],
             latestEnd: null,
             slack: null,
