@@ -149,7 +149,10 @@ export function parseEntry(spec, timeZone) {
 
     if (isEffortless(kind) && slotSpecs.length !== 1) {
         return {
-            problem: invalid(id, `planned: a ${kind} has exactly one slot`),
+            problem: invalid(
+                id,
+                `planned: a ${kind} needs exactly one entry in planned`,
+            ),
         };
     }
     const planned = [];

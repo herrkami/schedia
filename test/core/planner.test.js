@@ -66,6 +66,31 @@ describe('Planner', () => {
         });
     });
 
+    test('group and milestone need one PlannedSlot with zero effort', () => {
+        const { planner } = setup();
+        const milestone = parseEntry(
+            { id: 'M', kind: 'milestone', until: '2026-03-09' },
+            'UTC',
+        ).entry;
+        const [slot] = milestone.planned;
+        const bad = [
+            [{ ...slot, effort: Temporal.Duration.from('PT1H') }],
+            [{ ...slot, effort: Temporal.Duration.from('-PT1H') }],
+            [slot, { ...slot, id: 'M#1' }],
+        ];
+        for (const planned of bad) {
+            expect(
+                planner.apply({
+                    type: 'add',
+                    entry: { ...milestone, planned },
+                }),
+            ).toMatchObject({
+                granted: false,
+                rejection: { code: 'invalid-edit', ids: ['M'] },
+            });
+        }
+    });
+
     test('update cannot change the id', () => {
         const { state, planner } = setup();
         planner.apply({

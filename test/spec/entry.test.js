@@ -260,6 +260,50 @@ describe('parseEntry problems', () => {
     });
 });
 
+describe('formatEntry', () => {
+    test.each([
+        { id: 'B', from: ['2026-03-05', 'A.end'], effort: '5d' },
+        { id: 'B', from: '2026-03-05', until: '2026-03-20', effort: '5d' },
+        {
+            id: 'B',
+            name: 'Review',
+            progress: 40,
+            display: { color: 'red' },
+            planned: [
+                { from: '2026-03-05', effort: '2d' },
+                {
+                    from: ['2026-03-12', 'A.start'],
+                    until: '2026-03-20',
+                    effort: '1d 2h',
+                },
+            ],
+        },
+    ])('round-trips canonical %#', (spec) => {
+        expect(roundTrip(spec)).toEqual(spec);
+    });
+
+    test('effort is not balanced', () => {
+        const spec = { id: 'B', from: '2026-03-05', effort: 'PT120H' };
+        expect(roundTrip(spec).effort).toBe('120h');
+    });
+
+    test('shows a changed start and keeps references', () => {
+        const entry = parse({
+            id: 'B',
+            from: ['2026-03-05', 'A.end'],
+            effort: '5d',
+        });
+        entry.planned[0].from[0] = at('2026-03-09T00:00:00Z');
+        expect(formatEntry(entry, tz).from).toEqual(['2026-03-09', 'A.end']);
+    });
+
+    test('shows a changed effort', () => {
+        const entry = parse({ id: 'B', from: '2026-03-05', effort: '5d' });
+        entry.planned[0].effort = Temporal.Duration.from('P2DT3H');
+        expect(formatEntry(entry, tz).effort).toBe('2d 3h');
+    });
+});
+
 describe('ids, offsets and kinds', () => {
     test.each(['task-0', 'uuid_1-2', 'A9'])('id %s is accepted', (id) => {
         expect(parse({ id, from: '2026-03-05', effort: '1d' }).id).toBe(id);

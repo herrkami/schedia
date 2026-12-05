@@ -163,12 +163,22 @@ export class Planner {
                 [entry.id],
             );
         }
-        if (
-            entry.planned.length === 0 ||
-            (entry.kind === 'task' &&
-                entry.planned.some((planned) => planned.effort.sign <= 0))
+        if (entry.kind === 'task') {
+            if (
+                entry.planned.length === 0 ||
+                entry.planned.some((planned) => planned.effort.sign <= 0)
+            ) {
+                return this.#nonPositive(entry.id);
+            }
+        } else if (
+            entry.planned.length !== 1 ||
+            entry.planned[0].effort.sign !== 0
         ) {
-            return this.#nonPositive(entry.id);
+            return reject(
+                'invalid-edit',
+                `invalid edit: a ${entry.kind} needs exactly one PlannedSlot with zero effort`,
+                [entry.id],
+            );
         }
         if (previous) state.replace(entry);
         else state.add(entry);
