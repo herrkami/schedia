@@ -50,7 +50,7 @@ export default class Grid {
         };
 
         // Tracked elements for lifecycle management
-        this._elements = []; // { epochMs, el }
+        this._elements = []; // { epochMs, endMs?, shadeKind?, el }; endMs and shadeKind only on shades
         this._highlightLabels = new Map(); // highlight index -> label element
     }
 
@@ -432,11 +432,11 @@ export default class Grid {
         endDate,
         { classes, fill, highlightIndex },
     ) {
-        const touching = this._elements.filter(
+        const sameKind = this._elements.filter(
             (item) => item.shadeKind === kind,
         );
         const { from, to } = mergedShadeRange(
-            touching,
+            sameKind,
             startDate.epochMilliseconds,
             endDate.epochMilliseconds,
         );
