@@ -99,6 +99,7 @@ State gains `timeSets: Map<id, TimeSet>` and `availability: TimeSet` (resolved, 
 - Problems, all `invalid-spec` except where named: malformed TimeSetSpec, unknown id (`unknown-time-set`), reference cycle among TimeSets (`time-set-cycle`), `availability` naming an unknown id. A broken TimeSet is dropped; a broken `availability` falls back to `always`.
 - `formatState` writes `timeSets` and `availability` back in the same form (round trip), omitting them when absent.
 - No `exceptions` sugar: `difference` covers it.
+- **`until` becomes exclusive**, like Interval ends: `until: '2026-12-26'` is the start of December 26. This replaces step 1's inclusive-date rule (`parseUntil` / `formatUntil` go); a date-only `until` in existing specs needs one day added.
 
 ## Scheduler
 
