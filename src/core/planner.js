@@ -5,6 +5,7 @@ import {
     nanosecondsBetween,
 } from '../time/temporal_utils.js';
 import { resolveReference } from './propagators.js';
+import { describeBound } from './scheduler.js';
 import { snap } from './snap.js';
 import { State, plannedSpan, referencesOf } from './state.js';
 
@@ -262,7 +263,7 @@ export class Planner {
             if (limit && Temporal.Instant.compare(start, limit) < 0) {
                 return reject(
                     'before-reference',
-                    `${id} cannot start before ${bound.ref}.${bound.at}`,
+                    `${id} cannot start before ${describeBound(bound, this.state.timeZone)}`,
                     [id, bound.ref],
                 );
             }
@@ -278,7 +279,9 @@ export class Planner {
     }
 
     // Sets planned[0] to the available time between the new start and end;
-    // the given instants are snapped.
+    // the given instants are snapped. The dragged edge moves: an entry placed
+    // as late as possible keeps no `from` and takes a new end as its fixed
+    // `until`.
     #resize(entry, { id, from, end }) {
         if (entry.kind !== 'task') {
             return reject(
@@ -302,6 +305,15 @@ export class Planner {
         const newEnd = end ? this.snap(end) : span.end;
         const effort = this.state.availability.measure(newStart, newEnd);
         if (effort.sign <= 0) return this.#nonPositive(id);
+        if (firstPlanned.from.length === 0) {
+            const until = end
+                ? withFixed(firstPlanned.until, newEnd)
+                : firstPlanned.until;
+            this.state.replace(
+                withFirstPlanned(entry, { ...firstPlanned, effort, until }),
+            );
+            return grant(id);
+        }
         if (from === undefined) {
             this.state.replace(
                 withFirstPlanned(entry, { ...firstPlanned, effort }),

@@ -72,11 +72,11 @@ describe('Planner', () => {
             { id: 'M', kind: 'milestone', until: '2026-03-09' },
             'UTC',
         ).entry;
-        const [slot] = milestone.planned;
+        const [onlyPlanned] = milestone.planned;
         const bad = [
-            [{ ...slot, effort: Temporal.Duration.from('PT1H') }],
-            [{ ...slot, effort: Temporal.Duration.from('-PT1H') }],
-            [slot, { ...slot, id: 'M#1' }],
+            [{ ...onlyPlanned, effort: Temporal.Duration.from('PT1H') }],
+            [{ ...onlyPlanned, effort: Temporal.Duration.from('-PT1H') }],
+            [onlyPlanned, { ...onlyPlanned, id: 'M#1' }],
         ];
         for (const planned of bad) {
             expect(
@@ -320,6 +320,48 @@ describe('Planner kinds and offsets', () => {
         expect(planned.until.map(String)).toEqual(['2026-03-12T00:00:00Z']);
     });
 
+    test('resize-right of an entry without from moves its until', () => {
+        const { state, planner } = kindSetup({
+            id: 'C',
+            until: '2026-03-10',
+            effort: '2d',
+        });
+        expect(
+            planner.apply({
+                type: 'resize',
+                id: 'C',
+                end: at('2026-03-12T00:00Z'),
+            }).granted,
+        ).toBe(true);
+        const [planned] = state.entry('C').planned;
+        expect(planned.from).toEqual([]);
+        expect(planned.until.map(String)).toEqual(['2026-03-12T00:00:00Z']);
+        expect(String(planned.effort)).toBe('P4D');
+        schedule(state);
+        expect(String(state.entry('C').scheduled[0].start)).toBe(
+            '2026-03-08T00:00:00Z',
+        );
+    });
+
+    test('resize-left of an entry without from keeps its until', () => {
+        const { state, planner } = kindSetup({
+            id: 'C',
+            until: '2026-03-10',
+            effort: '2d',
+        });
+        expect(
+            planner.apply({
+                type: 'resize',
+                id: 'C',
+                from: at('2026-03-07T00:00Z'),
+            }).granted,
+        ).toBe(true);
+        const [planned] = state.entry('C').planned;
+        expect(planned.from).toEqual([]);
+        expect(planned.until.map(String)).toEqual(['2026-03-10T00:00:00Z']);
+        expect(String(planned.effort)).toBe('P3D');
+    });
+
     test('move of an unscheduled entry without from is rejected', () => {
         const state = new State();
         state.replaceAll([
@@ -379,7 +421,11 @@ describe('Planner kinds and offsets', () => {
         planner.setSnap(Temporal.Duration.from('PT1H'));
         expect(planner.apply(move('B', '2026-03-04T12:00Z'))).toMatchObject({
             granted: false,
-            rejection: { code: 'before-reference', ids: ['B', 'A'] },
+            rejection: {
+                code: 'before-reference',
+                message: 'B cannot start before A.end + 1d',
+                ids: ['B', 'A'],
+            },
         });
         expect(planner.apply(move('B', '2026-03-05T00:00Z')).granted).toBe(
             true,
