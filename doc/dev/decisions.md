@@ -279,5 +279,5 @@ The library's CSS is not wrapped in `@layer`.
 `{ union: ['office', { intervals: [...] }] }` is valid, and `availability` takes the same ref. `formatTimeSets` writes an operand by id when it is a named TimeSet (found by identity) and inline otherwise. `always` and `never` are reserved and cannot name a TimeSet.
 
 - Why: a TimeSet built in code (`office.union(TimeSet.of(...))`) has unnamed operands that must still export; refs make the format total.
-- A TimeSet using a broken or cyclic one is dropped with its own `unknown-time-set` problem; the members of a cycle share one `time-set-cycle` problem.
+- The members of a cycle are dropped with one shared `time-set-cycle` problem. A TimeSet using a dropped one (broken or in a cycle) that is not itself a member is dropped with its own `unknown-time-set` problem.
 - Rejected: ids only (an unnamed operand could not be exported); auto-naming unnamed operands (invents ids the user never wrote).

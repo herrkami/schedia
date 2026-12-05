@@ -14,6 +14,15 @@ const isRecord = (value) =>
     value !== null && typeof value === 'object' && !Array.isArray(value);
 
 class InvalidSpec extends Error {}
+
+// `problem` is null when it was already reported.
+class Unresolved extends Error {
+    constructor(problem) {
+        super();
+        this.problem = problem;
+    }
+}
+
 const reject = (message) => {
     throw new InvalidSpec(message);
 };
@@ -83,13 +92,6 @@ function buildTimeSet(spec, timeZone, parseRef) {
     }
 }
 
-class Unresolved extends Error {
-    constructor(problemOrNull) {
-        super();
-        this.problem = problemOrNull;
-    }
-}
-
 function parseRefWith(ref, timeZone, lookupNamed) {
     if (typeof ref === 'string') {
         return BUILT_IN.get(ref) ?? lookupNamed(ref);
@@ -100,17 +102,18 @@ function parseRefWith(ref, timeZone, lookupNamed) {
 }
 
 /**
- * Resolves a ref against already parsed named TimeSets.
+ * Resolves a ref against already parsed named TimeSets; `context` prefixes messages.
  * @returns {{set: TimeSet}|{problem: object}}
  */
-export function parseTimeSetRef(ref, timeSets, timeZone) {
+export function parseTimeSetRef(ref, timeSets, timeZone, context) {
     const lookupNamed = (id) => {
         const set = timeSets.get(id);
         if (!set) {
             throw new Unresolved(
                 problem(
                     'unknown-time-set',
-                    `availability: unknown time set ${id}`,
+                    `${context}: unknown time set ${id}`,
+                    [id],
                 ),
             );
         }
@@ -123,7 +126,7 @@ export function parseTimeSetRef(ref, timeSets, timeZone) {
             return {
                 problem: problem(
                     'invalid-spec',
-                    `availability: ${error.message}`,
+                    `${context}: ${error.message}`,
                 ),
             };
         }
@@ -172,6 +175,7 @@ export function parseTimeSets(spec, timeZone) {
         const at = resolving.indexOf(id);
         if (at >= 0) {
             const members = resolving.slice(at);
+            // Members fail silently: the cycle problem covers them.
             for (const member of members) cycleMembers.add(member);
             problems.push(
                 problem(

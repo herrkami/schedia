@@ -95,6 +95,26 @@ describe('time sets in the state spec', () => {
         expect(formatState(new State(parsed))).toEqual(input);
     });
 
+    test('intersection and an inline difference round trip', () => {
+        const input = {
+            timeSets: {
+                a: { intervals: [['2026-01-01', '2026-01-05']] },
+                b: { intervals: [['2026-01-03', '2026-01-08']] },
+                both: { intersection: ['a', 'b'] },
+            },
+            availability: {
+                difference: [
+                    'both',
+                    { intervals: [['2026-01-04', '2026-01-05']] },
+                ],
+            },
+            entries: [],
+        };
+        const parsed = parseState(input);
+        expect(parsed.problems).toEqual([]);
+        expect(formatState(new State(parsed))).toEqual(input);
+    });
+
     test('unknown id', () => {
         const { problems, timeSets } = parseState({
             timeSets: { a: { union: ['nope'] } },
@@ -146,6 +166,7 @@ describe('time sets in the state spec', () => {
         const parsed = parseState({ availability: 'nope' });
         expect(parsed.availability).toBe(TimeSet.always);
         expect(codes(parsed.problems)).toEqual(['unknown-time-set']);
+        expect(parsed.problems[0].ids).toEqual(['nope']);
     });
 
     test('availability naming a dropped TimeSet falls back to always', () => {

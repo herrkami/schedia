@@ -41,7 +41,12 @@ export function parseState(spec) {
     problems.push(...parsedSets.problems);
     let availability = TimeSet.always;
     if (spec.availability !== undefined) {
-        const parsed = parseTimeSetRef(spec.availability, timeSets, timeZone);
+        const parsed = parseTimeSetRef(
+            spec.availability,
+            timeSets,
+            timeZone,
+            'availability',
+        );
         if (parsed.set) availability = parsed.set;
         else problems.push(parsed.problem);
     }
