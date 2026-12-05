@@ -2,11 +2,10 @@ import { $, createSVG, animateSVG } from './svg_utils';
 import { scheduledEnd, scheduledStart } from '../core/index.js';
 import { progressAt, progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
-import { isCritical, lateness, slackLine } from './slack.js';
+import { isCritical, lateness, overdueFrom, slackLine } from './slack.js';
 import { formatDuration } from '../time/temporal_utils.js';
 
 const GROUP_BAR_HEIGHT_RATIO = 0.3;
-const MARK_GAP = 5;
 
 /**
  * Swaps the classes `previous` for those in the space-separated `next`.
@@ -293,13 +292,14 @@ export default class Bar {
     }
 
     /**
-     * Slack line and late marker at the bar's rest position, behind the bar,
-     * and the `critical` class.
+     * Slack line at the bar's rest position, behind the bar, the overdue
+     * shade and the `critical` class.
      */
     drawSchedulingMarks() {
         const { entry } = this;
         this.$marks?.remove();
-        this.$late_marker = null;
+        this.$overdue?.remove();
+        this.$overdue = null;
         this.$marks = createSVG('g', { class: 'scheduling-marks' });
         this.bar_group.prepend(this.$marks);
         this.group.classList.toggle(
@@ -308,7 +308,6 @@ export default class Bar {
         );
         if (entry.display.invalid) return;
 
-        const rest = shapeBox(entry.kind, this.barRect());
         const bottomY = this.getY() + this.getHeight() - 1;
         const line = slackLine(entry, (instant) =>
             this.chart.viewport.dateToX(instant),
@@ -322,18 +321,53 @@ export default class Bar {
                 append_to: this.$marks,
             });
         }
+        this.drawOverdue();
+    }
 
-        const late = lateness(entry);
-        if (!late) return;
-        this.$late_marker = createSVG('text', {
-            x: rest.x + rest.width + MARK_GAP,
-            y: this.getY() + this.getHeight() / 2,
-            class: 'late-marker',
-            append_to: this.$marks,
+    /**
+     * Shades the bar from its latestEnd to its end, the time it is overdue.
+     * The bound stays put while the bar is dragged; the shade follows the end.
+     */
+    drawOverdue() {
+        const from = overdueFrom(this.entry);
+        if (!from) return;
+        const x = this.chart.viewport.dateToX(from);
+        const { y, height } = this.barRect();
+        this.$overdue = createSVG('g', { class: 'overdue' });
+        (this.$bar_progress ?? this.$bar).after(this.$overdue);
+        createSVG('rect', {
+            x,
+            y,
+            width: 0,
+            height,
+            class: 'overdue-shade',
+            append_to: this.$overdue,
         });
-        this.$late_marker.textContent = '!';
-        createSVG('title', { append_to: this.$late_marker }).textContent =
-            `${formatDuration(late, { shortForm: true })} late`;
+        createSVG('line', {
+            x1: x,
+            x2: x,
+            y1: y,
+            y2: y + height,
+            class: 'overdue-bound',
+            append_to: this.$overdue,
+        });
+        const late = lateness(this.entry);
+        if (late) {
+            createSVG('title', { append_to: this.$overdue }).textContent =
+                `${formatDuration(late, { shortForm: true })} late`;
+        }
+        this.updateOverdue();
+    }
+
+    updateOverdue() {
+        const shade = this.$overdue?.querySelector('.overdue-shade');
+        if (!shade) return;
+        const box = this.shape();
+        const endX =
+            this.entry.kind === 'milestone'
+                ? box.x + box.width / 2
+                : box.x + box.width;
+        shade.setAttribute('width', Math.max(0, endX - shade.getX()));
     }
 
     gapIntervals() {
@@ -539,6 +573,7 @@ export default class Bar {
         this.updateLabelPosition();
         this.updateHandlePosition();
         this.updateProgressBarPosition();
+        this.updateOverdue();
         this.drawGaps();
         const rest = this.barRect();
         this.$gaps?.setAttribute(
@@ -569,13 +604,7 @@ export default class Bar {
 
         const padding = 5;
         const shape = this.shape();
-        const afterBarX =
-            shape.x +
-            shape.width +
-            padding +
-            (this.$late_marker
-                ? this.$late_marker.getBBox().width + MARK_GAP
-                : 0);
+        const afterBarX = shape.x + shape.width + padding;
         const imageSize = this.getHeight() - 5;
         const xOffsetLabelImg = imageSize + 10;
         const labelWidth = label.getBBox().width;

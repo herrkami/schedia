@@ -18,3 +18,11 @@ export function isCritical(entry) {
 export function lateness(entry) {
     return entry.slack?.sign < 0 ? entry.slack.negated() : null;
 }
+
+/** The entry's latestEnd when its last ScheduledSlot ends after it, else null. */
+export function overdueFrom(entry) {
+    const end = scheduledEnd(entry);
+    const { latestEnd } = entry;
+    if (!end || !latestEnd) return null;
+    return Temporal.Instant.compare(end, latestEnd) > 0 ? latestEnd : null;
+}

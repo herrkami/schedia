@@ -21,6 +21,10 @@
     --g-popup-background: light-dark(#fff, #333);
     --g-popup-actions: #ebeff2;
     --g-critical-color: light-dark(#dc2626, #f87171);
+    --g-overdue-color: light-dark(
+        rgb(220 38 38 / 0.45),
+        rgb(248 113 113 / 0.45)
+    );
     --g-slack-line-color: light-dark(#9ca3af, #8b8b8b);
     --g-bar-gap-color: light-dark(rgb(255 255 255 / 0.55), rgb(0 0 0 / 0.45));
     --g-unavailable-shade-color: light-dark(

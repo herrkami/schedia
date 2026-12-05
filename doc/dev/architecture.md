@@ -98,7 +98,7 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 `Bars` owns the collection and drag state and binds drag, resize and progress events. During a drag it previews positions with `core.snap`; on drop it sends one request (`move` / `resize` / `progress`) to the core. `Bar` is purely visual: positions come from Viewport and it never mutates entries. A rejected request puts the bar back.
 
-By kind: a task is a bar with progress; a milestone a square rotated into a diamond centred on its instant (no resize handles); a group a thin summary bar (`.group-bar`) with end caps, not draggable. Scheduling marks (`slack.js` holds the pure geometry): a `.slack-line` from the bar's end to `latestEnd` when slack is positive, the class `critical` on the wrapper when slack ≤ 0 (outline colour `--g-critical-color`), and a `!` `.late-marker` after the bar for negative slack, its hover text `<slack> late`.
+By kind: a task is a bar with progress; a milestone a square rotated into a diamond centred on its instant (no resize handles); a group a thin summary bar (`.group-bar`) with end caps, not draggable. Scheduling marks (`slack.js` holds the pure geometry): a `.slack-line` from the bar's end to `latestEnd` when slack is positive, the class `critical` on the wrapper when slack ≤ 0 (outline colour `--g-critical-color`), and an `.overdue` shade from `latestEnd` to the bar's end when the bar ends after it (`overdueFrom`), with a line at `latestEnd` (`--g-overdue-color`, hover text `<slack> late`); while dragging, the line stays and the shade follows the bar's end.
 
 #### Arrows, Popup
 

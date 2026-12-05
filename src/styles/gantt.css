@@ -385,12 +385,14 @@
         pointer-events: none;
     }
 
-    & .late-marker {
-        fill: var(--g-critical-color);
-        dominant-baseline: central;
-        font-family: Helvetica;
-        font-size: 15px;
-        font-weight: 700;
+    & .overdue-shade {
+        fill: var(--g-overdue-color);
         cursor: help;
+    }
+
+    & .overdue-bound {
+        stroke: var(--g-critical-color);
+        stroke-width: 2;
+        pointer-events: none;
     }
 }

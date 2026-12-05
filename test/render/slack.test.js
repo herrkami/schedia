@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { isCritical, lateness, slackLine } from '../../src/render/slack.js';
+import {
+    isCritical,
+    lateness,
+    overdueFrom,
+    slackLine,
+} from '../../src/render/slack.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
 const at = (iso) => Temporal.Instant.from(iso);
@@ -77,5 +82,27 @@ describe('lateness', () => {
         expect(lateness({ slack: hours(0) })).toBe(null);
         expect(lateness({ slack: hours(3) })).toBe(null);
         expect(lateness({ slack: null })).toBe(null);
+    });
+});
+
+describe('overdueFrom', () => {
+    test('is latestEnd when the last ScheduledSlot ends after it', () => {
+        const latestEnd = at('2026-03-03T01:00Z');
+        expect(overdueFrom(entryWith({ slack: hours(-3), latestEnd }))).toBe(
+            latestEnd,
+        );
+    });
+
+    test('is null when the entry ends by latestEnd or has none', () => {
+        for (const latestEnd of [at('2026-03-03T04:00Z'), null])
+            expect(overdueFrom(entryWith({ slack: null, latestEnd }))).toBe(
+                null,
+            );
+    });
+
+    test('is null for an entry not placed', () => {
+        expect(
+            overdueFrom({ scheduled: [], latestEnd: at('2026-03-03T01:00Z') }),
+        ).toBe(null);
     });
 });

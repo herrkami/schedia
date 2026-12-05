@@ -428,6 +428,13 @@ The Scheduler still places the whole effort; progress only changes the drawing. 
 
 A milestone's bar is a square `rect` of side `height / √2`, centred on its instant and rotated 45° in CSS (`transform-box: fill-box`), so its diagonal is the bar height. A group is a `rect` at 30 % of the bar height (`.group-bar`) with triangular end caps, without progress or handles.
 
-Arrows, the late marker and the label after the bar use the diamond's box (half diagonal `height / 2` from the instant, `shapeBox` in `bar.js`), not the square's; an arrow from a milestone starts at its bottom tip.
+Arrows, the overdue shade and the label after the bar use the diamond's box (half diagonal `height / 2` from the instant, `shapeBox` in `bar.js`), not the square's; an arrow from a milestone starts at its bottom tip.
 
 - Why: both stay one `rect`, so Bar's position updates and drag preview keep working unchanged.
+
+### Overdue time is shaded in the bar, not marked with `!`
+
+A bar that ends after its `latestEnd` is shaded from `latestEnd` to its end, with a line at `latestEnd`; a milestone gets the band up to its instant. While dragging, the line stays and the shade follows the bar's end.
+
+- Why: the shade shows where the entry should end and how far to shorten or move it; a `!` only said that it was late.
+- Rejected: the `!` marker after the bar (step 3); shading from the earliest missed own `until` (misses lateness caused by a dependent's limit, which `latestEnd` includes).
