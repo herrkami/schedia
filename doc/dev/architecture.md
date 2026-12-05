@@ -25,8 +25,8 @@ Converts between the readable, JSON-safe form and parsed entries.
 - `parseState(spec)` → `{ timeZone, timeSets, availability, entries, problems }`; `formatState(state)` → `StateSpec`. Invalid entries and broken TimeSets are skipped and reported (`invalid-spec`, `unknown-time-set`, `time-set-cycle`); a broken `availability` falls back to `always`; an invalid `timeZone` falls back to UTC.
 - `time_set.js`: `parseTimeSets(spec, timeZone)` / `formatTimeSets(timeSets, timeZone)`: the `timeSets` map of TimeSetSpecs (`{ weekly, timeZone? }`, `{ intervals }`, `{ union }`, `{ intersection }`, `{ difference }`); an operand is a named id, `'always'`, `'never'` or an inline TimeSetSpec.
 - `parseEntry(spec, timeZone)` → `{ entry }` or `{ problem }`; `formatEntry(entry, timeZone)`.
-- Entry fields: `id`, `name`, `kind` (`'task'`), `progress` (0-100), `display`, and one slot given inline (`effort`, `from`, `until`) or several in `planned: [...]`.
-- Bounds: `from` / `until` take a time (any `Temporal` type, ISO string, plain date) or a reference `'A.end'` / `'A.start'`; a list combines several, and an entry starts at the latest `from` bound. Every PlannedSlot needs at least one fixed `from` time (`missing-start` otherwise). `until` is exclusive like every end: a date-only `until` is the start of that day. `effort` is a positive duration (`'3h'`, `'1d 2h'`, `'PT3H'`).
+- Entry fields: `id` (`/^[A-Za-z0-9_-]+$/`), `name`, `kind` (`'task'`, `'milestone'`, `'group'`), `progress` (0-100), `display`, and one slot given inline (`effort`, `from`, `until`) or several in `planned: [...]`. Milestones and groups have exactly one PlannedSlot and no `effort` (internally zero).
+- Bounds: `from` (earliest start) / `until` (latest end) take a time (any `Temporal` type, ISO string, plain date) or a reference `<id>[.start|.end][ (+|-) <duration>]` (`{ ref, at, offset }`; blanks around the sign required, bare `<id>` is `.end`, an offset in `mo` / `y` is `invalid-spec`); a list combines several. A task or milestone needs at least one `from` or `until` bound, a group both (`missing-bound` otherwise). `until` is exclusive like every end: a date-only `until` is the start of that day. `effort` is a positive duration (`'3h'`, `'1d 2h'`, `'PT3H'`).
 - `values.js` holds the value converters (`parseTime`, `parseBound`, `formatEffort`, …).
 
 ### Core: `src/core/`
@@ -44,6 +44,7 @@ Converts between the readable, JSON-safe form and parsed entries.
         - `add { entry }`, `update { id, entry }`: parsed entries; `update` cannot change the id
         - `remove { id }`: also drops the references to the removed entry from its dependents
     - `move` and `resize` snap `from`; `resize` also snaps `end` and sets `planned[0].effort` to `availability.measure(from, to)`.
+    - By kind: `move` rewrites the fixed `from`; an entry without `from` (placed as late as possible) gets a fixed `until` at the new start plus its current scheduled span instead, a milestone without `from` one at the new instant. Milestones cannot be resized; groups can be neither moved nor resized (`invalid-edit`).
     - `snap(instant)` rounds to `snapDuration` (`setSnap`).
 
 Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejection }`.
@@ -51,17 +52,23 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 | Code                                              | From      | When                                                                                                                                     |
 | ------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `invalid-spec`                                    | facade    | an `EntrySpec`, `from`, `end`, `effort` (also with a calendar unit) or `progress` does not parse                                         |
-| `invalid-edit`                                    | Planner   | malformed edit: unknown type, missing or wrongly typed field, calendar-unit effort                                                       |
+| `invalid-edit`                                    | Planner   | malformed edit: unknown type, missing or wrongly typed field, calendar-unit effort; a resize of a milestone, a move or resize of a group |
 | `unknown-entry`, `duplicate-entry`, `unknown-ref` | Planner   | as named                                                                                                                                 |
 | `cycle`                                           | Planner   | `add` / `update` would create a new cycle (existing ones are load problems)                                                              |
 | `non-positive-effort`                             | Planner   | effort ≤ 0, also after snapping a resize (the Scheduler reports it for loaded entries)                                                   |
-| `before-reference`                                | Planner   | a `move` / `resize` start before a `from` reference                                                                                      |
+| `before-reference`                                | Planner   | a `move` / `resize` start before a `from` reference, offset included                                                                     |
 | `unknown-time-set`                                | spec      | a TimeSet or `availability` names an unknown or dropped TimeSet; `ids`: owner, then the unknown id (`availability`: only the unknown id) |
 | `time-set-cycle`                                  | spec      | TimeSets reference each other in a cycle (load problem)                                                                                  |
 | `no-available-time`                               | Scheduler | an effort finds no available time within 10 years (load problem)                                                                         |
 | `non-exact-effort`                                | Scheduler | a loaded entry has an effort in months or years (load problem)                                                                           |
 
-- `schedule(state)` (Scheduler): the only writer of `scheduled`. Forward only: an entry starts at the latest of its `from` bounds and `state.availability.take(start, effort, limit)` places its effort into available time, giving one ScheduledSlot per Interval used (several when it crosses unavailable time). Returns `{ changed, problems }` with problems `unknown-ref`, `missing-start`, `non-positive-effort`, `non-exact-effort`, `no-available-time` (none found within 10 years), `late` (end after an `until` bound) and `cycle`. Dependents follow a later predecessor and return to their own `from` when it moves back.
+- `schedule(state)` (Scheduler): the only writer of `scheduled`, `latestEnd` (Instant | null) and `slack` (Duration | null) on every entry; none of them is in the spec. Placement by kind: a task with `from` from its earliest start with `availability.take` (one ScheduledSlot per Interval used); a task without `from` backwards from its latest end with `availability.takeBefore`; a milestone at its earliest start, else its latest end (`start = end`); a group from its earliest start to its latest end, ignoring availability. Three phases over `state.order()`, none feeding an earlier one:
+    1. Forward (reference order): earliest start and own latest end (fixed and resolved `until`) per PlannedSlot; each entry is placed against its own bounds so dependents can resolve. Bound problems come from here.
+    2. Backward (reverse order): latest end including the limits of dependents' `from` references (`X.end`: the dependent's latest start minus the offset; `X.start`: X's first PlannedSlot must start by then), then latest start (`takeBefore`). A dependent's `until` reference never limits its target. A group passes its fixed `until` and its dependents' limits to its `until` targets.
+    3. Late placement (reference order): every entry placed again, entries without `from` at their full latest end, the others from re-resolved `from` bounds; placement problems come from here.
+
+    Slack is `availability.measure` between earliest and latest start (negative when reversed; elapsed time for milestones; `null` with an open end, for groups and cycle members), the minimum over an entry's PlannedSlots. The rules are functions in `propagators.js` (`resolveReference`, `limitFromDependent`, `latestStart`, `slackBetween`, …), so a fixpoint loop could call them later. Every loop runs over a finite list or up to `SEARCH_LIMIT_YEARS`; cycles are reported, never followed. Returns `{ changed, problems }` (`changed` includes entries whose `latestEnd` or `slack` changed) with problems `unknown-ref`, `non-exact-offset`, `missing-bound` (no usable bound on the placing side; no fallback to the other), `empty-group`, `non-positive-effort`, `non-exact-effort`, `no-available-time` (none found within 10 years), `late` (one per missed own `until` bound, naming it) and `cycle`. Dependents follow a later predecessor and return to their own `from` when it moves back.
+
 - `snap(instant, duration, timeZone)`: calendar-aligned rounding by an ordered rule table (`snap.js`).
 - `Emitter` (`events.js`): `on`, `off`, `emit`.
 
@@ -91,6 +98,8 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 `Bars` owns the collection and drag state and binds drag, resize and progress events. During a drag it previews positions with `core.snap`; on drop it sends one request (`move` / `resize` / `progress`) to the core. `Bar` is purely visual: positions come from Viewport and it never mutates entries. A rejected request puts the bar back.
 
+By kind: a task is a bar with progress; a milestone a square rotated into a diamond centred on its instant (no resize handles); a group a thin summary bar (`.group-bar`) with end caps, not draggable. Scheduling marks (`slack.js` holds the pure geometry): a `.slack-line` from the bar's end to `latestEnd` when slack is positive, the class `critical` on the wrapper when slack ≤ 0 (outline colour `--g-critical-color`), and a `!` `.late-marker` after the bar for negative slack, its hover text `<slack> late`.
+
 #### Arrows, Popup
 
 `Arrows` draws one arrow per `core.dependencies()` pair. `Popup` shows entry details; the `popup` option and its action callbacks receive the `Chart`.
@@ -118,7 +127,7 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 ## Utilities
 
-- `src/time/time_set.js`: `TimeSet`, an immutable lazy tree of weekly patterns, interval lists and union / intersection / difference nodes (`contains`, `intervals(from, to)`, `measure(from, to)`, `take(start, amount, limit)`). `TimeSet.always` and `TimeSet.never` are the identities. Nothing is materialized; queries walk the tree for the requested range.
+- `src/time/time_set.js`: `TimeSet`, an immutable lazy tree of weekly patterns, interval lists and union / intersection / difference nodes (`contains`, `intervals(from, to)`, `measure(from, to)`, `take(start, amount, limit)`, `takeBefore(end, amount, limit)`, its mirror filling backwards). `TimeSet.always` and `TimeSet.never` are the identities. Nothing is materialized; queries walk the tree for the requested range.
 - `src/time/temporal_utils.js`: parsing with fallbacks, durations in short format (`1d`, `2h`, `30min`, compound `1d 2h`) or ISO 8601, arithmetic (`addDuration`, `durationBetween`, `floor`), relative offsets, multi-language formatting. Re-exports `Temporal` from `temporal-polyfill`.
 - `src/render/svg_utils.js`: SVG element creation, DOM helpers (`$`), animation.
 - `src/render/view_modes.js`: view modes (Hour, Quarter Day, Half Day, Day, Week, Month, Year) and default options.

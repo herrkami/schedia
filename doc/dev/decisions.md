@@ -218,7 +218,7 @@ Not decided in detail; the direction is agreed. Built in four steps, each design
 
 1. Done: restructure into spec layer, State, Planner, Scheduler and renderer with planned/scheduled as the interfaces; scheduler trivial. Design: [specs/2026-12-04-core-split-design.md](specs/2026-12-04-core-split-design.md).
 2. Done: time sets; renderer highlights move onto them. Design: [specs/2026-12-05-time-sets-design.md](specs/2026-12-05-time-sets-design.md).
-3. References and constraint propagation.
+3. Done: references and constraint propagation. Design: [specs/2026-12-05-propagation-design.md](specs/2026-12-05-propagation-design.md). The step 2 design's non-goal "the Scheduler placing only the remaining effort after progress (step 3)" moved to step 4 (see below).
 4. Contexts with capacity, and placement.
 
 - **Temporal only inside.** Readable values (`'2d'`, date-only) are converted by the spec layer, in both directions; engines never see strings.
@@ -335,6 +335,81 @@ The Scheduler asks `availability.take(start, effort, limit)` and gets the Interv
 ### Known gap: an `intervals` TimeSet's own `timeZone` is not exported
 
 `TimeSet.of` keeps instants only, so `formatTimeSets` writes `intervals` in the State's time zone. A spec that gave an `intervals` TimeSet another `timeZone` round trips to the same instants with different text. `weekly` keeps its zone because the zone is part of its meaning.
+
+## Propagation
+
+### The side decides: `from` is the earliest start, `until` the latest end
+
+Every bound in `from` bounds the start from below, every bound in `until` the end from above, whether it is a fixed time or a reference. A task with a `from` is placed as early as possible, a task with only an `until` as late as possible; a group spans exactly its bounds.
+
+- Why: one rule for fixed times and references; an entry with references on both sides still has one position.
+- Rejected: the bound's type decides (a reference positions, a fixed time only bounds; the earlier notes): an entry with references on both sides gets two positions.
+
+### Offsets are elapsed time
+
+`'A.end + 2d'` is 48 h after A's end, also across a weekend. Offsets are added with `addNanoseconds(instant, durationNanoseconds(offset))`. An offset in months or years is `invalid-spec` in the spec and `non-exact-offset` (bound unusable) for one built in code.
+
+- Why: exact and independent of any availability; a reference has no single availability to count in (the target's, the dependent's, later their contexts').
+- Rejected: offsets in available time (`wd`; deferred until contexts say whose availability counts); `Instant.add` with calendar days (zone-dependent).
+
+### Entry ids are restricted; blanks around the offset sign are required
+
+Ids match `/^[A-Za-z0-9_-]+$/`; a reference is `<id>[.start|.end][ (+|-) <duration>]`. `A-2d` is the id `A-2d`, `A - 2d` an offset.
+
+- Why: ids without blanks or dots make the split unambiguous while keeping hyphenated slugs and UUIDs valid. The demo's `'Task 0'` ids became `task-0`.
+- Rejected: free-form ids with quoting in references (a grammar nobody writes by hand); signs without blanks (`A-2d` would be ambiguous with hyphenated ids); object-only references in the spec (unreadable).
+
+### Three phases; no phase feeds an earlier one
+
+The Scheduler runs a forward pass (earliest start, own latest end, a first placement), a backward pass (latest end from dependents, latest start) and late placement, each once over the reference order. The rules are functions in `core/propagators.js`. An `until` reference to an entry placed as late as possible resolves, in the forward pass, against its position from its own `until` only.
+
+- Why: exact for an acyclic reference graph without capacity, with one new TimeSet query (`takeBefore`). A fixpoint loop (approach C) can later call the same propagators from a worklist once cyclic rules (equality) exist.
+- A dependent's `until` reference bounds the dependent, never its target: the target keeps its position and the dependent gets negative slack. Keeps propagation one-directional, so `until` creates no cycle of computation.
+- `latestEnd` and `slack` are written on the entry objects next to `scheduled`, as read-only Scheduler output; they never reach the spec.
+- Rejected: a Simple Temporal Network with shortest paths (needs fixed edge lengths; effort through availability has none); bound tightening to a fixpoint now (needed only for cycles, and then needs a guard); repeating the passes until nothing changes (no termination bound).
+
+### Termination is by construction
+
+Every loop in `schedule()` runs over a finite list (entries in reference order, PlannedSlots) or is bounded by `SEARCH_LIMIT_YEARS` (`take`, `takeBefore`); there is no recursion over references. Cycles are detected (Kahn's order) and reported, never followed. A seeded randomized test (`test/core/termination.test.js`) builds many States with random kinds, offsets, cycles, unknown ids and sparse or `never` availabilities and asserts that `schedule()` returns.
+
+- Why: a host feeding user data must never hang the page.
+- Rejected: an iteration cap on a loop until stable (hides non-convergence as wrong output).
+
+### A group passes deadlines through to its children
+
+A group passes on to the targets of its `until` references (minus their offsets) the earliest of its fixed `until` bounds and its dependents' limits, so a deadline after group P reaches C. It does not pass its resolved `until` references, and its `from` references impose nothing. A group's slack is `null`.
+
+- Why: a group follows its children; its resolved `until` references are the children's own ends, and passing them back would make every child critical.
+- Rejected: giving groups their own slack (derived from children, it would repeat theirs); passing every `until` bound (every child critical).
+
+### No fallback to late placement when `from` is unusable
+
+An entry with `from` bounds of which none resolves (unknown, cyclic, non-exact offset) gets `missing-bound` and is not placed; the same for `until` on an entry without `from`.
+
+- Why: placing a `from`-anchored entry as late as possible would silently change what the user asked for; a missing bar with a problem is honest.
+- Rejected: falling back to the other side's bounds.
+
+### Remaining effort after progress moves to step 4
+
+The Scheduler still places the whole effort; progress only changes the drawing. This replaces the step 2 design's note that step 3 would place only the remaining effort.
+
+- Why: placing the remainder needs "now" and a status; step 4 brings those together with preferences.
+- Rejected: placing the remainder from today in step 3 (would need "now" in the State before policies define how it is used).
+
+### Planner moves by kind
+
+`move` rewrites the fixed `from` of an entry with `from`. An entry without `from` is moved through a fixed `until` at the new start plus its current elapsed scheduled span (start to end of `planned[0]`'s ScheduledSlots), added if none exists; a milestone without `from` gets its fixed `until` at the new instant. Milestones cannot be resized; groups can be neither moved nor resized (`invalid-edit`). `before-reference` compares with the resolved reference including its offset.
+
+- Why: an entry placed as late as possible is positioned by its `until`, so that is what a drag must change; keeping the elapsed span makes the bar land where it was dropped. A group follows its children.
+- Rejected: adding a `from` on drag (would turn the entry into one placed as early as possible); keeping the effort as available time instead of the span (the end would land elsewhere when the drop crosses unavailable time); moving a group's children with it (several edits for one drag).
+
+### Milestones are rotated rects, groups thin bars with caps
+
+A milestone's bar is a square `rect` of side `height / √2`, centred on its instant and rotated 45° in CSS (`transform-box: fill-box`), so its diagonal is the bar height. A group is a `rect` at 30 % of the bar height (`.group-bar`) with triangular end caps, without progress or handles.
+
+- Why: both stay one `rect`, so Bar's position updates, drag preview and arrows keep working unchanged.
+- Rejected: a `polygon` diamond and a `path` summary bar (every geometry consumer of `$bar` would need a case per kind).
+- Known gap: arrows attach to the unrotated square's corner, a few pixels from the diamond's tip.
 
 ### A `.start` reference imposes no latest end on a group
 

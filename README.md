@@ -15,9 +15,13 @@ tempogatchi is a JavaScript library for beautiful, highly customizable Gantt cha
 ## Works today
 
 - **Temporal throughout.** Internally, every point in time is a `Temporal.Instant` and every duration a `Temporal.Duration`. Times in the spec accept `Temporal` objects and ISO strings (a date or a date-time), interpreted in the chart's `timeZone` (default UTC).
-- **Readable spec.** A chart is `{ timeZone?, timeSets?, availability?, entries: [...] }`. An entry has `id`, `name`, `from` (start), `effort` (length) and optionally `until` (deadline) and `progress`. `from` and `until` can also be lists mixing times and references to another entry (`'A.end'`, `'A.start'`); `from` needs at least one fixed time.
+- **Readable spec.** A chart is `{ timeZone?, timeSets?, availability?, entries: [...] }`. An entry has `id` (letters, digits, `_` and `-` only), `name`, `kind`, `from` (earliest start), `until` (latest end), `effort` (length) and optionally `progress`. A task or milestone needs at least one `from` or `until` bound (`missing-bound` otherwise).
+- **References with offsets.** A bound is a time or a reference to another entry: `<id>[.start|.end][ (+|-) <duration>]`, e.g. `'A.end'`, `'A.end + 2d'`, `'M.start - 1d'`; a bare `'A'` is `'A.end'`. Blanks around the sign are required (`'A-2d'` is the id `A-2d`). An offset is elapsed time (`1d` is 24 h, also across a weekend). `from` and `until` take lists; the latest `from` and the earliest `until` win.
+- **Kinds.** `task` (default) needs an `effort`. A `milestone` has no effort and sits at its `from`, else at its `until`. A `group` has no effort and spans exactly from its `from` to its `until` (usually references to its children, `from: 'A.start', until: 'C.end'`); ending before it starts is `empty-group`.
+- **As early or as late as possible.** A task with a `from` is placed as early as possible; a task with only an `until` is placed as late as possible, ending there, and moves earlier when a dependent needs it.
+- **Slack.** Every entry gets a latest end (its own `until` and what its dependents need) and a slack: the available time it can start later without missing an `until`, its own or a dependent's. Slack is drawn as a line after the bar; entries with zero or negative slack are critical (outlined), negative slack is marked `!`. Missing an own `until` is a `late` problem naming the bound.
 - **Exclusive `until`.** An `until` is an instant like any other time: `until: '2026-03-06'` is the start of March 6; use `'2026-03-07'` to cover March 6.
-- **Dependents follow.** An entry with `from: ['2026-03-07', 'A.end']` starts at the latest of its bounds: it moves later when A ends later, and returns to its own date when A moves back. Dragging a bar sends an edit that is granted or rejected; see the `change` and `reject` events.
+- **Dependents follow.** An entry with `from: ['2026-03-07', 'A.end']` starts at the latest of its bounds: it moves later when A ends later, and returns to its own date when A moves back. Dragging a bar sends an edit that is granted or rejected; see the `change` and `reject` events. Dragging an entry without `from` moves its `until`; milestones can be moved, not resized; groups follow their children and cannot be dragged.
 - **Readable durations.** Efforts and snap durations accept a short format (`'3h'`, `'6d'`, `'1d 2h'`) or ISO 8601 (`'PT3H'`).
 - **Flexible time scales.** Built-in views from Hour to Year; custom view modes can go down to milliseconds.
 - **Time sets.** `timeSets` in the chart spec names sets of time: `weekly` patterns (`{ weekly: { sat: [['00:00', '24:00']] } }`), `intervals` lists (`[start, end]` pairs, end exclusive) and `union`, `intersection` and `difference` of other sets (a named id, `'always'`, `'never'` or an inline set).
@@ -31,7 +35,7 @@ tempogatchi is a JavaScript library for beautiful, highly customizable Gantt cha
 
 - Time scales from centuries down to microseconds.
 - Per-task and per-resource availability (contexts with capacity), and a working-day effort unit.
-- A scheduler that arranges consecutive tasks to meet deadlines.
+- A scheduler that places tasks competing for limited capacity.
 - Explicit time zone and calendar handling.
 
 ## Try it
