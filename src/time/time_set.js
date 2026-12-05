@@ -4,7 +4,7 @@ const compare = Temporal.Instant.compare;
 const earlier = (a, b) => (compare(a, b) <= 0 ? a : b);
 const later = (a, b) => (compare(a, b) >= 0 ? a : b);
 
-function normalize(intervals) {
+function unionOfIntervals(intervals) {
     const sorted = intervals.toSorted((a, b) => compare(a.start, b.start));
     const merged = [];
     for (const { start, end } of sorted) {
@@ -16,7 +16,7 @@ function normalize(intervals) {
     return merged;
 }
 
-function clip(intervals, from, to) {
+function clipIntervals(intervals, from, to) {
     const clipped = [];
     for (const { start, end } of intervals) {
         const s = later(start, from);
@@ -27,7 +27,7 @@ function clip(intervals, from, to) {
 }
 
 // Both lists are normalized.
-function intersect(a, b) {
+function intersectionOfIntervals(a, b) {
     const out = [];
     let i = 0;
     let j = 0;
@@ -42,7 +42,7 @@ function intersect(a, b) {
 }
 
 // Both lists are normalized.
-function subtract(a, b) {
+function differenceOfIntervals(a, b) {
     const out = [];
     let j = 0;
     for (const { start, end } of a) {
@@ -61,14 +61,16 @@ function subtract(a, b) {
 const operands = (set, from, to) =>
     set.args.map((arg) => arg.intervals(from, to));
 
-// Evaluators return normalized Intervals within [from, to). A new leaf kind adds an entry here.
+// Evaluators return normalized Intervals within [from, to).
 const EVALUATORS = {
     always: (_set, from, to) => [{ start: from, end: to }],
     never: () => [],
-    intervals: (set, from, to) => clip(set.args, from, to),
-    union: (set, from, to) => normalize(operands(set, from, to).flat()),
-    intersection: (set, from, to) => operands(set, from, to).reduce(intersect),
-    difference: (set, from, to) => operands(set, from, to).reduce(subtract),
+    intervals: (set, from, to) => clipIntervals(set.args, from, to),
+    union: (set, from, to) => unionOfIntervals(operands(set, from, to).flat()),
+    intersection: (set, from, to) =>
+        operands(set, from, to).reduce(intersectionOfIntervals),
+    difference: (set, from, to) =>
+        operands(set, from, to).reduce(differenceOfIntervals),
 };
 
 export class TimeSet {
@@ -105,7 +107,7 @@ export class TimeSet {
             }
             return { start, end };
         });
-        return new TimeSet('intervals', normalize(list));
+        return new TimeSet('intervals', unionOfIntervals(list));
     }
 
     union(...others) {

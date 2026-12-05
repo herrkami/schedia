@@ -57,7 +57,9 @@ describe('TimeSet', () => {
     test('structure is readable', () => {
         const u = A.union(B);
         expect(u.op).toBe('union');
-        expect(u.args).toEqual([A, B]);
+        expect(u.args).toHaveLength(2);
+        expect(u.args[0]).toBe(A);
+        expect(u.args[1]).toBe(B);
     });
     test('equal sets give equal lists', () =>
         expect(A.union(B).intervals(...R)).toEqual(B.union(A).intervals(...R)));
