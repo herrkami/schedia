@@ -534,6 +534,23 @@ describe('schedule by kind', () => {
             'missing-bound',
         ]);
         expect(state.entry('B').scheduled).toEqual([]);
+        expect(state.entry('B').latestEnd).toBe(null);
+        expect(state.entry('B').slack).toBe(null);
+    });
+
+    test('unusable until bounds without from give missing-bound', () => {
+        const { state, problems } = scheduled([
+            entry('A', { from: [day('12-01')] }),
+            entry('C', { until: [endOf('X'), endOf('A', 'P1M')] }),
+        ]);
+        expect(problems.map((p) => [p.code, p.ids])).toEqual([
+            ['unknown-ref', ['C', 'X']],
+            ['non-exact-offset', ['C']],
+            ['missing-bound', ['C']],
+        ]);
+        expect(state.entry('C').scheduled).toEqual([]);
+        expect(state.entry('C').latestEnd).toBe(null);
+        expect(state.entry('C').slack).toBe(null);
     });
 });
 

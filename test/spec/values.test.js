@@ -86,6 +86,13 @@ describe('parseBound', () => {
         expect(parseBound('A.end + x', 'UTC')).toBeNull();
     });
 
+    test('rejects a signed offset and a time left of an offset', () => {
+        expect(parseBound('A.end + -1d', 'UTC')).toBeNull();
+        expect(parseBound('A.end - -1d', 'UTC')).toBeNull();
+        expect(parseBound('A.end - +1d', 'UTC')).toBeNull();
+        expect(parseBound('2026-12-08 + 1d', 'UTC')).toBeNull();
+    });
+
     test('until is exclusive: a date is its start of day', () => {
         expect(parseBound('2026-03-06', 'UTC').toString()).toBe(
             '2026-03-06T00:00:00Z',

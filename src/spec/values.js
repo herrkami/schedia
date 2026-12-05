@@ -52,11 +52,13 @@ export function parseBound(value, timeZone) {
     if (typeof value !== 'string' || value === '') return null;
     const match = OFFSET_FORM.exec(value);
     if (!match) return parseReference(value);
-    const offset = tryParseDuration(match[3]);
+    const [, left, sign, right] = match;
+    if (parseTime(left, timeZone) || /^[+-]/.test(right)) return null;
+    const offset = tryParseDuration(right);
     if (!offset || !isExactDuration(offset)) return null;
     return {
-        ...parseReference(match[1]),
-        offset: match[2] === '-' ? offset.negated() : offset,
+        ...parseReference(left),
+        offset: sign === '-' ? offset.negated() : offset,
     };
 }
 

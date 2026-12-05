@@ -385,11 +385,11 @@ export function schedule(state) {
 
     const cyclic = new Set(members);
     for (const entry of state.entries) {
-        const isCyclic = cyclic.has(entry);
-        entry.latestEnd = isCyclic
-            ? null
-            : (timing.get(entry.planned.at(-1).id).latestEnd ?? null);
-        entry.slack = isCyclic ? null : slackOf(state, entry, timing);
+        const isPlaced = !cyclic.has(entry) && entry.scheduled.length > 0;
+        entry.latestEnd = isPlaced
+            ? (timing.get(entry.planned.at(-1).id).latestEnd ?? null)
+            : null;
+        entry.slack = isPlaced ? slackOf(state, entry, timing) : null;
     }
     const changed = new Set(
         before
