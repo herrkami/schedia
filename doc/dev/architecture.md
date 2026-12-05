@@ -39,11 +39,11 @@ Converts between the readable, JSON-safe form and parsed entries.
 - `Planner`: the only writer of `planned` and `progress`. `apply(edit)` grants or rejects.
     - Edits:
         - `move { id, from }`: `from` an `Instant`
-        - `resize { id, from?, effort? }`: at least one; `from` an `Instant`, `effort` a `Duration`
+        - `resize { id, from?, end? }`: at least one, both `Instant`s; `effort` is `invalid-edit`; a missing one defaults to the span of `planned[0]`'s ScheduledSlots
         - `progress { id, progress }`: a finite number, clamped to 0-100
         - `add { entry }`, `update { id, entry }`: parsed entries; `update` cannot change the id
         - `remove { id }`: also drops the references to the removed entry from its dependents
-    - `move` and `resize` snap `from`; `resize` also snaps the end (`from + effort`) and stores the effort to the snapped end.
+    - `move` and `resize` snap `from`; `resize` also snaps `end` and sets `planned[0].effort` to `availability.measure(from, end)`.
     - `snap(instant)` rounds to `snapDuration` (`setSnap`).
 
 Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejection }`.

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { Planner } from '../../src/core/planner.js';
 import { State } from '../../src/core/state.js';
+import { schedule } from '../../src/core/scheduler.js';
+import { TimeSet } from '../../src/time/time_set.js';
 import { parseEntry } from '../../src/spec/index.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
@@ -47,5 +49,163 @@ describe('Planner', () => {
             ).entry,
         });
         expect(state.entries.map((e) => e.id)).toEqual(['A']);
+    });
+});
+
+describe('Planner resize by instants', () => {
+    const at = (iso) => Temporal.Instant.from(iso);
+    const weekdays = TimeSet.weekly(
+        Object.fromEntries(
+            ['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [
+                d,
+                [['09:00', '17:00']],
+            ]),
+        ),
+        'UTC',
+    );
+    const planned = (id, effort, from) => ({
+        id,
+        effort: Temporal.Duration.from(effort),
+        from,
+        until: [],
+    });
+    const entry = (id, ...planned) => ({
+        id,
+        name: id,
+        kind: 'task',
+        planned,
+        scheduled: [],
+        progress: 0,
+        display: {},
+    });
+    function resizeSetup() {
+        const state = new State({ timeZone: 'UTC', availability: weekdays });
+        state.replaceAll([
+            entry('A', planned('A#0', 'PT8H', [at('2026-12-04T09:00Z')])),
+            entry(
+                'B',
+                planned('B#0', 'PT8H', [at('2026-12-04T09:00Z')]),
+                planned('B#1', 'PT8H', [at('2026-12-08T09:00Z')]),
+            ),
+            entry('N', planned('N#0', 'PT1H', [at('2026-12-04T09:00Z')])),
+        ]);
+        schedule(state);
+        const planner = new Planner(state);
+        planner.setSnap(Temporal.Duration.from('PT1H'));
+        return { state, planner };
+    }
+    const efforts = (state, id) =>
+        state.entry(id).planned.map((p) => p.effort.toString());
+
+    test('resize-right measures available time', () => {
+        const { state, planner } = resizeSetup();
+        planner.apply({
+            type: 'resize',
+            id: 'A',
+            end: at('2026-12-07T13:00Z'),
+        });
+        expect(efforts(state, 'A')).toEqual(['PT12H']);
+    });
+    test('resize-right dropped on Saturday ends Friday 17:00', () => {
+        const { state, planner } = resizeSetup();
+        planner.apply({
+            type: 'resize',
+            id: 'A',
+            end: at('2026-12-05T12:00Z'),
+        });
+        expect(efforts(state, 'A')).toEqual(['PT8H']);
+    });
+    test('resize-left keeps the end', () => {
+        const { state, planner } = resizeSetup();
+        planner.apply({
+            type: 'resize',
+            id: 'A',
+            from: at('2026-12-04T13:00Z'),
+        });
+        expect(efforts(state, 'A')).toEqual(['PT4H']);
+        expect(state.entry('A').planned[0].from[0]).toEqual(
+            at('2026-12-04T13:00Z'),
+        );
+    });
+    test('resize with two PlannedSlots changes only the first', () => {
+        const { state, planner } = resizeSetup();
+        planner.apply({
+            type: 'resize',
+            id: 'B',
+            end: at('2026-12-07T13:00Z'),
+        });
+        expect(efforts(state, 'B')).toEqual(['PT12H', 'PT8H']);
+    });
+    test('resize measures to the end of the first PlannedSlot only', () => {
+        const { state, planner } = resizeSetup();
+        const result = planner.apply({
+            type: 'resize',
+            id: 'B',
+            from: at('2026-12-04T13:00Z'),
+        });
+        expect(result.granted).toBe(true);
+        expect(efforts(state, 'B')).toEqual(['PT4H', 'PT8H']);
+    });
+    test('zero available time is non-positive-effort', () => {
+        const { planner } = resizeSetup();
+        expect(
+            planner.apply({
+                type: 'resize',
+                id: 'A',
+                end: at('2026-12-04T09:00Z'),
+            }).rejection.code,
+        ).toBe('non-positive-effort');
+    });
+    test('from after end is non-positive-effort', () => {
+        const { planner } = resizeSetup();
+        expect(
+            planner.apply({
+                type: 'resize',
+                id: 'A',
+                from: at('2026-12-07T09:00Z'),
+            }).rejection.code,
+        ).toBe('non-positive-effort');
+    });
+    test('resize effort is invalid-edit', () => {
+        const { planner } = resizeSetup();
+        expect(
+            planner.apply({
+                type: 'resize',
+                id: 'A',
+                effort: Temporal.Duration.from('PT1H'),
+            }).rejection.code,
+        ).toBe('invalid-edit');
+    });
+    test('resize without from or end is invalid-edit', () => {
+        const { planner } = resizeSetup();
+        expect(planner.apply({ type: 'resize', id: 'A' }).rejection.code).toBe(
+            'invalid-edit',
+        );
+    });
+    test('resize end must be an Instant', () => {
+        const { planner } = resizeSetup();
+        expect(
+            planner.apply({ type: 'resize', id: 'A', end: '2026-12-07' })
+                .rejection.code,
+        ).toBe('invalid-edit');
+    });
+    test('resize needing a missing default is invalid-edit', () => {
+        const { state, planner } = resizeSetup();
+        state.availability = TimeSet.never;
+        schedule(state);
+        expect(
+            planner.apply({
+                type: 'resize',
+                id: 'N',
+                end: at('2026-12-07T13:00Z'),
+            }).rejection.code,
+        ).toBe('invalid-edit');
+        expect(
+            planner.apply({
+                type: 'resize',
+                id: 'N',
+                from: at('2026-12-07T13:00Z'),
+            }).rejection.code,
+        ).toBe('invalid-edit');
     });
 });

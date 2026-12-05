@@ -126,12 +126,12 @@ The Planner rejects an edit with an unknown type, a missing field or a wrongly t
 - Why: a bad edit from a direct `Core` user must neither throw nor store a value the Scheduler cannot use. `invalid-spec` names input the spec layer could not read; `invalid-edit` names an edit object of the wrong shape.
 - Rejected: reusing `invalid-spec` in the core (the core knows no specs); throwing on unknown edit types.
 
-### The Planner snaps the end of a resize
+### Resize is by instants and measures available time
 
-A `resize` snaps `from` and also `from + effort` (in `state.timeZone`); it stores the effort from the start to the snapped end. An effort that snaps to zero is `non-positive-effort`.
+A `resize` carries `from?` and `end?` (Instants), never an effort. The Planner snaps both (in `state.timeZone`) and sets `planned[0].effort` to `availability.measure(from, end)`; later PlannedSlots are untouched. A missing instant defaults to the first start / last end of the ScheduledSlots of `planned[0]` (`plannedSpan`); with none scheduled, a resize needing the default is `invalid-edit`. Zero measured time is `non-positive-effort`. The facade rejects an `effort` with a calendar unit as `invalid-spec`.
 
-- Why: every `move` / `resize` is snapped, and the drag preview already snaps the end; storing the raw effort left bars ending between snap boundaries.
-- Rejected: snapping the effort as a duration (a day-long snap would not align the end to midnight when the start is not on one).
+- Why: effort is available time, so a drag to an instant must count only available time; dropping on a weekend ends at the last available instant before it.
+- Rejected: converting drag instants to an effort in the render layer (it cannot know the availability); wall-clock `durationBetween` (counts unavailable time).
 
 ### `durationBetween` counts forward
 

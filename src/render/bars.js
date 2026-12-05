@@ -1,21 +1,15 @@
 import { $ } from './svg_utils';
 import Bar from './bar';
-import { scheduledEnd, scheduledStart } from '../core/index.js';
-import { durationBetween } from '../time/temporal_utils';
 
 /**
  * The request ending a drag. `instant` is the snapped new start for `move` and
  * `resize-left`, the snapped new end for `resize-right`.
  */
-export function dragEdit(type, entry, instant, timeZone) {
+export function dragEdit(type, entry, instant) {
     const { id } = entry;
     if (type === 'move') return { type: 'move', id, from: instant };
-    if (type === 'resize-left') {
-        const effort = durationBetween(instant, scheduledEnd(entry), timeZone);
-        return { type: 'resize', id, from: instant, effort };
-    }
-    const effort = durationBetween(scheduledStart(entry), instant, timeZone);
-    return { type: 'resize', id, effort };
+    if (type === 'resize-left') return { type: 'resize', id, from: instant };
+    return { type: 'resize', id, end: instant };
 }
 
 /**
@@ -238,8 +232,7 @@ export default class Bars {
 
         const { type, bar, instant } = state;
         if (!instant) return;
-        const { timeZone } = this.core.state;
-        this._send(dragEdit(type, bar.entry, instant, timeZone), bar);
+        this._send(dragEdit(type, bar.entry, instant), bar);
     }
 
     /** @private */

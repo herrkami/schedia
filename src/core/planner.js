@@ -1,10 +1,12 @@
-import {
-    Temporal,
-    addDuration,
-    durationBetween,
-} from '../time/temporal_utils.js';
+import { Temporal } from '../time/temporal_utils.js';
 import { snap } from './snap.js';
-import { State, referencesOf, scheduledEnd, scheduledStart } from './state.js';
+import {
+    State,
+    plannedSpan,
+    referencesOf,
+    scheduledEnd,
+    scheduledStart,
+} from './state.js';
 
 const reject = (code, message, ids) => ({
     granted: false,
@@ -14,7 +16,6 @@ const reject = (code, message, ids) => ({
 const grant = (...ids) => ({ granted: true, changed: new Set(ids) });
 
 const isFixed = (bound) => bound instanceof Temporal.Instant;
-const isDuration = (value) => value instanceof Temporal.Duration;
 const isId = (value) => typeof value === 'string' && value !== '';
 const isEntry = (value) => isId(value?.id) && Array.isArray(value.planned);
 
@@ -37,12 +38,14 @@ function malformation(edit) {
         case 'move':
             return isFixed(edit.from) ? null : 'move needs from as an Instant';
         case 'resize':
-            if (edit.from === undefined && edit.effort === undefined)
-                return 'resize needs from or effort';
+            if (edit.effort !== undefined)
+                return 'resize sets from or end, not effort';
+            if (edit.from === undefined && edit.end === undefined)
+                return 'resize needs from or end';
             if (edit.from !== undefined && !isFixed(edit.from))
                 return 'resize from must be an Instant';
-            if (edit.effort !== undefined && !isDuration(edit.effort))
-                return 'resize effort must be a Duration';
+            if (edit.end !== undefined && !isFixed(edit.end))
+                return 'resize end must be an Instant';
             return null;
         default:
             return `unknown edit type ${edit.type}`;
@@ -117,8 +120,9 @@ export class Planner {
                 return grant(edit.id);
             }
             case 'move':
+                return this.#reposition(known, this.snap(edit.from));
             case 'resize':
-                return this.#reposition(known, edit);
+                return this.#resize(known, edit);
         }
     }
 
@@ -193,56 +197,56 @@ export class Planner {
         return { granted: true, changed };
     }
 
-    #reposition(entry, { id, from, effort }) {
+    // `start` is snapped; `effort` stays if omitted.
+    #reposition(entry, start, effort) {
+        const { id } = entry;
         const [slot] = entry.planned;
-        if (effort && effort.sign <= 0) return this.#nonPositive(id);
-        const start = from && this.snap(from);
-        if (start) {
-            for (const bound of slot.from) {
-                if (isFixed(bound)) continue;
-                const target = this.state.entry(bound.ref);
-                if (!target) continue;
-                const limit =
-                    bound.at === 'start'
-                        ? scheduledStart(target)
-                        : scheduledEnd(target);
-                if (limit && Temporal.Instant.compare(start, limit) < 0) {
-                    return reject(
-                        'before-reference',
-                        `${id} cannot start before ${bound.ref}.${bound.at}`,
-                        [id, bound.ref],
-                    );
-                }
+        for (const bound of slot.from) {
+            if (isFixed(bound)) continue;
+            const target = this.state.entry(bound.ref);
+            if (!target) continue;
+            const limit =
+                bound.at === 'start'
+                    ? scheduledStart(target)
+                    : scheduledEnd(target);
+            if (limit && Temporal.Instant.compare(start, limit) < 0) {
+                return reject(
+                    'before-reference',
+                    `${id} cannot start before ${bound.ref}.${bound.at}`,
+                    [id, bound.ref],
+                );
             }
         }
-        const begin = start ?? startOf(entry);
-        const snappedEffort =
-            effort && begin ? this.#snapEffort(begin, effort) : effort;
-        if (snappedEffort && snappedEffort.sign <= 0)
-            return this.#nonPositive(id);
         this.state.replace(
             withSlot(entry, {
                 ...slot,
-                from: start ? withFixedFrom(slot.from, start) : slot.from,
-                effort: snappedEffort ?? slot.effort,
+                from: withFixedFrom(slot.from, start),
+                effort: effort ?? slot.effort,
             }),
         );
         return grant(id);
     }
 
-    // The effort from `start` to the snapped end of `start + effort`.
-    #snapEffort(start, effort) {
-        const { timeZone } = this.state;
-        const end = this.snap(addDuration(start, effort, timeZone));
-        return durationBetween(start, end, timeZone);
+    // Sets planned[0] to the available time between the snapped instants.
+    #resize(entry, { id, from, end }) {
+        const [slot] = entry.planned;
+        const span = plannedSpan(entry, slot.id);
+        const missing = from === undefined ? 'start' : 'end';
+        if ((from === undefined || end === undefined) && !span) {
+            return reject(
+                'invalid-edit',
+                `invalid edit: ${id} has no scheduled ${missing} to keep`,
+                [id],
+            );
+        }
+        const start = this.snap(from ?? span.start);
+        const stop = this.snap(end ?? span.end);
+        const effort = this.state.availability.measure(start, stop);
+        if (effort.sign <= 0) return this.#nonPositive(id);
+        if (from === undefined) {
+            this.state.replace(withSlot(entry, { ...slot, effort }));
+            return grant(id);
+        }
+        return this.#reposition(entry, start, effort);
     }
-}
-
-// Where the entry starts now: its scheduled start, else its latest fixed `from`.
-function startOf(entry) {
-    const latest = (a, b) => (a && Temporal.Instant.compare(a, b) > 0 ? a : b);
-    return (
-        scheduledStart(entry) ??
-        entry.planned[0].from.filter(isFixed).reduce(latest, undefined)
-    );
 }

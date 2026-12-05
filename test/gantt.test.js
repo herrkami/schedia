@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { parseEdit } from '../src/gantt.js';
-import { State } from '../src/core/index.js';
+import { Core, State } from '../src/core/index.js';
 import { formatEntry, parseEntry } from '../src/spec/index.js';
 import { Temporal } from '../src/time/temporal_utils.js';
 
@@ -165,4 +165,46 @@ describe('parseEdit values', () => {
         const edit = { type: 'move', id: 'A' };
         expect(parseEdit(edit, stateWith(A)).edit).toBe(edit);
     });
+});
+
+describe('parseEdit resize end', () => {
+    const at = (iso) => Temporal.Instant.from(iso);
+
+    test('a resize end string is granted through the core and measured', () => {
+        const core = new Core({ timeZone: tz });
+        core.load({ timeZone: tz, entries: [parseEntry(A, tz).entry] });
+        const { edit } = parseEdit(
+            { type: 'resize', id: 'A', end: '2026-03-31' },
+            core.state,
+        );
+        expect(edit.end.equals(at('2026-03-30T22:00:00Z'))).toBe(true);
+        expect(core.request(edit).granted).toBe(true);
+        const expected = core.state.availability.measure(
+            at('2026-03-01T23:00:00Z'),
+            at('2026-03-30T22:00:00Z'),
+        );
+        expect(core.state.entry('A').planned[0].effort.toString()).toBe(
+            expected.toString(),
+        );
+    });
+
+    test('an unparsable resize end is invalid-spec', () => {
+        const { rejection } = parseEdit(
+            { type: 'resize', id: 'A', end: 'soon' },
+            stateWith(A),
+        );
+        expect(rejection).toMatchObject({ code: 'invalid-spec', ids: ['A'] });
+        expect(rejection.message).toContain('end');
+    });
+
+    test.each(['move', 'resize', 'update'])(
+        'an effort with a calendar unit is invalid-spec on %s',
+        (type) => {
+            const { rejection } = parseEdit(
+                { type, id: 'A', effort: '1mo', entry: { effort: '1mo' } },
+                stateWith(A),
+            );
+            expect(rejection.code).toBe('invalid-spec');
+        },
+    );
 });

@@ -52,23 +52,23 @@ describe('Core requests', () => {
         expect(events.map(([name]) => name)).toEqual(['reject']);
     });
 
-    test('resize with zero effort is rejected', () => {
+    test('resize to the start is rejected', () => {
         const { core } = setup();
         const result = core.request({
             type: 'resize',
             id: 'A',
-            effort: Temporal.Duration.from('P0D'),
+            end: Temporal.Instant.from('2026-03-02T00:00:00Z'),
         });
         expect(result.rejection.code).toBe('non-positive-effort');
     });
 
-    test('resize changes from and effort', () => {
+    test('resize changes from and end', () => {
         const { core } = setup();
         core.request({
             type: 'resize',
             id: 'A',
             from: Temporal.Instant.from('2026-03-03T00:00:00Z'),
-            effort: Temporal.Duration.from('P3D'),
+            end: Temporal.Instant.from('2026-03-06T00:00:00Z'),
         });
         expect(core.state.entry('A').scheduled[0].end.toString()).toBe(
             '2026-03-06T00:00:00Z',
@@ -280,14 +280,22 @@ describe('Core malformed edits', () => {
             'move with a string from',
             { type: 'move', id: 'A', from: '2026-03-04' },
         ],
-        ['resize without from or effort', { type: 'resize', id: 'A' }],
+        ['resize without from or end', { type: 'resize', id: 'A' }],
         [
-            'resize with a string effort',
-            { type: 'resize', id: 'A', effort: '2d' },
+            'resize with an effort',
+            {
+                type: 'resize',
+                id: 'A',
+                effort: Temporal.Duration.from('P2D'),
+            },
         ],
         [
             'resize with a string from',
-            { type: 'resize', id: 'A', from: '2026-03-04', effort: undefined },
+            { type: 'resize', id: 'A', from: '2026-03-04' },
+        ],
+        [
+            'resize with a string end',
+            { type: 'resize', id: 'A', end: '2026-03-04' },
         ],
         ['progress NaN', { type: 'progress', id: 'A', progress: NaN }],
         ['progress as a string', { type: 'progress', id: 'A', progress: '30' }],
@@ -328,7 +336,7 @@ describe('Core resize snap', () => {
         core.request({
             type: 'resize',
             id: 'A',
-            effort: Temporal.Duration.from('P2DT13H'),
+            end: Temporal.Instant.from('2026-03-04T13:00:00Z'),
         });
         expect(formatState(core.state).entries[0].effort).toBe('3d');
         expect(core.state.entry('A').scheduled[0].end.toString()).toBe(
@@ -349,7 +357,7 @@ describe('Core resize snap', () => {
         core.request({
             type: 'resize',
             id: 'A',
-            effort: Temporal.Duration.from('PT34H'),
+            end: Temporal.Instant.from('2026-03-29T08:00:00Z'),
         });
         expect(formatState(core.state).entries[0].effort).toBe('1d');
     });
@@ -359,7 +367,7 @@ describe('Core resize snap', () => {
         const result = core.request({
             type: 'resize',
             id: 'A',
-            effort: Temporal.Duration.from('PT5H'),
+            end: Temporal.Instant.from('2026-03-02T05:00:00Z'),
         });
         expect(result.rejection.code).toBe('non-positive-effort');
         expect(formatState(core.state).entries[0].effort).toBe('2d');

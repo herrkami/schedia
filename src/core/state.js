@@ -11,6 +11,13 @@ export function scheduledEnd(entry) {
     return entry.scheduled.at(-1)?.end;
 }
 
+/** First start and last end of the ScheduledSlots of one PlannedSlot. */
+export function plannedSpan(entry, plannedId) {
+    const slots = entry.scheduled.filter((slot) => slot.planned === plannedId);
+    if (slots.length === 0) return undefined;
+    return { start: slots[0].start, end: slots.at(-1).end };
+}
+
 export function referencesOf(entry) {
     const references = [];
     for (const slot of entry.planned) {
