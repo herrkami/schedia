@@ -81,7 +81,7 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 #### Grid
 
-Background, rows, headers (major/minor labels), ticks, holiday and ignored-region highlights, current-date marker. Consumes buffer commands: `renderRange(start, end)`, `removeElementsOutsideDates(start, end)`. Owns the step interval and label formats of the view mode.
+Background, rows, headers (major/minor labels), ticks, shades (unavailable time as `TimeSet.always.difference(availability)`, and one shade kind per `highlights` option, each with an optional label), current-date marker. Shades span the grid body below the header, are buffer-managed with the ticks, and are skipped when narrower than 1 px. Consumes buffer commands: `renderRange(start, end)`, `removeElementsOutsideDates(start, end)`. Owns the step interval and label formats of the view mode.
 
 #### Bars
 
@@ -98,7 +98,7 @@ Background, rows, headers (major/minor labels), ticks, holiday and ignored-regio
 - State: `setState(stateSpec)` (replace everything, returns `{ problems }`), `getState()` (`StateSpec`), `request(edit)` (the Planner's edit shapes, but `add` and `update` carry an `EntrySpec`, a partial `update` is merged onto the current entry, and `from` / `effort` may be spec values; returns `{ granted, ... }`).
 - Chart: `updateOptions`, `changeViewMode`, `scrollToDate`, `scrollToNow`.
 - Events (`on`, `off`): `change` (`{ changed, problems }`), `reject` (`{ edit, rejection }`), `click`, `double_click`, `hover`, `view_change`.
-- Functional configuration: options, view mode, language, date format, ignored dates (`config.ignored_function`, `config.ignored_dates`); view-mode select and today button (`renderControls`).
+- Functional configuration: options (including `highlights`, `[{ timeSet, color, label? }]` with ids from the State's `timeSets`), view mode, language, date format; view-mode select and today button (`renderControls`).
 
 ## Data flow
 
@@ -114,6 +114,7 @@ Background, rows, headers (major/minor labels), ticks, holiday and ignored-regio
 
 ## Utilities
 
+- `src/time/time_set.js`: `TimeSet`, an immutable lazy tree of weekly patterns, interval lists and union / intersection / difference nodes (`contains`, `intervals(from, to)`, `measure(from, end)`, `addEffort`). `TimeSet.always` and `TimeSet.never` are the identities. Nothing is materialized; queries walk the tree for the requested range.
 - `src/time/temporal_utils.js`: parsing with fallbacks, durations in short format (`1d`, `2h`, `30min`, compound `1d 2h`) or ISO 8601, arithmetic (`addDuration`, `durationBetween`, `floor`), relative offsets, multi-language formatting. Re-exports `Temporal` from `temporal-polyfill`.
 - `src/render/svg_utils.js`: SVG element creation, DOM helpers (`$`), animation.
 - `src/render/view_modes.js`: view modes (Hour, Quarter Day, Half Day, Day, Week, Month, Year) and default options.

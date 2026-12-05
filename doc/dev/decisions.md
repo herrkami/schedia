@@ -128,7 +128,7 @@ The Planner rejects an edit with an unknown type, a missing field or a wrongly t
 
 ### Resize is by instants and measures available time
 
-A `resize` carries `from?` and `end?` (Instants), never an effort. The Planner snaps both (in `state.timeZone`) and sets `planned[0].effort` to `availability.measure(from, end)`; later PlannedSlots are untouched. A missing instant defaults to the first start / last end of the ScheduledSlots of `planned[0]` (`plannedSpan`); with none scheduled, a resize needing the default is `invalid-edit`. Zero measured time is `non-positive-effort`. The facade rejects an `effort` with a calendar unit as `invalid-spec`.
+A `resize` carries `from?` and `end?` (Instants), never an effort. The Planner snaps both (in `state.timeZone`) and sets `planned[0].effort` to `availability.measure(from, end)`; later PlannedSlots are untouched. A missing instant defaults to the first start / last end of the ScheduledSlots of `planned[0]` (`plannedSpan`); with none scheduled, a resize needing the default is `invalid-edit`. Zero measured time is `non-positive-effort`.
 
 - Why: effort is available time, so a drag to an instant must count only available time; dropping on a weekend ends at the last available instant before it.
 - Rejected: converting drag instants to an effort in the render layer (it cannot know the availability); wall-clock `durationBetween` (counts unavailable time).
@@ -151,6 +151,40 @@ No `relativeTo`: months and years are never derived from the current date.
 
 - Rejected: separate `padding` (per view mode) and `bounds` (viewport) options describing the same thing.
 
+### TimeSet is a lazy tree
+
+A `TimeSet` is an immutable tree of weekly patterns, interval lists and union / intersection / difference nodes; `intervals(from, to)`, `contains`, `measure` and `addEffort` walk it for the requested range only.
+
+- Why: weekly patterns recur forever and a chart shows any range; nothing is generated that is not asked for.
+- Rejected: materialized interval lists with a horizon (a silent end of the world, and wasted work); RRULE (a large format for rules this does not need).
+
+### Availability is one State-wide named reference
+
+`availability` in the StateSpec is a ref (id, `always`, `never` or inline spec) into `timeSets`; the Scheduler places every effort into it.
+
+- Why: one rule for the whole chart is the smallest thing that covers weekends and working hours.
+- Rejected: an inline Scheduler option (not part of the State, so `getState` would lose it); a reference per entry (no use case yet); contexts (the open proposal, step 4, will supersede this).
+
+### Effort is exact time in available time
+
+`'5d'` is 120 hours of available time, not five calendar days; an effort crossing a gap resumes after it.
+
+- Why: one meaning for every unit; working time comes from availability, not from a unit.
+- Rejected: calendar days (five days would mean different work depending on the weekends crossed). A working-day unit (`wd`) is deferred.
+
+### Progress is a fraction of effort
+
+`progress` (0-100) is a share of the effort, so a bar crossing gaps fills by worked time, not by pixels.
+
+- Rejected: a share of the bar's span (it would count gaps as work).
+
+### A highlight's `label` belongs to the highlight
+
+`label` is a field of a `highlights` entry.
+
+- Why: it names the kind of period (`'Holiday'`).
+- Rejected: per-date names in a TimeSet (display text in the time arithmetic).
+
 ## Scrolling and rendering
 
 ### Fixed-width SVG with native scrolling
@@ -163,18 +197,27 @@ The SVG is `2 × svgCenterPx` wide; the floored earliest task start sits at `svg
 
 ### Buffered grid elements
 
-Only grid elements that scale with timeline length (ticks, labels, holiday and ignored-region highlights) are buffer-managed. Viewport owns the policy (buffer range, margin, threshold), Chart orchestrates on scroll, Grid creates and removes elements on command. Elements are positioned absolutely via `dateToX`.
+Only grid elements that scale with timeline length (ticks, labels, shades) are buffer-managed. Viewport owns the policy (buffer range, margin, threshold), Chart orchestrates on scroll, Grid creates and removes elements on command. Elements are positioned absolutely via `dateToX`.
 
 - Why: fixed memory regardless of zoom level and time range.
 - Not buffered: background, rows, bars, arrows, current-date marker; their count does not grow with the time range.
 - Rejected: full DOM rendering of the whole range (memory grew with zoom-in).
+
+### Shades instead of hatches
+
+Unavailable time and highlights are filled rects spanning the full grid body below the header; a rect narrower than 1 px is skipped. Bar gaps use the same rects. Unavailable time is computed at the render edge as `TimeSet.always.difference(availability)`; no unavailability set is stored (the Terms name availability only).
+
+- Shades are tracked with their (clipped) start and end and pruned only when wholly outside the kept range; shades of one kind are merged so renders do not stack.
+- One label element per highlight option.
+- Why: a fill reads at every zoom level; hatch patterns alias and need a pattern per color.
+- Rejected: SVG hatch patterns.
 
 ## Open proposal: entries with planned/scheduled slots, time sets and contexts
 
 Not decided in detail; the direction is agreed. Built in four steps, each designed separately:
 
 1. Done: restructure into spec layer, State, Planner, Scheduler and renderer with planned/scheduled as the interfaces; scheduler trivial. Design: [specs/2026-12-04-core-split-design.md](specs/2026-12-04-core-split-design.md).
-2. Time sets; renderer highlights move onto them.
+2. Done: time sets; renderer highlights move onto them. Design: [specs/2026-12-05-time-sets-design.md](specs/2026-12-05-time-sets-design.md).
 3. References and constraint propagation.
 4. Contexts with capacity, and placement.
 
@@ -187,7 +230,7 @@ Not decided in detail; the direction is agreed. Built in four steps, each design
 - **`kind`**: `task`, `group` (spans its children via references, uses no capacity), `milestone`. Explicit, not inferred from zero effort.
 - **Dependencies are references** in `from` / `until` (`'A.end'` in the spec); arrows are derived from them.
 - **Time set**: a set of intervals, possibly recurring, in a time zone; `contains(t)`, `intervals(from, to)`, union / intersection / difference. Replaces per-day predicates (`isIgnored`, `isHighlighted`) at any resolution. Highlights are named time sets with a display role only.
-- **Context**: `{ id, name, availability: TimeSet = always, capacity = ∞ }`. A project, a person and a room are all contexts; a task lists several (`contexts: [ids]`). Only finite capacity competes for time. Allowed time for a task = its window ∩ the availability of its contexts. The renderer may group rows by context or hatch a context's unavailable time.
+- **Context**: `{ id, name, availability: TimeSet = always, capacity = ∞ }`. A project, a person and a room are all contexts; a task lists several (`contexts: [ids]`). Only finite capacity competes for time. Allowed time for a task = its window ∩ the availability of its contexts. The renderer may group rows by context or shade a context's unavailable time.
 - **Scheduler pipeline:** exact propagation (earliest / latest, slack, conflicts, critical path) → swappable policy (order choices) → fixed placement (fills effort into free capacity).
 - **Planner** is the only writer of `planned`, as Scheduler is of `scheduled`: drags and API edits are requests it grants or rejects with a reason. A drag that contradicts a reference (B before A's end when B starts after A) is rejected.
 - Dependents follow a later predecessor and move back with it when it moves earlier, down to their own fixed `from` and no further. Options for Planner and Scheduler policies may come later.
