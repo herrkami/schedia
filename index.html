@@ -166,7 +166,7 @@
                             id="ignore-weekends"
                             checked
                         />
-                        <label class="form-check-label" for="toggle-weekends"
+                        <label class="form-check-label" for="ignore-weekends"
                             >Ignore weekends</label
                         >
                     </div>
@@ -523,22 +523,11 @@
             ];
 
             const HOLIDAYS = [
-                { name: 'Republic Day', date: '2024-01-26' },
-                { name: 'Maha Shivratri', date: '2024-02-23' },
-                { name: 'Holi', date: '2024-03-11' },
-                { name: 'Mahavir Jayanthi', date: '2024-04-07' },
-                { name: 'Good Friday', date: '2024-04-10' },
-                { name: 'May Day', date: '2024-05-01' },
-                { name: 'Buddha Purnima', date: '2024-05-08' },
-                { name: 'Krishna Janmastami', date: '2024-08-14' },
-                { name: 'Independence Day', date: '2024-08-15' },
-                { name: 'Ganesh Chaturthi', date: '2024-08-23' },
-                { name: 'Id-Ul-Fitr', date: '2024-09-21' },
-                { name: 'Vijaya Dashami', date: '2024-09-28' },
-                { name: 'Mahatma Gandhi Jayanti', date: '2024-10-02' },
-                { name: 'Diwali', date: '2024-10-17' },
-                { name: 'Guru Nanak Jayanthi', date: '2024-11-02' },
-                { name: 'Christmas', date: '2024-12-25' },
+                { name: 'Founders Day', date: daysSince(1) },
+                { name: 'Spring Fair', date: daysSince(6) },
+                { name: 'Open Source Day', date: daysSince(10) },
+                { name: 'Midsummer', date: daysSince(16) },
+                { name: 'Harvest Day', date: daysSince(23) },
             ];
 
             const mutablity = new Gantt('#mutability', { entries });
