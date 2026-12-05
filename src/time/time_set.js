@@ -1,4 +1,9 @@
-import { Temporal } from './temporal_utils.js';
+import {
+    Temporal,
+    isValidTimeZone,
+    localDate,
+    wallClockInstant,
+} from './temporal_utils.js';
 
 const compare = Temporal.Instant.compare;
 const earlier = (a, b) => (compare(a, b) <= 0 ? a : b);
@@ -58,6 +63,37 @@ function differenceOfIntervals(a, b) {
     return out;
 }
 
+const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const WALL_CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const minutesOfDay = (hhmm) => {
+    const [hour, minute] = hhmm.split(':').map(Number);
+    return hour * 60 + minute;
+};
+
+function validateWeekly(days, timeZone) {
+    if (!isValidTimeZone(timeZone)) {
+        throw new RangeError(`Invalid time zone ${timeZone}`);
+    }
+    for (const [key, ranges] of Object.entries(days)) {
+        if (!WEEKDAY_KEYS.includes(key)) {
+            throw new RangeError(`Unknown weekday ${key}`);
+        }
+        for (const [start, end] of ranges) {
+            if (
+                !WALL_CLOCK.test(start) ||
+                !(WALL_CLOCK.test(end) || end === '24:00')
+            ) {
+                throw new RangeError(`Invalid time range ${start}-${end}`);
+            }
+            if (minutesOfDay(end) <= minutesOfDay(start)) {
+                throw new RangeError(
+                    `Time range ${start}-${end} must end after it starts`,
+                );
+            }
+        }
+    }
+}
+
 const operands = (set, from, to) =>
     set.args.map((arg) => arg.intervals(from, to));
 
@@ -71,6 +107,25 @@ const EVALUATORS = {
         operands(set, from, to).reduce(intersectionOfIntervals),
     difference: (set, from, to) =>
         operands(set, from, to).reduce(differenceOfIntervals),
+    weekly: (set, from, to) => {
+        const [{ days, timeZone }] = set.args;
+        const intervals = [];
+        const last = localDate(to, timeZone);
+        for (
+            let date = localDate(from, timeZone).subtract({ days: 1 });
+            Temporal.PlainDate.compare(date, last) <= 0;
+            date = date.add({ days: 1 })
+        ) {
+            for (const [start, end] of days[WEEKDAY_KEYS[date.dayOfWeek - 1]] ??
+                []) {
+                intervals.push({
+                    start: wallClockInstant(date, start, timeZone),
+                    end: wallClockInstant(date, end, timeZone),
+                });
+            }
+        }
+        return clipIntervals(unionOfIntervals(intervals), from, to);
+    },
 };
 
 export class TimeSet {
@@ -108,6 +163,17 @@ export class TimeSet {
             return { start, end };
         });
         return new TimeSet('intervals', unionOfIntervals(list));
+    }
+
+    /**
+     * Recurring weekly wall-clock ranges in a time zone.
+     * @param {{mon?, tue?, wed?, thu?, fri?, sat?, sun?: Array<[string, string]>}} days 'HH:MM' ranges; '24:00' allowed as an end
+     * @param {string} timeZone
+     * @throws {RangeError} on an unknown day, malformed time, empty range or invalid zone
+     */
+    static weekly(days, timeZone) {
+        validateWeekly(days, timeZone);
+        return new TimeSet('weekly', [{ days, timeZone }]);
     }
 
     union(...others) {

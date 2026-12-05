@@ -90,3 +90,75 @@ describe('TimeSet', () => {
     test('empty or reversed range gives no Intervals', () =>
         expect(A.intervals(R[1], R[0])).toEqual([]));
 });
+
+describe('TimeSet.weekly', () => {
+    const office = TimeSet.weekly(
+        {
+            mon: [
+                ['09:00', '12:30'],
+                ['13:30', '17:30'],
+            ],
+            fri: [['09:00', '24:00']],
+        },
+        'Europe/Berlin',
+    );
+
+    test('weekly in its own zone', () =>
+        // Mon 2026-12-07; Berlin is UTC+1 in winter
+        expect(
+            office.intervals(at('2026-12-07T00:00Z'), at('2026-12-08T00:00Z')),
+        ).toEqual([
+            iv('2026-12-07T08:00Z', '2026-12-07T11:30Z'),
+            iv('2026-12-07T12:30Z', '2026-12-07T16:30Z'),
+        ]));
+    test("'24:00' ends at next midnight", () =>
+        expect(
+            office.intervals(at('2026-12-11T00:00Z'), at('2026-12-13T00:00Z')),
+        ).toEqual([iv('2026-12-11T08:00Z', '2026-12-11T23:00Z')]));
+    test('across DST: wall clock kept', () =>
+        // Mon 2026-03-30, after the spring change Berlin is UTC+2
+        expect(
+            office.intervals(
+                at('2026-03-30T00:00Z'),
+                at('2026-03-31T00:00Z'),
+            )[0],
+        ).toEqual(iv('2026-03-30T07:00Z', '2026-03-30T10:30Z')));
+    test('no horizon', () => {
+        expect(office.contains(at('2126-12-09T09:00Z'))).toBe(true); // a Monday 10:00 Berlin
+        expect(office.contains(at('1926-12-06T09:00Z'))).toBe(true); // a Monday 10:00 Berlin
+    });
+    test('a Monday interval starting before the range is clipped', () =>
+        expect(
+            office.intervals(at('2026-12-07T10:00Z'), at('2026-12-07T12:00Z')),
+        ).toEqual([iv('2026-12-07T10:00Z', '2026-12-07T11:30Z')]));
+    test('invalid weekly input throws', () => {
+        expect(() => TimeSet.weekly({ xyz: [] }, 'UTC')).toThrow(RangeError);
+        expect(() =>
+            TimeSet.weekly({ mon: [['10:00', '09:00']] }, 'UTC'),
+        ).toThrow(RangeError);
+        expect(() =>
+            TimeSet.weekly({ mon: [['24:00', '24:00']] }, 'UTC'),
+        ).toThrow(RangeError);
+        expect(() =>
+            TimeSet.weekly({ mon: [['9:00', '10:00']] }, 'UTC'),
+        ).toThrow(RangeError);
+        expect(() =>
+            TimeSet.weekly({ mon: [['24:00', '25:00']] }, 'UTC'),
+        ).toThrow(RangeError);
+    });
+    test('keeps days as given', () => {
+        const days = { mon: [['09:00', '10:00']] };
+        const set = TimeSet.weekly(days, 'UTC');
+        expect(set.op).toBe('weekly');
+        expect(set.args[0].days).toBe(days);
+        expect(set.args[0].timeZone).toBe('UTC');
+    });
+    test('weekly combines with Interval lists', () => {
+        const christmas = TimeSet.of([
+            iv('2026-12-24T23:00Z', '2026-12-27T23:00Z'),
+        ]);
+        expect(
+            office.difference(christmas).contains(at('2026-12-25T09:00Z')),
+        ).toBe(false);
+    });
+});

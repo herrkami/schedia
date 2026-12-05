@@ -62,6 +62,28 @@ export function toInstant(pdt, timeZone) {
     return pdt.toZonedDateTime(timeZone).toInstant();
 }
 
+/** @returns {Temporal.PlainDate} the date of instant on the wall clock of timeZone */
+export function localDate(instant, timeZone) {
+    return instant.toZonedDateTimeISO(timeZone).toPlainDate();
+}
+
+/**
+ * Instant of a wall-clock time on a date; '24:00' is the next date's midnight.
+ * A time skipped by a DST change shifts forward ('compatible').
+ * @param {Temporal.PlainDate} date
+ * @param {string} hhmm 'HH:MM'
+ * @param {string} timeZone
+ * @returns {Temporal.Instant}
+ */
+export function wallClockInstant(date, hhmm, timeZone) {
+    const [hour, minute] = hhmm.split(':').map(Number);
+    const day = hour === 24 ? date.add({ days: 1 }) : date;
+    return day
+        .toPlainDateTime({ hour: hour % 24, minute })
+        .toZonedDateTime(timeZone, { disambiguation: 'compatible' })
+        .toInstant();
+}
+
 /** @returns {boolean} whether timeZone is a time zone id Temporal accepts */
 export function isValidTimeZone(timeZone) {
     if (typeof timeZone !== 'string') return false;
