@@ -233,4 +233,89 @@ describe('TimeSet.weekly', () => {
             office.difference(christmas).contains(at('2026-12-25T09:00Z')),
         ).toBe(false);
     });
+
+    describe('measure and take', () => {
+        const far = at('2036-12-07T00:00Z');
+        const hours = (n) => Temporal.Duration.from({ hours: n });
+
+        test('measure counts only the set', () =>
+            expect(
+                office
+                    .measure(at('2026-12-07T00:00Z'), at('2026-12-08T00:00Z'))
+                    .toString(),
+            ).toBe('PT7H30M'));
+        test('measure balances to days', () =>
+            expect(
+                TimeSet.always
+                    .measure(at('2026-01-01T00:00Z'), at('2026-01-03T06:00Z'))
+                    .toString(),
+            ).toBe('P2DT6H'));
+        test('take splits at gaps', () =>
+            expect(office.take(at('2026-12-07T10:00Z'), hours(4), far)).toEqual(
+                [
+                    iv('2026-12-07T10:00Z', '2026-12-07T11:30Z'),
+                    iv('2026-12-07T12:30Z', '2026-12-07T15:00Z'),
+                ],
+            ));
+        test('take starts at the next available instant', () =>
+            expect(office.take(at('2026-12-05T10:00Z'), hours(1), far)).toEqual(
+                [iv('2026-12-07T08:00Z', '2026-12-07T09:00Z')],
+            ));
+        test('take returns null when it does not fit', () => {
+            expect(
+                TimeSet.never.take(at('2026-01-01T00:00Z'), hours(1), far),
+            ).toBeNull();
+            expect(
+                office.take(
+                    at('2026-12-07T00:00Z'),
+                    Temporal.Duration.from('P1D'),
+                    at('2026-12-08T00:00Z'),
+                ),
+            ).toBeNull();
+        });
+        test('take with always is exact time across DST', () =>
+            expect(
+                TimeSet.always.take(
+                    at('2026-03-28T00:00Z'),
+                    Temporal.Duration.from('P2D'),
+                    far,
+                ),
+            ).toEqual([iv('2026-03-28T00:00Z', '2026-03-30T00:00Z')]));
+        test('take joins Intervals across chunk boundaries', () =>
+            expect(
+                TimeSet.always.take(
+                    at('2026-01-01T00:00Z'),
+                    Temporal.Duration.from('P100D'),
+                    far,
+                ),
+            ).toEqual([iv('2026-01-01T00:00Z', '2026-04-11T00:00Z')]));
+        test('measure and take are exact beyond 104 days', () => {
+            const from = at('2026-01-01T00:00Z');
+            const to = at('2027-01-01T00:00:00.000000001Z');
+            expect(TimeSet.always.measure(from, to).toString()).toBe(
+                'P365DT0.000000001S',
+            );
+            expect(
+                TimeSet.always.take(
+                    from,
+                    Temporal.Duration.from({ days: 300, nanoseconds: 1 }),
+                    far,
+                ),
+            ).toEqual([
+                { start: from, end: at('2026-10-28T00:00:00.000000001Z') },
+            ]);
+        });
+        test('take of nothing is empty', () =>
+            expect(office.take(at('2026-12-07T00:00Z'), hours(0), far)).toEqual(
+                [],
+            ));
+        test('take fills the limit exactly', () =>
+            expect(
+                TimeSet.always.take(
+                    at('2026-01-01T00:00Z'),
+                    hours(48),
+                    at('2026-01-03T00:00Z'),
+                ),
+            ).toEqual([iv('2026-01-01T00:00Z', '2026-01-03T00:00Z')]));
+    });
 });

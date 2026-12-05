@@ -3,8 +3,10 @@ import {
     Temporal,
     addDuration,
     durationBetween,
+    exactDuration,
     floor,
     formatDuration,
+    isExactDuration,
     isValidTimeZone,
     parseDuration,
     parseInstant,
@@ -115,5 +117,25 @@ describe('formatDuration', () => {
         expect(
             formatDuration(Temporal.Duration.from({ months: 1, days: 5 })),
         ).toBe('1 month, 5 days');
+    });
+});
+
+describe('exactDuration', () => {
+    test('weeks and days become hours', () =>
+        expect(exactDuration(Temporal.Duration.from('P1W1D')).toString()).toBe(
+            'PT192H',
+        ));
+    test('isExactDuration', () => {
+        expect(isExactDuration(Temporal.Duration.from('P1W2DT3H'))).toBe(true);
+        expect(isExactDuration(Temporal.Duration.from('P1M'))).toBe(false);
+        expect(isExactDuration(Temporal.Duration.from('P1Y'))).toBe(false);
+    });
+    test('throws RangeError on years or months', () => {
+        expect(() => exactDuration(Temporal.Duration.from('P1Y'))).toThrow(
+            RangeError,
+        );
+        expect(() => exactDuration(Temporal.Duration.from('P1M'))).toThrow(
+            RangeError,
+        );
     });
 });

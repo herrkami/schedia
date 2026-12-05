@@ -1,5 +1,6 @@
 import {
     Temporal,
+    exactDuration,
     isValidTimeZone,
     localDate,
     wallClockInstant,
@@ -62,6 +63,22 @@ function differenceOfIntervals(a, b) {
     }
     return out;
 }
+
+const FIRST_CHUNK_HOURS = 24 * 30;
+
+const NANOSECONDS_PER_HOUR = 3_600_000_000_000n;
+
+// BigInt: Number is exact only up to about 104 days of nanoseconds.
+const nanosecondsOf = (duration) =>
+    BigInt(duration.hours) * NANOSECONDS_PER_HOUR +
+    BigInt(duration.minutes) * 60_000_000_000n +
+    BigInt(duration.seconds) * 1_000_000_000n +
+    BigInt(duration.milliseconds) * 1_000_000n +
+    BigInt(duration.microseconds) * 1_000n +
+    BigInt(duration.nanoseconds);
+
+const lengthOf = ({ start, end }) =>
+    end.epochNanoseconds - start.epochNanoseconds;
 
 const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const WALL_CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -220,5 +237,50 @@ export class TimeSet {
     intervals(from, to) {
         if (compare(from, to) >= 0) return [];
         return EVALUATORS[this.#op](this, from, to);
+    }
+
+    /** Total length of intervals(from, to), balanced to days of 24 h. */
+    measure(from, to) {
+        const nanoseconds = this.intervals(from, to).reduce(
+            (sum, interval) => sum + lengthOf(interval),
+            0n,
+        );
+        return Temporal.Duration.from({
+            hours: Number(nanoseconds / NANOSECONDS_PER_HOUR),
+            nanoseconds: Number(nanoseconds % NANOSECONDS_PER_HOUR),
+        }).round({ largestUnit: 'day' });
+    }
+
+    /**
+     * Intervals of this set from `start` on, in order, whose lengths add up to
+     * the exact `amount`; the last is cut short. Expands in chunks that start
+     * at 30 days and double, so a far `limit` costs nothing when the effort fits early.
+     * @param {Temporal.Duration} amount years and months throw RangeError
+     * @returns {Array<{start, end}>|null} null if the amount does not fit before `limit`
+     */
+    take(start, amount, limit) {
+        let remaining = nanosecondsOf(exactDuration(amount));
+        const taken = [];
+        let cursor = start;
+        let chunkHours = FIRST_CHUNK_HOURS;
+        while (remaining > 0n && compare(cursor, limit) < 0) {
+            const chunkEnd = earlier(cursor.add({ hours: chunkHours }), limit);
+            for (const interval of this.intervals(cursor, chunkEnd)) {
+                if (remaining <= 0n) break;
+                const length = lengthOf(interval);
+                const end =
+                    length > remaining
+                        ? interval.start.add({ nanoseconds: Number(remaining) })
+                        : interval.end;
+                remaining -= length < remaining ? length : remaining;
+                const last = taken.at(-1);
+                if (last && compare(last.end, interval.start) === 0)
+                    last.end = end;
+                else taken.push({ start: interval.start, end });
+            }
+            cursor = chunkEnd;
+            chunkHours *= 2;
+        }
+        return remaining > 0n ? null : taken;
     }
 }

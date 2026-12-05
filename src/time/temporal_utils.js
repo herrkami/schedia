@@ -163,6 +163,30 @@ export function parseDurationString(durationStr) {
     };
 }
 
+/** @returns {boolean} whether duration has no years or months, so it has a fixed length */
+export function isExactDuration(duration) {
+    return duration.years === 0 && duration.months === 0;
+}
+
+/**
+ * Exact time: a week is 7 days and a day is 24 hours.
+ * @param {Temporal.Duration} duration
+ * @returns {Temporal.Duration} balanced to hours
+ * @throws {RangeError} if duration has years or months
+ */
+export function exactDuration(duration) {
+    if (!isExactDuration(duration)) {
+        throw new RangeError(
+            `Duration ${duration} has years or months, which have no fixed length`,
+        );
+    }
+    const { weeks, days } = duration;
+    return duration
+        .with({ weeks: 0, days: 0 })
+        .add({ hours: (weeks * 7 + days) * 24 })
+        .round({ largestUnit: 'hour' });
+}
+
 /**
  * Parse input into Temporal.Instant
  * Handles: Instant, Date, string ("YYYY-MM-DD" or "YYYY-MM-DD HH:mm:ss.SSS")
