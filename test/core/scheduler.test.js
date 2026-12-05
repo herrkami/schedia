@@ -4,6 +4,9 @@ import { State } from '../../src/core/state.js';
 import { schedule } from '../../src/core/scheduler.js';
 import { TimeSet } from '../../src/time/time_set.js';
 
+// Before every test date.
+const NOW = Temporal.Instant.from('2026-01-01T00:00:00Z');
+
 const at = (iso) => Temporal.Instant.from(iso);
 
 function entry(
@@ -44,7 +47,7 @@ const startOf = (ref, offset) =>
         : { ref, at: 'start' };
 
 function run(entries, timeZone = 'UTC') {
-    const state = new State({ timeZone });
+    const state = new State({ now: NOW, timeZone });
     state.replaceAll(entries);
     const result = schedule(state);
     return { state, ...result };
@@ -76,7 +79,7 @@ describe('schedule', () => {
 
     test('moves a dependent back to its own from', () => {
         const [a, b] = chain();
-        const state = new State();
+        const state = new State({ now: NOW });
         state.replaceAll([a, b]);
         schedule(state);
         a.planned[0].effort = Temporal.Duration.from('P1D');
@@ -211,7 +214,7 @@ describe('schedule with availability', () => {
         'UTC',
     );
     function scheduled(entries, availability = TimeSet.always) {
-        const state = new State({ timeZone: 'UTC', availability });
+        const state = new State({ now: NOW, timeZone: 'UTC', availability });
         state.replaceAll(entries);
         return { state, ...schedule(state) };
     }
@@ -281,7 +284,7 @@ describe('schedule with availability', () => {
         expect(problems.map((p) => p.code)).toEqual(['late']);
     });
     test('effort in always-available time is exact across DST', () => {
-        const state = new State({ timeZone: 'Europe/Berlin' });
+        const state = new State({ now: NOW, timeZone: 'Europe/Berlin' });
         state.replaceAll([
             entry('A', { effort: 'P2D', from: [at('2026-03-27T23:00Z')] }),
         ]);
@@ -382,7 +385,7 @@ describe('schedule by kind', () => {
         'UTC',
     );
     function scheduled(entries, availability = TimeSet.always) {
-        const state = new State({ timeZone: 'UTC', availability });
+        const state = new State({ now: NOW, timeZone: 'UTC', availability });
         state.replaceAll(entries);
         return { state, ...schedule(state) };
     }
@@ -567,7 +570,7 @@ const weekdays = TimeSet.weekly(
 );
 
 function withAvailability(entries, availability) {
-    const state = new State({ timeZone: 'UTC', availability });
+    const state = new State({ now: NOW, timeZone: 'UTC', availability });
     state.replaceAll(entries);
     return { state, ...schedule(state) };
 }
@@ -634,9 +637,10 @@ describe('schedule latest end and slack', () => {
             ]),
             entry('D', { from: [endOf('X')], until: [day('12-06')] }),
         ]);
-        // X#0: latest start 12-04, earliest 12-02; X#1: 12-04 and 12-01
+        // X#0: latest start 12-04, earliest 12-02; X#1: 12-04 and, after
+        // X#0, 12-03
         expect(state.entry('X').latestEnd).toEqual(day('12-05'));
-        expect(slackOf(state, 'X')).toBe('P2D');
+        expect(slackOf(state, 'X')).toBe('P1D');
     });
 
     test('a start reference limits only the first PlannedSlot', () => {
@@ -722,7 +726,8 @@ describe('schedule latest end and slack', () => {
             '2026-12-16T00:00:00Z',
         ]);
         expect(state.entry('C').latestEnd).toEqual(day('12-15'));
-        expect(slackOf(state, 'C')).toBe(null);
+        // now (01-01) is C's earliest start; its latest start is 12-14
+        expect(slackOf(state, 'C')).toBe('P347D');
         expect(slackOf(state, 'D')).toBe('PT0S');
         expect(slackOf(state, 'M')).toBe(null);
     });
@@ -825,7 +830,7 @@ describe('schedule latest end and slack', () => {
             '2026-12-17T21:00:00Z',
             '2026-12-18T00:00:00Z',
             '2026-12-18T00:00:00Z',
-            null,
+            'P350DT21H',
         ]);
         expect(result('M')).toEqual([
             '2026-12-18T00:00:00Z',
@@ -858,7 +863,7 @@ describe('schedule latest end and slack', () => {
     test('a changed until bound of a dependent lists the referenced entry', () => {
         const a = entry('A', { from: [day('12-01')] });
         const b = entry('B', { from: [endOf('A')], until: [day('12-10')] });
-        const state = new State();
+        const state = new State({ now: NOW });
         state.replaceAll([a, b]);
         schedule(state);
         b.planned[0].until = [day('12-08')];
@@ -938,6 +943,262 @@ describe('schedule latest end and slack', () => {
                 [day('03-01').toString(), day('03-03').toString()],
                 [day('03-03').toString(), day('03-04').toString()],
             ]);
+        });
+    });
+});
+
+describe('schedule from now', () => {
+    const now = day('03-05');
+
+    function runAt(entries, availability = TimeSet.always) {
+        const state = new State({ now, timeZone: 'UTC', availability });
+        state.replaceAll(entries);
+        return { state, ...schedule(state) };
+    }
+
+    const withProgress = (progress, scheduled) => ({ ...scheduled, progress });
+    const slots = (state, id) =>
+        state.entry(id).scheduled.map((s) => [s.start, s.end].map(String));
+    const days = (...pairs) =>
+        pairs.map((pair) => pair.map((md) => day(md).toString()));
+
+    test('remaining effort starts at now after the done part', () => {
+        const { state } = runAt([
+            withProgress(
+                50,
+                entry('A', { from: [day('03-01')], effort: 'P4D' }),
+            ),
+        ]);
+        expect(slots(state, 'A')).toEqual(
+            days(['03-01', '03-03'], ['03-05', '03-07']),
+        );
+    });
+
+    test('remaining effort continues the done part when now lies before its end', () => {
+        const state = new State({ now: day('03-02') });
+        state.replaceAll([
+            withProgress(
+                50,
+                entry('A', { from: [day('03-01')], effort: 'P4D' }),
+            ),
+        ]);
+        schedule(state);
+        expect(slots(state, 'A')).toEqual(days(['03-01', '03-05']));
+    });
+
+    test('a not-started entry whose from has passed starts at now', () => {
+        const { state } = runAt([
+            entry('A', { from: [day('03-01')], effort: 'P2D' }),
+        ]);
+        expect(slots(state, 'A')).toEqual(days(['03-05', '03-07']));
+    });
+
+    test('a fully done entry ignores now', () => {
+        const { state, problems } = runAt([
+            withProgress(
+                100,
+                entry('A', {
+                    from: [day('03-01')],
+                    effort: 'P2D',
+                    until: [day('03-04')],
+                }),
+            ),
+        ]);
+        expect(slots(state, 'A')).toEqual(days(['03-01', '03-03']));
+        expect(slackOf(state, 'A')).toBe(null);
+        expect(problems).toEqual([]);
+    });
+
+    test('remaining effort without from starts at now when its latest end is too close', () => {
+        const { state, problems } = runAt([
+            withProgress(
+                50,
+                entry('A', { effort: 'P4D', until: [day('03-06')] }),
+            ),
+        ]);
+        // done part 03-03..03-05, remaining effort 03-05..03-07
+        expect(slots(state, 'A')).toEqual(days(['03-03', '03-07']));
+        expect(problems.map((p) => p.message)).toEqual([
+            'A ends 1d after its until bound 2026-03-06',
+        ]);
+    });
+
+    test('remaining effort without from ends at its latest end when it fits', () => {
+        const { state, problems } = runAt([
+            withProgress(
+                50,
+                entry('A', { effort: 'P4D', until: [day('03-10')] }),
+            ),
+        ]);
+        expect(slots(state, 'A')).toEqual(days(['03-06', '03-10']));
+        expect(slackOf(state, 'A')).toBe('P3D');
+        expect(problems).toEqual([]);
+    });
+
+    test('now inside unavailable time starts at the next available instant', () => {
+        const allDay = [['00:00', '24:00']];
+        const weekdaysAllDay = TimeSet.weekly(
+            { mon: allDay, tue: allDay, wed: allDay, thu: allDay, fri: allDay },
+            'UTC',
+        );
+        const state = new State({
+            now: day('03-07'),
+            timeZone: 'UTC',
+            availability: weekdaysAllDay,
+        });
+        state.replaceAll([entry('A', { from: [day('03-02')], effort: 'P2D' })]);
+        schedule(state);
+        expect(slots(state, 'A')).toEqual(days(['03-09', '03-11']));
+    });
+
+    test('slack counts from now for the remaining effort', () => {
+        const { state } = runAt([
+            entry('A', {
+                from: [day('03-01')],
+                effort: 'P2D',
+                until: [day('03-10')],
+            }),
+        ]);
+        expect(slackOf(state, 'A')).toBe('P3D');
+    });
+
+    test('latest start counts only the remaining effort', () => {
+        const { state } = runAt([
+            withProgress(
+                50,
+                entry('A', {
+                    from: [day('03-01')],
+                    effort: 'P4D',
+                    until: [day('03-10')],
+                }),
+            ),
+        ]);
+        // remaining effort from now (03-05) to its latest start (03-08)
+        expect(slackOf(state, 'A')).toBe('P3D');
+    });
+
+    describe("a started entry meets a dependent's .start limit", () => {
+        const entries = (progress) => [
+            withProgress(
+                progress,
+                entry('A', {
+                    from: [day('03-01')],
+                    effort: 'P4D',
+                    until: [day('03-20')],
+                }),
+            ),
+            entry('B', {
+                from: [startOf('A', 'P1D')],
+                effort: 'P1D',
+                until: [day('03-02')],
+            }),
+        ];
+
+        test('started', () => {
+            const { state } = runAt(entries(25));
+            expect(state.entry('A').latestEnd).toEqual(day('03-20'));
+        });
+
+        test('not started', () => {
+            const { state } = runAt(entries(0));
+            expect(state.entry('A').latestEnd).toEqual(day('03-04'));
+        });
+    });
+
+    test('milestones and groups ignore now', () => {
+        const { state } = runAt([
+            entry('M', { kind: 'milestone', from: [day('03-01')] }),
+            entry('G', {
+                kind: 'group',
+                from: [day('03-01')],
+                until: [day('03-03')],
+            }),
+        ]);
+        expect(slots(state, 'M')).toEqual(days(['03-01', '03-01']));
+        expect(slots(state, 'G')).toEqual(days(['03-01', '03-03']));
+    });
+
+    describe('PlannedSlots of one entry', () => {
+        test('remaining efforts without from move forward from now one after another', () => {
+            const { state, problems } = runAt([
+                twoPlanned('X', [
+                    { effort: 'P1D', until: [day('03-06')] },
+                    { effort: 'P1D', until: [day('03-06')] },
+                ]),
+            ]);
+            expect(slots(state, 'X')).toEqual(
+                days(['03-05', '03-06'], ['03-06', '03-07']),
+            );
+            expect(problems.map((p) => p.message)).toEqual([
+                'X ends 1d after its until bound 2026-03-06',
+            ]);
+        });
+
+        test('done effort is consumed in PlannedSlot order', () => {
+            const { state } = runAt([
+                withProgress(
+                    50,
+                    twoPlanned('X', [
+                        { effort: 'P2D', from: [day('03-01')] },
+                        { effort: 'P2D', from: [day('03-01')] },
+                    ]),
+                ),
+            ]);
+            expect(slots(state, 'X')).toEqual(
+                days(['03-01', '03-03'], ['03-05', '03-07']),
+            );
+        });
+
+        test('a PlannedSlot that places nothing keeps the sequence with from', () => {
+            const { state } = runAt([
+                twoPlanned('X', [
+                    { effort: 'P1D', from: [day('03-06')] },
+                    { effort: 'PT0S', from: [day('03-01')] },
+                    { effort: 'P1D', from: [day('03-01')] },
+                ]),
+            ]);
+            expect(slots(state, 'X')).toEqual(
+                days(['03-06', '03-07'], ['03-07', '03-08']),
+            );
+        });
+
+        test('a PlannedSlot that places nothing keeps the sequence without from', () => {
+            const { state } = runAt([
+                twoPlanned('X', [
+                    { effort: 'P1D', until: [day('03-20')] },
+                    { effort: 'PT0S', until: [day('03-20')] },
+                    { effort: 'P1D', until: [day('03-20')] },
+                ]),
+            ]);
+            expect(slots(state, 'X')).toEqual(
+                days(['03-18', '03-19'], ['03-19', '03-20']),
+            );
+        });
+
+        test('slack with from counts from the previous PlannedSlot end', () => {
+            const { state } = runAt([
+                twoPlanned('X', [
+                    { effort: 'P1D', from: [day('03-06')] },
+                    {
+                        effort: 'P1D',
+                        from: [day('03-01')],
+                        until: [day('03-10')],
+                    },
+                ]),
+            ]);
+            // X#1: earliest start 03-07 after X#0, latest start 03-09
+            expect(slackOf(state, 'X')).toBe('P2D');
+        });
+
+        test('slack without from ends by the next PlannedSlot latest start', () => {
+            const { state } = runAt([
+                twoPlanned('X', [
+                    { effort: 'P1D', until: [day('03-10')] },
+                    { effort: 'P1D', until: [day('03-10')] },
+                ]),
+            ]);
+            // X#0: from now (03-05) to its latest start 03-08, before X#1's 03-09
+            expect(slackOf(state, 'X')).toBe('P3D');
         });
     });
 });

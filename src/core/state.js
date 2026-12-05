@@ -37,8 +37,11 @@ export class State {
         timeZone = DEFAULT_TIME_ZONE,
         timeSets = new Map(),
         availability = TimeSet.always,
+        now = null,
     } = {}) {
         this.timeZone = timeZone;
+        /** @type {Temporal.Instant | null} null: the clock at each schedule run */
+        this.now = now;
         this.timeSets = timeSets;
         this.availability = availability;
         this.entries = [];

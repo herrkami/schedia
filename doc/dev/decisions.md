@@ -408,12 +408,16 @@ An entry with `from` bounds of which none resolves (unknown, cyclic, non-exact o
 - Why: placing a `from`-anchored entry as late as possible would silently change what the user asked for; a missing bar with a problem is honest.
 - Rejected: falling back to the other side's bounds.
 
-### Remaining effort after progress moves to step 4
+### Only remaining effort is placed from now on
 
-The Scheduler still places the whole effort; progress only changes the drawing. This replaces the step 2 design's note that step 3 would place only the remaining effort.
+`progress` splits an entry's effort into done effort, consumed in PlannedSlot order, and remaining effort; the Scheduler places the remaining effort no earlier than now (`State#now`, the clock when `null`). This replaces the step 3 decision to leave it to step 4.
 
-- Why: placing the remainder needs "now" and a status; step 4 brings those together with preferences.
-- Rejected: the step 2 design's plan to do it in step 3.
+- A done part and the remaining effort that touch form one ScheduledSlot, as one `take` would give; a gap between them is an ordinary gap.
+- Without `from`, remaining efforts are placed backwards from the latest end, last to first; those starting before now or the previous PlannedSlot's end then move forward to start there, so the PlannedSlots stay in order and do not overlap. Each is `late` against its own `until` bounds.
+- In the backward pass a PlannedSlot without `from` ends by the next one's latest start; for slack, a PlannedSlot with `from` starts no earlier than the previous one's end.
+- The facade option `now` that does not parse is the load problem `invalid-option`; the chart then uses the clock.
+- Why: the chart should say what is left to do and whether it still fits; the refinement step brings now forward without step 4's preferences.
+- Rejected: placing each remaining effort without `from` at now on its own (PlannedSlots of one entry would overlap); keeping the done part as its own ScheduledSlot when it touches the remaining effort (no visible difference, and it would change every started bar).
 
 ### Planner moves by kind
 

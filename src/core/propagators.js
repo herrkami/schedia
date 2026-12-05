@@ -8,6 +8,7 @@ import {
     nanosecondsBetween,
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
+import { effortSplit } from './progress.js';
 import { scheduledEnd, scheduledStart } from './state.js';
 
 export const SEARCH_LIMIT_YEARS = 10;
@@ -54,15 +55,15 @@ const isPlaceableEffort = (effort) =>
     effort.sign >= 0 && isExactDuration(effort);
 
 /**
- * Start of `planned`'s effort placed backwards to end at `latestEnd`;
- * `latestEnd` itself for zero effort (milestones, groups).
+ * Start of `effort` placed backwards to end at `latestEnd`; `latestEnd`
+ * itself for zero effort (milestones, groups, fully done PlannedSlots).
  */
-export function latestStart(planned, latestEnd, availability, timeZone) {
-    if (!latestEnd || !isPlaceableEffort(planned.effort)) return undefined;
-    if (planned.effort.sign === 0) return latestEnd;
+export function latestStart(effort, latestEnd, availability, timeZone) {
+    if (!latestEnd || !isPlaceableEffort(effort)) return undefined;
+    if (effort.sign === 0) return latestEnd;
     const taken = availability.takeBefore(
         latestEnd,
-        planned.effort,
+        effort,
         add(latestEnd, -SEARCH_LIMIT_YEARS, 'year', timeZone),
     );
     return taken?.[0].start;
@@ -71,7 +72,8 @@ export function latestStart(planned, latestEnd, availability, timeZone) {
 /**
  * The latest end a dependent's `from` reference imposes on one PlannedSlot
  * of its target, given the instant the dependent must start by. A `.start`
- * reference limits only the first PlannedSlot, and no group: a group's end
+ * reference limits only the first PlannedSlot, and only before it has done
+ * effort: a started PlannedSlot meets it. It limits no group: a group's end
  * follows its children, not its start.
  * @returns {Temporal.Instant | undefined}
  */
@@ -89,6 +91,7 @@ export function limitFromDependent(
     if (bound.at === 'end') return t;
     if (target.kind === 'group' || planned !== target.planned[0])
         return undefined;
+    if (effortSplit(target).get(planned.id).done.sign > 0) return undefined;
     if (!isPlaceableEffort(planned.effort)) return undefined;
     if (planned.effort.sign === 0) return t;
     const taken = availability.take(

@@ -4,6 +4,9 @@ import { State } from '../../src/core/state.js';
 import { schedule } from '../../src/core/scheduler.js';
 import { TimeSet } from '../../src/time/time_set.js';
 
+// Before every test date.
+const NOW = Temporal.Instant.from('2026-01-01T00:00:00Z');
+
 function mulberry32(seed) {
     let a = seed;
     return () => {
@@ -71,6 +74,7 @@ function randomState(random) {
         };
     });
     const state = new State({
+        now: NOW,
         timeZone: 'UTC',
         availability: pick(AVAILABILITIES),
     });

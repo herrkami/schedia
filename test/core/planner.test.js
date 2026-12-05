@@ -6,8 +6,11 @@ import { TimeSet } from '../../src/time/time_set.js';
 import { parseEntry } from '../../src/spec/index.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
+// Before every test date.
+const NOW = Temporal.Instant.from('2026-01-01T00:00:00Z');
+
 function setup() {
-    const state = new State();
+    const state = new State({ now: NOW });
     state.replaceAll([
         parseEntry({ id: 'A', from: '2026-03-02', effort: '2d' }, 'UTC').entry,
     ]);
@@ -132,7 +135,11 @@ describe('Planner resize by instants', () => {
         display: {},
     });
     function resizeSetup() {
-        const state = new State({ timeZone: 'UTC', availability: weekdays });
+        const state = new State({
+            now: NOW,
+            timeZone: 'UTC',
+            availability: weekdays,
+        });
         state.replaceAll([
             entry('A', planned('A#0', 'PT8H', [at('2026-12-04T09:00Z')])),
             entry(
@@ -262,7 +269,7 @@ describe('Planner resize by instants', () => {
         ).toBe('invalid-edit');
     });
     test('resize-left keeps an end off the snap grid', () => {
-        const state = new State({ timeZone: 'UTC' });
+        const state = new State({ now: NOW, timeZone: 'UTC' });
         state.replaceAll([
             entry('A', planned('A#0', 'PT63H', [at('2026-12-02T00:00Z')])),
         ]);
@@ -299,7 +306,7 @@ describe('Planner kinds and offsets', () => {
     const at = (iso) => Temporal.Instant.from(iso);
     const parse = (spec) => parseEntry(spec, 'UTC').entry;
     function kindSetup(...specs) {
-        const state = new State();
+        const state = new State({ now: NOW });
         state.replaceAll(specs.map(parse));
         schedule(state);
         return { state, planner: new Planner(state) };
@@ -363,7 +370,7 @@ describe('Planner kinds and offsets', () => {
     });
 
     test('move of an unscheduled entry without from is rejected', () => {
-        const state = new State();
+        const state = new State({ now: NOW });
         state.replaceAll([
             parse({ id: 'C', until: '2026-03-10', effort: '2d' }),
         ]);

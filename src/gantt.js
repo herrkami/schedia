@@ -128,7 +128,7 @@ export default class Gantt {
 
         this.setupOptions(options);
         this.setupChart(wrapper);
-        this.#load(stateSpec);
+        this.#load(stateSpec, options?.now);
         this.changeViewMode();
         this.#emitPendingChange();
         this.bindEvents();
@@ -192,14 +192,24 @@ export default class Gantt {
         this.changeViewMode(undefined, true);
     }
 
-    #load(stateSpec) {
+    /** @param now an Instant or a time string in the State's time zone */
+    #load(stateSpec, now) {
         const { timeZone, timeSets, availability, entries, problems } =
             parseState(stateSpec);
+        const nowInstant = now === undefined ? null : parseTime(now, timeZone);
+        if (now !== undefined && !nowInstant) {
+            problems.push({
+                code: 'invalid-option',
+                message: `now: invalid value ${now}`,
+                ids: [],
+            });
+        }
         for (const problem of problems) console.warn(problem.message, problem);
-        this.#loadProblems = problems;
         this.#rebuilding = true;
         let scheduled;
         try {
+            if (nowInstant) this.core.setNow(nowInstant);
+            this.#loadProblems = problems;
             scheduled = this.core.load({
                 timeZone,
                 timeSets,

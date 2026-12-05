@@ -1,3 +1,4 @@
+import { Temporal } from '../time/temporal_utils.js';
 import { Emitter } from './events.js';
 import { Planner } from './planner.js';
 import { schedule } from './scheduler.js';
@@ -8,8 +9,8 @@ export class Core {
     #events = new Emitter();
     #planner;
 
-    constructor({ timeZone } = {}) {
-        this.state = new State({ timeZone });
+    constructor({ timeZone, now } = {}) {
+        this.state = new State({ timeZone, now });
         this.#planner = new Planner(this.state);
     }
 
@@ -44,6 +45,18 @@ export class Core {
         const changed = new Set([...result.changed, ...scheduled]);
         this.#events.emit('change', { changed, problems });
         return { granted: true, changed };
+    }
+
+    /** Sets now, or returns to the clock with null, and reschedules. */
+    setNow(instant) {
+        this.state.now = instant;
+        const { changed, problems } = schedule(this.state);
+        this.#events.emit('change', { changed, problems });
+        return { changed };
+    }
+
+    now() {
+        return this.state.now ?? Temporal.Now.instant();
     }
 
     snap(instant) {

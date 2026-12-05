@@ -4,11 +4,14 @@ import { formatState, parseEntry, parseState } from '../../src/spec/index.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { TimeSet } from '../../src/time/time_set.js';
 
+// Before every test date.
+const NOW = Temporal.Instant.from('2026-01-01T00:00:00Z');
+
 const A = { id: 'A', from: '2026-03-02', effort: '2d' };
 const B = { id: 'B', from: ['2026-03-01', 'A.end'], effort: '1d' };
 
 function setup(specs = [A, B]) {
-    const core = new Core();
+    const core = new Core({ now: NOW });
     core.load({ entries: specs.map((spec) => parseEntry(spec, 'UTC').entry) });
     const events = [];
     core.on('change', (e) => events.push(['change', e]));
@@ -183,7 +186,7 @@ describe('Core requests', () => {
 
 describe('Core load', () => {
     test('a cycle yields a problem, not an exception', () => {
-        const core = new Core();
+        const core = new Core({ now: NOW });
         const { problems } = core.load({
             entries: [
                 entry({ id: 'A', from: ['2026-03-02', 'B.end'], effort: '1d' }),
@@ -194,7 +197,7 @@ describe('Core load', () => {
     });
 
     test('an effort in years yields a problem, not an exception', () => {
-        const core = new Core();
+        const core = new Core({ now: NOW });
         const hand = {
             ...entry(A),
             planned: [
@@ -210,7 +213,7 @@ describe('Core load', () => {
     });
 
     test('emits change with all ids', () => {
-        const core = new Core();
+        const core = new Core({ now: NOW });
         const seen = [];
         core.on('change', (e) => seen.push(e));
         core.load({ entries: [entry(A), entry(B)] });
@@ -220,7 +223,7 @@ describe('Core load', () => {
 
 describe('Core snap', () => {
     test('setSnap changes the granularity', () => {
-        const core = new Core();
+        const core = new Core({ now: NOW });
         core.setSnap(Temporal.Duration.from('PT1H'));
         expect(
             core.snap(Temporal.Instant.from('2026-03-04T10:20:00Z')).toString(),
@@ -361,7 +364,7 @@ describe('Core resize snap', () => {
     });
 
     test('resize snaps the end in the state time zone', () => {
-        const core = new Core({ timeZone: 'Europe/Berlin' });
+        const core = new Core({ now: NOW, timeZone: 'Europe/Berlin' });
         core.load({
             entries: [
                 parseEntry(
@@ -399,7 +402,7 @@ describe('load', () => {
     };
 
     test('keeps timeSets and availability', () => {
-        const core = new Core();
+        const core = new Core({ now: NOW });
         const { timeSets, availability, entries } = parseState(stateSpec);
         core.load({
             timeZone: 'Europe/Berlin',
@@ -412,11 +415,49 @@ describe('load', () => {
     });
 
     test('a load without them resets to always and none', () => {
-        const core = new Core();
+        const core = new Core({ now: NOW });
         const { timeSets, availability } = parseState(stateSpec);
         core.load({ timeSets, availability, entries: [] });
         core.load({ entries: [] });
         expect(core.state.availability).toBe(TimeSet.always);
         expect(core.state.timeSets.size).toBe(0);
+    });
+});
+
+describe('Core now', () => {
+    const day = (md) => Temporal.Instant.from(`2026-${md}T00:00:00Z`);
+
+    test('setNow reschedules and reports changes', () => {
+        const core = new Core({ now: day('03-01') });
+        core.load({
+            entries: [entry({ id: 'A', from: '2026-03-01', effort: '2d' })],
+        });
+        const changes = [];
+        core.on('change', (e) => changes.push(e));
+
+        expect([...core.setNow(day('03-05')).changed]).toEqual(['A']);
+        expect(changes).toHaveLength(1);
+        expect([...changes[0].changed]).toEqual(['A']);
+        expect(startOf(core, 'A')).toBe('2026-03-05T00:00:00Z');
+        expect(core.now()).toEqual(day('03-05'));
+
+        const before = Temporal.Now.instant();
+        expect([...core.setNow(null).changed]).toEqual(['A']);
+        const start = core.state.entry('A').scheduled[0].start;
+        expect(Temporal.Instant.compare(start, before)).toBeGreaterThanOrEqual(
+            0,
+        );
+        expect(
+            Temporal.Instant.compare(core.now(), start),
+        ).toBeGreaterThanOrEqual(0);
+    });
+
+    test('now survives a load', () => {
+        const core = new Core();
+        core.setNow(day('03-05'));
+        core.load({
+            entries: [entry({ id: 'A', from: '2026-03-01', effort: '2d' })],
+        });
+        expect(startOf(core, 'A')).toBe('2026-03-05T00:00:00Z');
     });
 });

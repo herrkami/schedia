@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { mountGantt } from './dom.js';
 
 const stateSpec = {
@@ -47,5 +47,29 @@ describe('chart in a DOM', () => {
         task.dispatchEvent(mouse('mousemove', 140));
         task.dispatchEvent(mouse('mouseup', 140));
         expect(popup.classList.contains('hide')).toBe(true);
+    });
+});
+
+describe('option now', () => {
+    const task = {
+        timeZone: 'UTC',
+        entries: [{ id: 'T', from: '2026-03-02', effort: '2d' }],
+    };
+    const startOf = (gantt) =>
+        gantt.core.state.entry('T').scheduled[0].start.toString();
+
+    test('a time string in the State time zone places remaining effort from now', () => {
+        const { gantt } = mountGantt(task, { now: '2026-03-10' });
+        expect(startOf(gantt)).toBe('2026-03-10T00:00:00Z');
+    });
+
+    test('an invalid value is a problem, not an exception', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        mountGantt(task, { now: 'soon' });
+        expect(warn).toHaveBeenCalledWith(
+            'now: invalid value soon',
+            expect.objectContaining({ code: 'invalid-option' }),
+        );
+        warn.mockRestore();
     });
 });

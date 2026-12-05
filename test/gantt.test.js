@@ -4,6 +4,9 @@ import { Core, State } from '../src/core/index.js';
 import { formatEntry, parseEntry } from '../src/spec/index.js';
 import { Temporal } from '../src/time/temporal_utils.js';
 
+// Before every test date.
+const NOW = Temporal.Instant.from('2026-01-01T00:00:00Z');
+
 const tz = 'Europe/Berlin';
 
 function stateWith(...specs) {
@@ -171,7 +174,7 @@ describe('parseEdit resize end', () => {
     const at = (iso) => Temporal.Instant.from(iso);
 
     test('a resize end string is granted through the core and measured', () => {
-        const core = new Core({ timeZone: tz });
+        const core = new Core({ now: NOW, timeZone: tz });
         core.load({ timeZone: tz, entries: [parseEntry(A, tz).entry] });
         const { edit } = parseEdit(
             { type: 'resize', id: 'A', end: '2026-03-31' },
