@@ -290,4 +290,17 @@ describe('schedule with availability', () => {
             at('2026-12-04T09:00Z'),
         );
     });
+    test('zero effort is a problem and places nothing', () => {
+        const { state, problems } = scheduled([
+            entry('A', { effort: 'PT0S', from: [at('2026-12-04T09:00Z')] }),
+        ]);
+        expect(problems).toEqual([
+            {
+                code: 'non-positive-effort',
+                message: 'A needs a positive effort',
+                ids: ['A'],
+            },
+        ]);
+        expect(state.entry('A').scheduled).toEqual([]);
+    });
 });

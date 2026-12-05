@@ -64,6 +64,14 @@ export function schedule(state) {
             const start = usable.reduce((a, b) =>
                 Temporal.Instant.compare(a, b) >= 0 ? a : b,
             );
+            if (planned.effort.sign <= 0) {
+                problems.push({
+                    code: 'non-positive-effort',
+                    message: `${entry.id} needs a positive effort`,
+                    ids: [entry.id],
+                });
+                continue;
+            }
             const searchLimit = add(
                 start,
                 SEARCH_LIMIT_YEARS,
