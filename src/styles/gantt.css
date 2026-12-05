@@ -284,6 +284,11 @@
         border-radius: 4px;
     }
 
+    & .bar-gap {
+        fill: var(--g-bar-gap-color);
+        pointer-events: none;
+    }
+
     & .bar-expected-progress {
         fill: var(--g-expected-progress);
     }

@@ -20,6 +20,7 @@
     --g-today-highlight: #37352f;
     --g-popup-background: light-dark(#fff, #333);
     --g-popup-actions: #ebeff2;
+    --g-bar-gap-color: light-dark(rgb(255 255 255 / 0.55), rgb(0 0 0 / 0.45));
     --g-unavailable-shade-color: light-dark(
         rgb(0 0 0 / 0.05),
         rgb(255 255 255 / 0.06)

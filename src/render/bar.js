@@ -1,5 +1,7 @@
 import { $, createSVG, animateSVG } from './svg_utils';
 import { scheduledEnd, scheduledStart } from '../core/index.js';
+import { progressAt, progressEnd } from './progress.js';
+import { shadeRects } from './shades.js';
 
 // SVG ids must be unique per document and free of whitespace, unlike entry ids.
 let nextThumbnailId = 0;
@@ -92,6 +94,7 @@ export default class Bar {
     draw() {
         this.drawBar();
         this.drawProgressBar();
+        this.drawGaps();
         this.drawLabel();
         this.drawResizeHandles();
 
@@ -168,6 +171,42 @@ export default class Bar {
         this.chart.$dateLabelsMinor.prepend(this.$date_highlight);
 
         animateSVG(this.$bar_progress, 'width', 0, progressWidth);
+    }
+
+    /** Shades the gaps between ScheduledSlots inside the bar. */
+    drawGaps() {
+        if (this.entry.display.invalid) return;
+        if (!this.$gaps?.isConnected) {
+            this.$gaps = createSVG('g', {
+                class: 'bar-gaps',
+                append_to: this.bar_group,
+            });
+        }
+        this.$gaps.replaceChildren();
+        const { y, height } = { y: this.getY(), height: this.getHeight() };
+        for (const { x, width } of shadeRects(this.gapIntervals(), (instant) =>
+            this.chart.viewport.dateToX(instant),
+        )) {
+            createSVG('rect', {
+                x,
+                y,
+                width,
+                height,
+                class: 'bar-gap',
+                append_to: this.$gaps,
+            });
+        }
+    }
+
+    gapIntervals() {
+        const { scheduled } = this.entry;
+        return scheduled
+            .slice(1)
+            .map(({ start }, i) => ({ start: scheduled[i].end, end: start }))
+            .filter(
+                ({ start, end }) =>
+                    start.epochNanoseconds < end.epochNanoseconds,
+            );
     }
 
     drawLabel() {
@@ -322,7 +361,8 @@ export default class Bar {
     }
 
     getProgressWidth() {
-        return (this.getWidth() * this.entry.progress) / 100;
+        const end = progressEnd(this.entry.scheduled, this.entry.progress);
+        return end ? this.chart.viewport.dateToX(end) - this.getX() : 0;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -352,6 +392,11 @@ export default class Bar {
         this.updateLabelPosition();
         this.updateHandlePosition();
         this.updateProgressBarPosition();
+        this.drawGaps();
+        this.$gaps?.setAttribute(
+            'transform',
+            `translate(${this.$bar.getX() - this.getX()} 0)`,
+        );
         this.updateArrowPosition();
     }
 
@@ -359,9 +404,7 @@ export default class Bar {
         if (this.entry.display.invalid || this.chart.options.readonly) return;
 
         this.$bar_progress.setAttribute('x', this.$bar.getX());
-        const barWidth = this.$bar.getWidth();
-        const progressWidth = (barWidth * this.entry.progress) / 100;
-        this.$bar_progress.setAttribute('width', progressWidth);
+        this.$bar_progress.setAttribute('width', this.getProgressWidth());
     }
 
     updateLabelPosition() {
@@ -568,12 +611,9 @@ export default class Bar {
      * @returns {number} Progress percentage (0-100)
      */
     computeProgressFromPosition() {
-        const progressWidth = this.$bar_progress.getWidth();
-        const barWidth = this.$bar.getWidth();
-
-        if (barWidth <= 0) return 0;
-
-        const progress = Math.round((progressWidth / barWidth) * 100);
+        const { viewport } = this.chart;
+        const instant = viewport.xToDate(this.$bar_progress.getEndX());
+        const progress = Math.round(progressAt(this.entry.scheduled, instant));
         return Math.max(0, Math.min(100, progress));
     }
 
