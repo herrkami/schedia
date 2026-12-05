@@ -72,22 +72,22 @@ describe('State.order', () => {
     test('ignores unknown references', () => {
         const state = stateOf(entry('A', endOf('X')));
         expect(ids(state.order().order)).toEqual(['A']);
-        expect(state.dependencies()).toEqual([]);
+        expect(state.referencePairs()).toEqual([]);
     });
 });
 
-describe('State.dependencies', () => {
+describe('State.referencePairs', () => {
     test('lists each pair once', () => {
         const b = entry('B', endOf('A'));
         b.planned[0].until = [{ ref: 'A', at: 'start' }];
-        expect(stateOf(entry('A'), b).dependencies()).toEqual([
+        expect(stateOf(entry('A'), b).referencePairs()).toEqual([
             { from: 'A', to: 'B' },
         ]);
     });
 
     test('a self-reference draws no arrow but is a cycle', () => {
         const state = stateOf(entry('A', endOf('A')), entry('B', endOf('A')));
-        expect(state.dependencies()).toEqual([{ from: 'A', to: 'B' }]);
+        expect(state.referencePairs()).toEqual([{ from: 'A', to: 'B' }]);
         expect(ids(state.order().members)).toEqual(['A']);
     });
 });
@@ -120,7 +120,7 @@ describe('State mutation', () => {
 });
 
 describe('State.extent', () => {
-    const slot = (start, end) => ({
+    const scheduledSlot = (start, end) => ({
         planned: 'x#0',
         start: at(start),
         end: at(end),
@@ -131,17 +131,17 @@ describe('State.extent', () => {
         expect(stateOf(entry('A')).extent()).toBeNull();
     });
 
-    test('spans all scheduled slots', () => {
+    test('spans all ScheduledSlots', () => {
         const state = stateOf(
             entry(
                 'A',
                 [],
-                [slot('2026-03-02T00:00:00Z', '2026-03-03T00:00:00Z')],
+                [scheduledSlot('2026-03-02T00:00:00Z', '2026-03-03T00:00:00Z')],
             ),
             entry(
                 'B',
                 [],
-                [slot('2026-03-01T00:00:00Z', '2026-03-02T00:00:00Z')],
+                [scheduledSlot('2026-03-01T00:00:00Z', '2026-03-02T00:00:00Z')],
             ),
         );
         const { start, end } = state.extent();

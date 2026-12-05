@@ -54,8 +54,8 @@ export class Core {
         this.#planner.setSnap(duration);
     }
 
-    dependencies() {
-        return this.state.dependencies();
+    referencePairs() {
+        return this.state.referencePairs();
     }
 
     extent() {

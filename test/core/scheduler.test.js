@@ -51,8 +51,8 @@ function run(entries, timeZone = 'UTC') {
 }
 
 const span = (state, id) => {
-    const [slot] = state.entry(id).scheduled;
-    return [slot.start.toString(), slot.end.toString()];
+    const [scheduledSlot] = state.entry(id).scheduled;
+    return [scheduledSlot.start.toString(), scheduledSlot.end.toString()];
 };
 
 describe('schedule', () => {

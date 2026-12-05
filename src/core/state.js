@@ -115,7 +115,7 @@ export class State {
 
     /**
      * Splits the unordered entries into those in or between cycles (`members`)
-     * and entries merely depending on them (`blocked`, in dependency order).
+     * and entries merely depending on them (`blocked`, in reference order).
      */
     #splitCyclic(cyclic) {
         const remaining = new Set(cyclic);
@@ -133,7 +133,7 @@ export class State {
         return { members: [...remaining], blocked: pruned.reverse() };
     }
 
-    dependencies() {
+    referencePairs() {
         return [...this.#dependentsOf].flatMap(([from, list]) =>
             list
                 .filter((entry) => entry.id !== from)
@@ -145,11 +145,17 @@ export class State {
         let start = null;
         let end = null;
         for (const entry of this.entries) {
-            for (const slot of entry.scheduled) {
-                if (!start || Temporal.Instant.compare(slot.start, start) < 0)
-                    start = slot.start;
-                if (!end || Temporal.Instant.compare(slot.end, end) > 0)
-                    end = slot.end;
+            for (const scheduledSlot of entry.scheduled) {
+                if (
+                    !start ||
+                    Temporal.Instant.compare(scheduledSlot.start, start) < 0
+                )
+                    start = scheduledSlot.start;
+                if (
+                    !end ||
+                    Temporal.Instant.compare(scheduledSlot.end, end) > 0
+                )
+                    end = scheduledSlot.end;
             }
         }
         return start && { start, end };

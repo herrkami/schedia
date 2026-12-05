@@ -276,7 +276,7 @@ describe('Core edge cases', () => {
         expect(result.granted).toBe(true);
     });
 
-    test('an entry without planned slots is rejected', () => {
+    test('an entry without PlannedSlots is rejected', () => {
         const { core } = setup();
         const bare = { ...entry(A), id: 'E', planned: [] };
         expect(core.request({ type: 'add', entry: bare }).rejection.code).toBe(

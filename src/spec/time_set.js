@@ -136,7 +136,7 @@ export function parseTimeSetRef(ref, timeSets, timeZone, context) {
 }
 
 /**
- * Resolves the named TimeSets in dependency order. A broken one is dropped
+ * Resolves the named TimeSets in reference order. A broken one is dropped
  * with a problem; members of a reference cycle are reported once together.
  * @returns {{timeSets: Map<string, TimeSet>, problems: object[]}}
  */

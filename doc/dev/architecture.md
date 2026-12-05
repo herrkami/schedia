@@ -33,7 +33,7 @@ Converts between the readable, JSON-safe form and parsed entries.
 
 `Core` facades State, Planner and Scheduler and emits `change` / `reject`. No DOM.
 
-- `State`: `timeZone` (default `DEFAULT_TIME_ZONE`, UTC), `timeSets` (`Map` of named TimeSets), `availability` (a TimeSet, default `TimeSet.always`) and `entries`, with `entry(id)`, `replaceAll`, `add`, `replace`, `remove`, `dependents(id)`, `dependencies()` (`{ from, to }` pairs, the arrows; a self-reference draws none), `extent()`, and `order()`.
+- `State`: `timeZone` (default `DEFAULT_TIME_ZONE`, UTC), `timeSets` (`Map` of named TimeSets), `availability` (a TimeSet, default `TimeSet.always`) and `entries`, with `entry(id)`, `replaceAll`, `add`, `replace`, `remove`, `dependents(id)`, `referencePairs()` (`{ from, to }` pairs, the arrows; a self-reference draws none), `extent()`, and `order()`.
     - `order()` returns `{ order, cyclic, members, blocked }`: a topological order of the references; `members` are the entries in or between cycles, `blocked` the entries merely depending on them.
 - `scheduledStart(entry)` / `scheduledEnd(entry)`: module functions (exported from `core/index.js`, not State methods) reading the first and last ScheduledSlot.
 - `Planner`: the only writer of `planned` and `progress`. `apply(edit)` grants or rejects.
@@ -102,7 +102,7 @@ By kind: a task is a bar with progress; a milestone a square rotated into a diam
 
 #### Arrows, Popup
 
-`Arrows` draws one arrow per `core.dependencies()` pair. `Popup` shows entry details; the `popup` option and its action callbacks receive the `Chart`.
+`Arrows` draws one arrow per `core.referencePairs()` pair. `Popup` shows entry details; the `popup` option and its action callbacks receive the `Chart`.
 
 ### Facade: `src/gantt.js`
 

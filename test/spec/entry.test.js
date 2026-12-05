@@ -8,7 +8,7 @@ const parse = (spec, zone = tz) => parseEntry(spec, zone).entry;
 const roundTrip = (spec) => formatEntry(parse(spec), tz);
 
 describe('parseEntry', () => {
-    test('shorthand parses to one slot with defaults', () => {
+    test('shorthand parses to one PlannedSlot with defaults', () => {
         const entry = parse({
             id: 'B',
             from: ['2026-03-05', 'A.end'],
@@ -25,12 +25,12 @@ describe('parseEntry', () => {
             slack: null,
         });
         expect(entry.planned).toHaveLength(1);
-        const [slot] = entry.planned;
-        expect(slot.id).toBe('B#0');
-        expect(slot.effort.toString()).toBe('P5D');
-        expect(slot.from[0].equals(at('2026-03-05T00:00:00Z'))).toBe(true);
-        expect(slot.from[1]).toEqual({ ref: 'A', at: 'end' });
-        expect(slot.until).toEqual([]);
+        const [planned] = entry.planned;
+        expect(planned.id).toBe('B#0');
+        expect(planned.effort.toString()).toBe('P5D');
+        expect(planned.from[0].equals(at('2026-03-05T00:00:00Z'))).toBe(true);
+        expect(planned.from[1]).toEqual({ ref: 'A', at: 'end' });
+        expect(planned.until).toEqual([]);
     });
 
     test('planned form equals the shorthand', () => {
@@ -50,7 +50,7 @@ describe('parseEntry', () => {
         expect(parse({ id: 7, from: '2026-03-05', effort: '1d' }).id).toBe('7');
     });
 
-    test('slot ids count up', () => {
+    test('PlannedSlot ids count up', () => {
         const entry = parse({
             id: 'X',
             planned: [
@@ -67,41 +67,41 @@ describe('parseEntry', () => {
         ['1d 2h', '2026-03-03T12:00:00Z'],
         ['1w', '2026-03-09T10:00:00Z'],
     ])('effort %s', (effort, end) => {
-        const slot = parse({
+        const planned = parse({
             id: 't',
             from: '2026-03-02 10:00',
             effort,
         }).planned[0];
-        const start = slot.from[0].toZonedDateTimeISO(tz);
-        expect(start.add(slot.effort).toInstant().toString()).toBe(end);
+        const start = planned.from[0].toZonedDateTimeISO(tz);
+        expect(start.add(planned.effort).toInstant().toString()).toBe(end);
     });
 
     test('date-only until is exclusive', () => {
-        const slot = parse({
+        const planned = parse({
             id: 't',
             from: '2026-03-02',
             until: '2026-03-06',
             effort: '1d',
         }).planned[0];
-        expect(slot.until[0].toString()).toBe('2026-03-06T00:00:00Z');
+        expect(planned.until[0].toString()).toBe('2026-03-06T00:00:00Z');
     });
 
     test('until with time is exact', () => {
-        const slot = parse({
+        const planned = parse({
             id: 't',
             from: '2026-03-02',
             until: '2026-03-06 12:00',
             effort: '1d',
         }).planned[0];
-        expect(slot.until[0].toString()).toBe('2026-03-06T12:00:00Z');
+        expect(planned.until[0].toString()).toBe('2026-03-06T12:00:00Z');
     });
 
     test('dates are read in the time zone', () => {
-        const slot = parse(
+        const planned = parse(
             { id: 't', from: '2026-03-05', effort: '1d' },
             'Europe/Berlin',
         ).planned[0];
-        expect(slot.from[0].toString()).toBe('2026-03-04T23:00:00Z');
+        expect(planned.from[0].toString()).toBe('2026-03-04T23:00:00Z');
     });
 });
 

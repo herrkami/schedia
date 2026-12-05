@@ -72,7 +72,7 @@ describe('parseEdit', () => {
         expect(edit.entry.name).toBe('Renamed');
     });
 
-    test('update with planned replaces the shorthand slot', () => {
+    test('update with planned replaces the shorthand PlannedSlot', () => {
         const { edit } = parseEdit(
             {
                 type: 'update',
