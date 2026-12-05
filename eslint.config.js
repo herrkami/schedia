@@ -16,4 +16,12 @@ export default [
             "no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
         },
     },
+    {
+        files: ["test/**/*.dom.test.js", "test/render/dom.js"],
+        languageOptions: {
+            globals: {
+                ...globals.browser,
+            },
+        },
+    },
 ];
