@@ -1,14 +1,14 @@
 import { createSVG } from './svg_utils';
 
 /**
- * Arrow - Renders a dependency arrow between two bars
+ * Arrow - Renders a reference arrow between two bars
  *
  * Visual layer only - queries bars for positions.
  */
 export default class Arrow {
     /**
      * @param {Chart} chart - The owning chart
-     * @param {Bar} fromBar - The predecessor bar (dependency)
+     * @param {Bar} fromBar - The referenced bar
      * @param {Bar} toBar - The dependent bar
      */
     constructor(chart, fromBar, toBar) {
@@ -25,26 +25,30 @@ export default class Arrow {
         const padding = this.chart.options.padding;
         const curve = this.chart.options.arrow_curve;
 
-        // Start point: bottom center of fromBar, adjusted left if needed
-        let startX = fromBar.$bar.getX() + fromBar.$bar.getWidth() / 2;
-        const startY = fromBar.$bar.getY() + fromBar.$bar.getHeight();
+        const from = fromBar.shape();
+        const to = toBar.shape();
 
-        // Adjust startX if toBar is too close or to the left
-        const minStartX = fromBar.$bar.getX() + padding;
-        while (toBar.$bar.getX() < startX + padding && startX > minStartX) {
+        // Start point: bottom center of fromBar, adjusted left if needed; a
+        // milestone's diamond has only its tip there.
+        let startX = from.x + from.width / 2;
+        const startY = from.y + from.height;
+        if (fromBar.entry.kind !== 'milestone') {
+            const minStartX = from.x + padding;
+            while (to.x < startX + padding && startX > minStartX) {
+                startX -= 10;
+            }
             startX -= 10;
         }
-        startX -= 10;
 
         // End point: left side of toBar (with arrowhead offset)
-        const endX = toBar.$bar.getX() - 13;
-        const endY = toBar.$bar.getY() + toBar.$bar.getHeight() / 2;
+        const endX = to.x - 13;
+        const endY = to.y + to.height / 2;
 
         // Direction: is fromBar below toBar?
         const fromIsBelowTo = fromBar.row > toBar.row;
         const clockwise = fromIsBelowTo ? 1 : 0;
 
-        if (toBar.$bar.getX() <= fromBar.$bar.getX() + padding) {
+        if (to.x <= from.x + padding) {
             // Complex path: need to go around
             this.path = this.computeComplexPath(
                 startX,
@@ -55,7 +59,7 @@ export default class Arrow {
                 curve,
                 fromIsBelowTo,
                 clockwise,
-                toBar,
+                to,
             );
         } else {
             // Simple path: direct vertical then horizontal
@@ -80,7 +84,7 @@ export default class Arrow {
         curve,
         fromIsBelowTo,
         clockwise,
-        toBar,
+        to,
     ) {
         let adjustedCurve = curve;
         let down1 = padding / 2 - adjustedCurve;
@@ -91,8 +95,8 @@ export default class Arrow {
         }
 
         const curveY = fromIsBelowTo ? -adjustedCurve : adjustedCurve;
-        const down2 = toBar.$bar.getY() + toBar.$bar.getHeight() / 2 - curveY;
-        const left = toBar.$bar.getX() - padding;
+        const down2 = to.y + to.height / 2 - curveY;
+        const left = to.x - padding;
 
         return `
             M ${startX} ${startY}

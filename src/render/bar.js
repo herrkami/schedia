@@ -8,6 +8,23 @@ import { formatDuration } from '../time/temporal_utils.js';
 const GROUP_BAR_HEIGHT_RATIO = 0.3;
 const MARK_GAP = 5;
 
+/**
+ * Box around the shape drawn for `rect`: a milestone's square is drawn
+ * rotated, so its diamond reaches the half diagonal from the centre.
+ */
+export function shapeBox(kind, { x, y, width, height }) {
+    if (kind !== 'milestone') return { x, y, width, height };
+    const halfDiagonal = (width * Math.SQRT2) / 2;
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+    return {
+        x: centerX - halfDiagonal,
+        y: centerY - halfDiagonal,
+        width: 2 * halfDiagonal,
+        height: 2 * halfDiagonal,
+    };
+}
+
 // SVG ids must be unique per document and free of whitespace, unlike entry ids.
 let nextThumbnailId = 0;
 
@@ -162,13 +179,27 @@ export default class Bar {
         return { x, y, width, height };
     }
 
+    /** Box around the drawn shape where it is now. */
+    shape() {
+        const bar = this.$bar;
+        return shapeBox(this.entry.kind, {
+            x: bar.getX(),
+            y: bar.getY(),
+            width: bar.getWidth(),
+            height: bar.getHeight(),
+        });
+    }
+
     drawGroupCaps() {
-        this.$group_caps = ['left', 'right'].map((side) =>
-            createSVG('path', {
+        const { color } = this.entry.display;
+        this.$group_caps = ['left', 'right'].map((side) => {
+            const cap = createSVG('path', {
                 class: 'group-bar-cap ' + side,
                 append_to: this.bar_group,
-            }),
-        );
+            });
+            if (color) cap.style.fill = color;
+            return cap;
+        });
         this.updateGroupCaps();
     }
 
@@ -267,7 +298,7 @@ export default class Bar {
         );
         if (entry.display.invalid) return;
 
-        const rest = this.barRect();
+        const rest = shapeBox(entry.kind, this.barRect());
         const bottomY = this.getY() + this.getHeight() - 1;
         const line = slackLine(entry, (instant) =>
             this.chart.viewport.dateToX(instant),
@@ -468,7 +499,7 @@ export default class Bar {
     // Visual Updates (drag/resize preview, before the request)
     // ─────────────────────────────────────────────────────────────────────────
 
-    /** Moves the drawn bar to its entry's scheduled slot, progress and slack. */
+    /** Moves the drawn bar to its entry's ScheduledSlots, progress and slack. */
     reposition() {
         this.drawSchedulingMarks();
         this.updateBarPosition({ x: this.getX(), width: this.getWidth() });
@@ -527,8 +558,10 @@ export default class Bar {
         if (!label) return;
 
         const padding = 5;
+        const shape = this.shape();
         const afterBarX =
-            bar.getEndX() +
+            shape.x +
+            shape.width +
             padding +
             (this.$late_marker
                 ? this.$late_marker.getBBox().width + MARK_GAP
