@@ -13,15 +13,17 @@ export function scheduledEnd(entry) {
 
 /** First start and last end of the ScheduledSlots of one PlannedSlot. */
 export function plannedSpan(entry, plannedId) {
-    const slots = entry.scheduled.filter((slot) => slot.planned === plannedId);
-    if (slots.length === 0) return undefined;
-    return { start: slots[0].start, end: slots.at(-1).end };
+    const scheduled = entry.scheduled.filter(
+        (slice) => slice.planned === plannedId,
+    );
+    if (scheduled.length === 0) return undefined;
+    return { start: scheduled[0].start, end: scheduled.at(-1).end };
 }
 
 export function referencesOf(entry) {
     const references = [];
-    for (const slot of entry.planned) {
-        for (const bound of [...slot.from, ...slot.until]) {
+    for (const planned of entry.planned) {
+        for (const bound of [...planned.from, ...planned.until]) {
             if (!(bound instanceof Temporal.Instant)) {
                 references.push({ ref: bound.ref, at: bound.at });
             }

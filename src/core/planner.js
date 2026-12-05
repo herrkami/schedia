@@ -64,9 +64,9 @@ function withoutRefs(bounds, id) {
     return bounds.filter((bound) => isFixed(bound) || bound.ref !== id);
 }
 
-const withSlot = (entry, slot) => ({
+const withFirstPlanned = (entry, planned) => ({
     ...entry,
-    planned: [slot, ...entry.planned.slice(1)],
+    planned: [planned, ...entry.planned.slice(1)],
 });
 
 /** The only writer of `planned` and `progress`; grants or rejects edits. */
@@ -156,7 +156,7 @@ export class Planner {
                 created,
             );
         }
-        if (entry.planned.some((slot) => !isExactDuration(slot.effort))) {
+        if (entry.planned.some((planned) => !isExactDuration(planned.effort))) {
             return reject(
                 'invalid-edit',
                 `invalid edit: ${entry.id} has an effort with years or months`,
@@ -165,7 +165,7 @@ export class Planner {
         }
         if (
             entry.planned.length === 0 ||
-            entry.planned.some((slot) => slot.effort.sign <= 0)
+            entry.planned.some((planned) => planned.effort.sign <= 0)
         ) {
             return this.#nonPositive(entry.id);
         }
@@ -193,10 +193,10 @@ export class Planner {
             changed.add(other.id);
             entries.push({
                 ...other,
-                planned: other.planned.map((slot) => ({
-                    ...slot,
-                    from: withoutRefs(slot.from, entry.id),
-                    until: withoutRefs(slot.until, entry.id),
+                planned: other.planned.map((planned) => ({
+                    ...planned,
+                    from: withoutRefs(planned.from, entry.id),
+                    until: withoutRefs(planned.until, entry.id),
                 })),
             });
         }
@@ -207,8 +207,8 @@ export class Planner {
     // `start` is snapped; `effort` stays if omitted.
     #reposition(entry, start, effort) {
         const { id } = entry;
-        const [slot] = entry.planned;
-        for (const bound of slot.from) {
+        const [firstPlanned] = entry.planned;
+        for (const bound of firstPlanned.from) {
             if (isFixed(bound)) continue;
             const target = this.state.entry(bound.ref);
             if (!target) continue;
@@ -225,10 +225,10 @@ export class Planner {
             }
         }
         this.state.replace(
-            withSlot(entry, {
-                ...slot,
-                from: withFixedFrom(slot.from, start),
-                effort: effort ?? slot.effort,
+            withFirstPlanned(entry, {
+                ...firstPlanned,
+                from: withFixedFrom(firstPlanned.from, start),
+                effort: effort ?? firstPlanned.effort,
             }),
         );
         return grant(id);
@@ -237,8 +237,8 @@ export class Planner {
     // Sets planned[0] to the available time between the new start and end;
     // the given instants are snapped.
     #resize(entry, { id, from, end }) {
-        const [slot] = entry.planned;
-        const span = plannedSpan(entry, slot.id);
+        const [firstPlanned] = entry.planned;
+        const span = plannedSpan(entry, firstPlanned.id);
         if ((from === undefined || end === undefined) && !span) {
             const kept = from === undefined ? 'start' : 'end';
             return reject(
@@ -253,7 +253,9 @@ export class Planner {
         const effort = this.state.availability.measure(newStart, newEnd);
         if (effort.sign <= 0) return this.#nonPositive(id);
         if (from === undefined) {
-            this.state.replace(withSlot(entry, { ...slot, effort }));
+            this.state.replace(
+                withFirstPlanned(entry, { ...firstPlanned, effort }),
+            );
             return grant(id);
         }
         return this.#reposition(entry, newStart, effort);
