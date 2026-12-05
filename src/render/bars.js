@@ -1,5 +1,5 @@
 import { $ } from './svg_utils';
-import Bar from './bar';
+import Bar, { DRAG_THRESHOLD_PX } from './bar';
 
 /** Groups follow their children; milestones have no duration to resize. */
 export function canDrag(type, entry) {
@@ -199,8 +199,7 @@ export default class Bars {
 
         const rawDx = (e.offsetX || e.layerX) - state.startX;
 
-        // Detect if actually dragging (threshold for click vs drag)
-        if (!state.dragging && Math.abs(rawDx) > 10) {
+        if (!state.dragging && Math.abs(rawDx) > DRAG_THRESHOLD_PX) {
             state.dragging = true;
         }
         if (!state.dragging) return;

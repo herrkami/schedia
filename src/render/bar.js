@@ -7,6 +7,19 @@ import { formatDuration } from '../time/temporal_utils.js';
 
 const GROUP_BAR_HEIGHT_RATIO = 0.3;
 
+/** Pointer travel beyond which a press is a drag, not a click. */
+export const DRAG_THRESHOLD_PX = 10;
+
+/** Whether `release` stayed within the drag threshold of `press`. */
+export function isClick(press, release) {
+    if (!press) return false;
+    const travel = Math.hypot(
+        release.clientX - press.clientX,
+        release.clientY - press.clientY,
+    );
+    return travel <= DRAG_THRESHOLD_PX;
+}
+
 /**
  * Swaps the classes `previous` for those in the space-separated `next`.
  * @returns {string[]} the classes added, to pass as `previous` next time
@@ -716,7 +729,14 @@ export default class Bar {
 
         // Click popup
         if (this.chart.options.popup_on === 'click') {
+            let press = null;
+            $.on(this.group, 'mousedown', (e) => {
+                press = { clientX: e.clientX, clientY: e.clientY };
+            });
             $.on(this.group, 'mouseup', (e) => {
+                const wasClick = isClick(press, e);
+                press = null;
+                if (!wasClick) return;
                 const posX = e.offsetX || e.layerX;
                 if (this.$handle_progress) {
                     const cx = +this.$handle_progress.getAttribute('cx');

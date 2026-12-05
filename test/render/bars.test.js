@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { replaceClasses, shapeBox } from '../../src/render/bar.js';
+import { isClick, replaceClasses, shapeBox } from '../../src/render/bar.js';
 import { dragEdit } from '../../src/render/bars.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
@@ -100,5 +100,23 @@ describe('replaceClasses', () => {
         const classList = classListOf('bar-wrapper', 'active', 'old');
         expect(replaceClasses(classList, ['old'], undefined)).toEqual([]);
         expect([...classList.set]).toEqual(['bar-wrapper', 'active']);
+    });
+});
+
+describe('isClick', () => {
+    const point = (clientX, clientY) => ({ clientX, clientY });
+
+    test('a release within the drag threshold is a click', () => {
+        expect(isClick(point(100, 50), point(100, 50))).toBe(true);
+        expect(isClick(point(100, 50), point(106, 58))).toBe(true);
+    });
+
+    test('a release after a drag is not a click', () => {
+        expect(isClick(point(100, 50), point(140, 50))).toBe(false);
+        expect(isClick(point(100, 50), point(100, 61))).toBe(false);
+    });
+
+    test('a release without a press on the bar is not a click', () => {
+        expect(isClick(null, point(100, 50))).toBe(false);
     });
 });
