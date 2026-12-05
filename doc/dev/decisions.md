@@ -394,7 +394,13 @@ A dependent's `from: P.start` limits a task's or milestone's first PlannedSlot (
 Phase 3 places a group between its re-resolved `from` and `until` bounds, so it follows a child that the final placement moved earlier. Tasks and milestones with `from` keep the `until` resolved in phase 1 for `late`, as the spec rules.
 
 - Rejected: the phase-1 own latest end for groups too (the group would end after its moved child).
-- Bound problems (`unknown-ref`, `non-exact-offset`) come from phase 1, where each bound resolves once; placement problems from phase 3 only. A reference offset in months or years (built in code; the spec rejects it) makes its bound unusable.
+
+### Bound problems come from phase 1
+
+Bound problems (`unknown-ref`, `non-exact-offset`) come from phase 1, where each bound resolves once; placement problems (`missing-bound`, `late`, ...) from phase 3 only. A reference offset in months or years (built in code; the spec rejects it) makes its bound unusable. An entry that is not placed gets `latestEnd` and `slack` `null`.
+
+- Why: phase 3 does not re-resolve the `until` bounds of tasks and milestones; reporting bound problems there would lose theirs.
+- Rejected: reporting in phase 3 (loses the `until` bound problems of tasks and milestones); reporting in both phases (duplicates).
 
 ### No fallback to placement as late as possible when `from` is unusable
 
@@ -412,12 +418,17 @@ The Scheduler still places the whole effort; progress only changes the drawing. 
 
 ### Planner moves by kind
 
-`move` rewrites the fixed `from` of an entry with `from`. An entry without `from` is moved through a fixed `until` at the new start plus its current elapsed scheduled span (start to end of `planned[0]`'s ScheduledSlots), added if none exists; a milestone without `from` gets its fixed `until` at the new instant. Milestones cannot be resized; groups can be neither moved nor resized (`invalid-edit`). `before-reference` compares with the resolved reference including its offset.
+`move` rewrites the fixed `from` of an entry with `from`. An entry without `from` is moved through a fixed `until` at the new start plus its current elapsed scheduled span (start to end of `planned[0]`'s ScheduledSlots), added if none exists; a milestone without `from` gets its fixed `until` at the new instant. Milestones cannot be resized; groups can be neither moved nor resized (`invalid-edit`). `before-reference` compares with the resolved reference including its offset and names it so (`B cannot start before A.end + 1d`).
 
-- Why: an entry placed as late as possible is positioned by its `until`, so that is what a drag must change; keeping the elapsed span makes the bar land where it was dropped. A group follows its children.
+`resize` of an entry without `from` keeps it without `from`: a new end becomes its fixed `until` (at the snapped end) and the effort the available time from the start (given or current) to that end; a new start alone changes only the effort (available time from it to the current end), the `until` stays.
+
+- Why: an entry placed as late as possible is positioned by its `until`, so that is what a drag must change; keeping the elapsed span makes the bar land where it was dropped. In a resize, the dragged edge moves and the other stays. A group follows its children.
+- Rejected: none discussed.
 
 ### Milestones are rotated rects, groups thin bars with caps
 
 A milestone's bar is a square `rect` of side `height / √2`, centred on its instant and rotated 45° in CSS (`transform-box: fill-box`), so its diagonal is the bar height. A group is a `rect` at 30 % of the bar height (`.group-bar`) with triangular end caps, without progress or handles.
 
-- Why: both stay one `rect`, so Bar's position updates, drag preview and arrows keep working unchanged.
+Arrows, the late marker and the label after the bar use the diamond's box (half diagonal `height / 2` from the instant, `shapeBox` in `bar.js`), not the square's; an arrow from a milestone starts at its bottom tip.
+
+- Why: both stay one `rect`, so Bar's position updates and drag preview keep working unchanged.
