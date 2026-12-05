@@ -121,7 +121,7 @@ Spec and edit errors are `{ code, message, ids }`: a non-object `StateSpec`, an 
 
 ### Malformed edits are rejected as `invalid-edit`
 
-The Planner rejects an edit with an unknown type, a missing field or a wrongly typed value (`from` not an `Instant`, `effort` not a `Duration`, `progress` not a finite number) with `invalid-edit`. The facade parses `from`, `effort` and `progress` first and reports values that do not parse as `invalid-spec`; missing values reach the Planner.
+The Planner rejects an edit with an unknown type, a missing field or a wrongly typed value (`from` or `end` not an `Instant`, `progress` not a finite number), a `resize` with an `effort`, and an entry whose PlannedSlot effort has years or months, with `invalid-edit`. The facade parses `from`, `end`, `effort` and `progress` first and reports values that do not parse, and efforts with a calendar unit, as `invalid-spec`; missing values reach the Planner.
 
 - Why: a bad edit from a direct `Core` user must neither throw nor store a value the Scheduler cannot use. `invalid-spec` names input the spec layer could not read; `invalid-edit` names an edit object of the wrong shape.
 - Rejected: reusing `invalid-spec` in the core (the core knows no specs); throwing on unknown edit types.

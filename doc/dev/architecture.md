@@ -48,14 +48,14 @@ Converts between the readable, JSON-safe form and parsed entries.
 
 Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejection }`.
 
-| Code                                              | From    | When                                                                            |
-| ------------------------------------------------- | ------- | ------------------------------------------------------------------------------- |
-| `invalid-spec`                                    | facade  | an `EntrySpec`, `from`, `effort` or `progress` value of the edit does not parse |
-| `invalid-edit`                                    | Planner | malformed edit: unknown type, missing or wrongly typed field                    |
-| `unknown-entry`, `duplicate-entry`, `unknown-ref` | Planner | as named                                                                        |
-| `cycle`                                           | Planner | `add` / `update` would create a new cycle (existing ones are load problems)     |
-| `non-positive-effort`                             | Planner | effort ≤ 0, also after snapping a resize                                        |
-| `before-reference`                                | Planner | a `move` / `resize` start before a `from` reference                             |
+| Code                                              | From    | When                                                                                             |
+| ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
+| `invalid-spec`                                    | facade  | an `EntrySpec`, `from`, `end`, `effort` (also with a calendar unit) or `progress` does not parse |
+| `invalid-edit`                                    | Planner | malformed edit: unknown type, missing or wrongly typed field, calendar-unit effort               |
+| `unknown-entry`, `duplicate-entry`, `unknown-ref` | Planner | as named                                                                                         |
+| `cycle`                                           | Planner | `add` / `update` would create a new cycle (existing ones are load problems)                      |
+| `non-positive-effort`                             | Planner | effort ≤ 0, also after snapping a resize                                                         |
+| `before-reference`                                | Planner | a `move` / `resize` start before a `from` reference                                              |
 
 - `schedule(state)` (Scheduler): the only writer of `scheduled`. Forward only: an entry starts at the latest of its `from` bounds and lasts its effort (`addDuration` in the state's time zone). Returns `{ changed, problems }` with problems `unknown-ref`, `missing-start`, `late` (end after an `until` bound) and `cycle`. Dependents follow a later predecessor and return to their own `from` when it moves back.
 - `snap(instant, duration, timeZone)`: calendar-aligned rounding by an ordered rule table (`snap.js`).

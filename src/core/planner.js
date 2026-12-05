@@ -1,4 +1,4 @@
-import { Temporal } from '../time/temporal_utils.js';
+import { Temporal, isExactDuration } from '../time/temporal_utils.js';
 import { snap } from './snap.js';
 import {
     State,
@@ -156,6 +156,13 @@ export class Planner {
                 created,
             );
         }
+        if (entry.planned.some((slot) => !isExactDuration(slot.effort))) {
+            return reject(
+                'invalid-edit',
+                `invalid edit: ${entry.id} has an effort with years or months`,
+                [entry.id],
+            );
+        }
         if (
             entry.planned.length === 0 ||
             entry.planned.some((slot) => slot.effort.sign <= 0)
@@ -227,26 +234,28 @@ export class Planner {
         return grant(id);
     }
 
-    // Sets planned[0] to the available time between the snapped instants.
+    // Sets planned[0] to the available time between the new start and end;
+    // the given instants are snapped.
     #resize(entry, { id, from, end }) {
         const [slot] = entry.planned;
         const span = plannedSpan(entry, slot.id);
-        const missing = from === undefined ? 'start' : 'end';
         if ((from === undefined || end === undefined) && !span) {
+            const kept = from === undefined ? 'start' : 'end';
             return reject(
                 'invalid-edit',
-                `invalid edit: ${id} has no scheduled ${missing} to keep`,
+                `invalid edit: ${id} has no scheduled ${kept} to keep`,
                 [id],
             );
         }
-        const start = this.snap(from ?? span.start);
-        const stop = this.snap(end ?? span.end);
-        const effort = this.state.availability.measure(start, stop);
+        // Defaults come from the schedule and stay as they are.
+        const newStart = from ? this.snap(from) : span.start;
+        const newEnd = end ? this.snap(end) : span.end;
+        const effort = this.state.availability.measure(newStart, newEnd);
         if (effort.sign <= 0) return this.#nonPositive(id);
         if (from === undefined) {
             this.state.replace(withSlot(entry, { ...slot, effort }));
             return grant(id);
         }
-        return this.#reposition(entry, start, effort);
+        return this.#reposition(entry, newStart, effort);
     }
 }

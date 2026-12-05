@@ -208,4 +208,36 @@ describe('Planner resize by instants', () => {
             }).rejection.code,
         ).toBe('invalid-edit');
     });
+    test('resize-left keeps an end off the snap grid', () => {
+        const state = new State({ timeZone: 'UTC' });
+        state.replaceAll([
+            entry('A', planned('A#0', 'PT63H', [at('2026-12-02T00:00Z')])),
+        ]);
+        schedule(state);
+        const planner = new Planner(state);
+        planner.apply({
+            type: 'resize',
+            id: 'A',
+            from: at('2026-12-03T00:00Z'),
+        });
+        expect(efforts(state, 'A')).toEqual(['P1DT15H']);
+    });
+    test('an effort with a calendar unit is invalid-edit', () => {
+        const { state, planner } = resizeSetup();
+        const bad = entry(
+            'Z',
+            planned('Z#0', 'P1M', [at('2026-12-04T09:00Z')]),
+        );
+        expect(planner.apply({ type: 'add', entry: bad }).rejection.code).toBe(
+            'invalid-edit',
+        );
+        expect(
+            planner.apply({
+                type: 'update',
+                id: 'A',
+                entry: { ...bad, id: 'A' },
+            }).rejection.code,
+        ).toBe('invalid-edit');
+        expect(state.entry('Z')).toBeUndefined();
+    });
 });

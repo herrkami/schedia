@@ -185,23 +185,25 @@ describe('entry helpers', () => {
 });
 
 describe('plannedSpan', () => {
-    const slot = (planned, start, end) => ({
+    const scheduledSlot = (planned, start, end) => ({
         planned,
         start: at(start),
         end: at(end),
     });
-    const scheduled = [
-        slot('A#0', '2026-12-04T09:00Z', '2026-12-04T17:00Z'),
-        slot('A#0', '2026-12-07T09:00Z', '2026-12-07T13:00Z'),
-        slot('A#1', '2026-12-08T09:00Z', '2026-12-08T17:00Z'),
+    const scheduledSlots = [
+        scheduledSlot('A#0', '2026-12-04T09:00Z', '2026-12-04T17:00Z'),
+        scheduledSlot('A#0', '2026-12-07T09:00Z', '2026-12-07T13:00Z'),
+        scheduledSlot('A#1', '2026-12-08T09:00Z', '2026-12-08T17:00Z'),
     ];
     test('spans the first start to the last end of one PlannedSlot', () => {
-        expect(plannedSpan(entry('A', [], scheduled), 'A#0')).toEqual({
+        expect(plannedSpan(entry('A', [], scheduledSlots), 'A#0')).toEqual({
             start: at('2026-12-04T09:00Z'),
             end: at('2026-12-07T13:00Z'),
         });
     });
     test('is undefined without ScheduledSlots', () => {
-        expect(plannedSpan(entry('A', [], scheduled), 'A#2')).toBeUndefined();
+        expect(
+            plannedSpan(entry('A', [], scheduledSlots), 'A#2'),
+        ).toBeUndefined();
     });
 });
