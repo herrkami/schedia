@@ -11,10 +11,10 @@ const asList = (value) =>
     value === undefined ? [] : Array.isArray(value) ? value : [value];
 const unwrapSingle = (list) => (list.length === 1 ? list[0] : list);
 
-function parseBounds(id, field, value, timeZone, side) {
+function parseBounds(id, field, value, timeZone) {
     const bounds = [];
     for (const item of asList(value)) {
-        const bound = parseBound(item, timeZone, side);
+        const bound = parseBound(item, timeZone);
         if (!bound) {
             return { problem: invalid(id, `${field}: invalid value ${item}`) };
         }
@@ -33,9 +33,9 @@ function parseSlot(id, index, slotSpec, timeZone) {
     if (effort.sign <= 0) {
         return { problem: invalid(id, 'effort: must be positive') };
     }
-    const from = parseBounds(id, 'from', slotSpec.from, timeZone, 'from');
+    const from = parseBounds(id, 'from', slotSpec.from, timeZone);
     if (from.problem) return from;
-    const until = parseBounds(id, 'until', slotSpec.until, timeZone, 'until');
+    const until = parseBounds(id, 'until', slotSpec.until, timeZone);
     if (until.problem) return until;
     if (!from.bounds.some((bound) => bound instanceof Temporal.Instant)) {
         return {
@@ -126,12 +126,12 @@ function formatSlot(slot, timeZone) {
     const spec = { effort: formatEffort(slot.effort) };
     if (slot.from.length > 0) {
         spec.from = unwrapSingle(
-            slot.from.map((bound) => formatBound(bound, timeZone, 'from')),
+            slot.from.map((bound) => formatBound(bound, timeZone)),
         );
     }
     if (slot.until.length > 0) {
         spec.until = unwrapSingle(
-            slot.until.map((bound) => formatBound(bound, timeZone, 'until')),
+            slot.until.map((bound) => formatBound(bound, timeZone)),
         );
     }
     return spec;

@@ -25,7 +25,7 @@ Converts between the readable, JSON-safe form and parsed entries.
 - `parseState(spec)` → `{ timeZone, entries, problems }`; `formatState(state)` → `StateSpec`. Invalid entries are skipped and reported; an invalid `timeZone` falls back to UTC.
 - `parseEntry(spec, timeZone)` → `{ entry }` or `{ problem }`; `formatEntry(entry, timeZone)`.
 - Entry fields: `id`, `name`, `kind` (`'task'`), `progress` (0-100), `display`, and one slot given inline (`effort`, `from`, `until`) or several in `planned: [...]`.
-- Bounds: `from` / `until` take a time (any `Temporal` type, ISO string, plain date) or a reference `'A.end'` / `'A.start'`; a list combines several, and an entry starts at the latest `from` bound. Every slot needs at least one fixed `from` time (`missing-start` otherwise). `until` at local midnight is inclusive (covers that day). `effort` is a positive duration (`'3h'`, `'1d 2h'`, `'PT3H'`).
+- Bounds: `from` / `until` take a time (any `Temporal` type, ISO string, plain date) or a reference `'A.end'` / `'A.start'`; a list combines several, and an entry starts at the latest `from` bound. Every slot needs at least one fixed `from` time (`missing-start` otherwise). `until` is exclusive like every end: a date-only `until` is the start of that day. `effort` is a positive duration (`'3h'`, `'1d 2h'`, `'PT3H'`).
 - `values.js` holds the value converters (`parseTime`, `parseUntil`, `parseBound`, `formatEffort`, …).
 
 ### Core: `src/core/`

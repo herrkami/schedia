@@ -4,10 +4,8 @@ import {
     formatBound,
     formatEffort,
     formatTime,
-    formatUntil,
     parseBound,
     parseTime,
-    parseUntil,
 } from '../../src/spec/values.js';
 
 const tz = 'Europe/Berlin';
@@ -55,46 +53,34 @@ describe('parseTime', () => {
     });
 });
 
-describe('parseUntil', () => {
-    test('moves local midnight to the end of the day', () => {
-        expect(parseUntil('2026-03-06', 'UTC').toString()).toBe(
-            '2026-03-07T00:00:00Z',
-        );
-        expect(parseUntil('2026-03-06 18:00', 'UTC').toString()).toBe(
-            '2026-03-06T18:00:00Z',
-        );
-        expect(parseUntil('x', 'UTC')).toBeNull();
-    });
-});
-
 describe('parseBound', () => {
     test('reads references', () => {
-        expect(parseBound('A.start', 'UTC', 'from')).toEqual({
+        expect(parseBound('A.start', 'UTC')).toEqual({
             ref: 'A',
             at: 'start',
         });
-        expect(parseBound('Task 0', 'UTC', 'from')).toEqual({
+        expect(parseBound('Task 0', 'UTC')).toEqual({
             ref: 'Task 0',
             at: 'end',
         });
-        expect(parseBound('v1.2.end', 'UTC', 'from')).toEqual({
+        expect(parseBound('v1.2.end', 'UTC')).toEqual({
             ref: 'v1.2',
             at: 'end',
         });
-        expect(parseBound('v1.2', 'UTC', 'from')).toEqual({
+        expect(parseBound('v1.2', 'UTC')).toEqual({
             ref: 'v1.2',
             at: 'end',
         });
-        expect(parseBound('', 'UTC', 'from')).toBeNull();
-        expect(parseBound(5, 'UTC', 'from')).toBeNull();
+        expect(parseBound('', 'UTC')).toBeNull();
+        expect(parseBound(5, 'UTC')).toBeNull();
     });
 
-    test('reads times by side', () => {
-        expect(parseBound('2026-03-06', 'UTC', 'from').toString()).toBe(
+    test('until is exclusive: a date is its start of day', () => {
+        expect(parseBound('2026-03-06', 'UTC').toString()).toBe(
             '2026-03-06T00:00:00Z',
         );
-        expect(parseBound('2026-03-06', 'UTC', 'until').toString()).toBe(
-            '2026-03-07T00:00:00Z',
+        expect(formatBound(parseBound('2026-03-06', 'UTC'), 'UTC')).toBe(
+            '2026-03-06',
         );
     });
 });
@@ -110,22 +96,10 @@ describe('format', () => {
         );
     });
 
-    test('formatUntil round-trips parseUntil', () => {
-        expect(formatUntil(parseUntil('2026-03-06', tz), tz)).toBe(
-            '2026-03-06',
-        );
-        expect(formatUntil(parseUntil('2026-03-06 18:00', tz), tz)).toBe(
-            '2026-03-06T18:00',
-        );
-    });
-
     test('formatBound', () => {
-        expect(formatBound({ ref: 'A', at: 'start' }, tz, 'from')).toBe(
-            'A.start',
-        );
+        expect(formatBound({ ref: 'A', at: 'start' }, tz)).toBe('A.start');
         const midnight = parseTime('2026-03-05', tz);
-        expect(formatBound(midnight, tz, 'from')).toBe('2026-03-05');
-        expect(formatBound(midnight, tz, 'until')).toBe('2026-03-04');
+        expect(formatBound(midnight, tz)).toBe('2026-03-05');
     });
 
     test('formatEffort', () => {

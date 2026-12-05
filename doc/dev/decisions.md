@@ -25,13 +25,13 @@ Durations accept `1d`, `2h`, `30min`, … as well as ISO 8601 (`P1D`).
 
 - Why: readable in options and task specs.
 
-### An explicit end at midnight is inclusive; a computed end is exact
+### `until` is exclusive; a computed end is exact
 
-`end: '2026-03-06'` means "through March 6" (stored as `2026-03-07T00:00Z`). `start + duration` is stored as computed, so `start: '2026-03-02', duration: '6d'` and `end: '2026-03-07'` are the same task.
+`until: '2026-03-06'` is the start of March 6, like every end (Interval ends, ScheduledSlot ends). `start + effort` is stored as computed.
 
-- Why: people write end dates inclusively; durations are lengths, and adding a day to them made `'6d'` last seven days.
-- Known gap: an explicit `T00:00` end, a `Date` or an `Instant` at midnight is inclusive too, because the rule tests the parsed time, not the input form.
-- Rejected: exclusive date-only ends (unintuitive in task specs).
+- Why: one rule for all ends; the old rule moved only local midnights, so an `until` at `T00:00`, a `Date` or an `Instant` at midnight was silently shifted by a day, and TimeSet Interval ends could not share it.
+- Rejected: inclusive date-only `until` (the previous rule): a special case in `parseUntil` / `formatUntil` and in every `parseBound` / `formatBound` call.
+- Migration: add one day to date-only `until` values in existing specs.
 
 ## Structure
 
@@ -178,7 +178,7 @@ Not decided in detail; the direction is agreed. Built in four steps, each design
 3. References and constraint propagation.
 4. Contexts with capacity, and placement.
 
-- **Temporal only inside.** Readable values (`'2d'`, date-only, inclusive `until` dates) are converted by the spec layer, in both directions; engines never see strings.
+- **Temporal only inside.** Readable values (`'2d'`, date-only) are converted by the spec layer, in both directions; engines never see strings.
 - **Entries with `planned` vs `scheduled` slots, split by writer.** An entry is one chart row. `planned` (user via Planner only): PlannedSlots with effort, `from` / `until`, constraints, preferences. `scheduled` (Scheduler only): ScheduledSlots (`start`, `end`), each pointing to its PlannedSlot. The renderer reads `scheduled` and turns drags into `planned` edits. An entry crossing unavailable time gets several ScheduledSlots; the renderer draws the gaps.
 - **Spec** is the readable, JSON-safe form (`StateSpec`, `EntrySpec`) and mirrors the State; the spec layer converts it. No Frappe input format.
 - **State** is everything the core knows (entries, `timeZone`, later contexts and time sets). Rejected: "Model" (it describes, it does not model; the rules are in Planner and Scheduler), `SpecState` (the spec is the State's readable snapshot, not its source), `Plan` / `Schedule` (clash with `planned` / `scheduled`).

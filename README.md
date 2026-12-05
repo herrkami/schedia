@@ -16,7 +16,7 @@ tempogatchi is a JavaScript library for beautiful, highly customizable Gantt cha
 
 - **Temporal throughout.** Internally, every point in time is a `Temporal.Instant` and every interval a `Temporal.Duration`. Times in the spec accept `Temporal` objects and ISO strings (a date or a date-time), interpreted in the chart's `timeZone` (default UTC).
 - **Readable spec.** A chart is `{ timeZone?, entries: [...] }`. An entry has `id`, `name`, `from` (start), `effort` (length) and optionally `until` (deadline) and `progress`. `from` and `until` can also be lists mixing times and references to another entry (`'A.end'`, `'A.start'`); `from` needs at least one fixed time.
-- **Inclusive `until`.** An `until` without time covers that day: `from: '2026-03-02', until: '2026-03-06'` is a deadline at the end of March 6.
+- **Exclusive `until`.** An `until` is an instant like any other time: `until: '2026-03-06'` is the start of March 6; use `'2026-03-07'` to cover March 6.
 - **Dependents follow.** An entry with `from: ['2026-03-07', 'A.end']` starts at the latest of its bounds: it moves later when A ends later, and returns to its own date when A moves back. Dragging a bar sends an edit that is granted or rejected; see the `change` and `reject` events.
 - **Readable durations.** Efforts and snap intervals accept a short format (`'3h'`, `'6d'`, `'1d 2h'`) or ISO 8601 (`'PT3H'`).
 - **Flexible time scales.** Built-in views from Hour to Year; custom view modes can go down to milliseconds.
@@ -53,7 +53,7 @@ The demo is [index.html](index.html). A minimal chart:
             id: 'design',
             name: 'Redesign website',
             from: '2026-03-02',
-            until: '2026-03-06',
+            until: '2026-03-07',
             effort: '5d',
             progress: 40,
         },

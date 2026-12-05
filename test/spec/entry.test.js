@@ -74,14 +74,14 @@ describe('parseEntry', () => {
         expect(start.add(slot.effort).toInstant().toString()).toBe(end);
     });
 
-    test('date-only until is inclusive', () => {
+    test('date-only until is exclusive', () => {
         const slot = parse({
             id: 't',
             from: '2026-03-02',
             until: '2026-03-06',
             effort: '1d',
         }).planned[0];
-        expect(slot.until[0].toString()).toBe('2026-03-07T00:00:00Z');
+        expect(slot.until[0].toString()).toBe('2026-03-06T00:00:00Z');
     });
 
     test('until with time is exact', () => {

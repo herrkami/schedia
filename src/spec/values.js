@@ -44,21 +44,9 @@ export function parseTime(value, timeZone) {
     return null;
 }
 
-/** Like parseTime, but a local midnight is inclusive: it means the end of that day. */
-export function parseUntil(value, timeZone) {
-    const instant = parseTime(value, timeZone);
-    if (!instant) return null;
-    const local = toPlainDateTime(instant, timeZone);
-    if (!isMidnight(local)) return instant;
-    return toInstant(local.add({ days: 1 }), timeZone);
-}
-
 /** @returns {Temporal.Instant|{ref: string, at: 'start'|'end'}|null} */
-export function parseBound(value, timeZone, side) {
-    const time =
-        side === 'until'
-            ? parseUntil(value, timeZone)
-            : parseTime(value, timeZone);
+export function parseBound(value, timeZone) {
+    const time = parseTime(value, timeZone);
     if (time) return time;
     if (typeof value !== 'string' || value === '') return null;
     const dot = value.lastIndexOf('.');
@@ -80,18 +68,8 @@ export function formatTime(instant, timeZone) {
     return local.toString(wholeMinutes ? { smallestUnit: 'minute' } : {});
 }
 
-export function formatUntil(instant, timeZone) {
-    const local = toPlainDateTime(instant, timeZone);
-    if (!isMidnight(local)) return formatTime(instant, timeZone);
-    return local.toPlainDate().subtract({ days: 1 }).toString();
-}
-
-export function formatBound(bound, timeZone, side) {
-    if (bound instanceof Temporal.Instant) {
-        return side === 'until'
-            ? formatUntil(bound, timeZone)
-            : formatTime(bound, timeZone);
-    }
+export function formatBound(bound, timeZone) {
+    if (bound instanceof Temporal.Instant) return formatTime(bound, timeZone);
     return `${bound.ref}.${bound.at}`;
 }
 
