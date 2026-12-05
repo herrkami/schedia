@@ -9,7 +9,7 @@ spec layer  src/spec/     readable StateSpec / EntrySpec  ⇄  parsed entries
 core        src/core/     State, Planner, Scheduler, snap; headless
 render      src/render/   Chart and its components; knows the core, not the facade
 facade      src/gantt.js  Gantt: options, view modes, controls, host events
-time        src/time/     Temporal helpers; the only importer of temporal-polyfill
+time        src/time/     Temporal helpers and TimeSet; the only importer of temporal-polyfill
 ```
 
 Imports point downward only: `core/` and `spec/` import `time/`; `render/` imports `time/` and `core/`; `gantt.js` imports all of them. The core never sees strings, only parsed entries (`Temporal.Instant`, `Temporal.Duration`, references).
@@ -23,7 +23,7 @@ Vocabulary: an **entry** is one chart row. Its `planned` slots are what the user
 Converts between the readable, JSON-safe form and parsed entries.
 
 - `parseState(spec)` → `{ timeZone, timeSets, availability, entries, problems }`; `formatState(state)` → `StateSpec`. Invalid entries and broken TimeSets are skipped and reported (`invalid-spec`, `unknown-time-set`, `time-set-cycle`); a broken `availability` falls back to `always`; an invalid `timeZone` falls back to UTC.
-- `parseTimeSets(spec, timeZone)` / `formatTimeSets(timeSets, timeZone)`: the `timeSets` map of TimeSetSpecs (`{ weekly, timeZone? }`, `{ intervals }`, `{ union }`, `{ intersection }`, `{ difference }`); an operand is a named id, `'always'`, `'never'` or an inline TimeSetSpec.
+- `time_set.js`: `parseTimeSets(spec, timeZone)` / `formatTimeSets(timeSets, timeZone)`: the `timeSets` map of TimeSetSpecs (`{ weekly, timeZone? }`, `{ intervals }`, `{ union }`, `{ intersection }`, `{ difference }`); an operand is a named id, `'always'`, `'never'` or an inline TimeSetSpec.
 - `parseEntry(spec, timeZone)` → `{ entry }` or `{ problem }`; `formatEntry(entry, timeZone)`.
 - Entry fields: `id`, `name`, `kind` (`'task'`), `progress` (0-100), `display`, and one slot given inline (`effort`, `from`, `until`) or several in `planned: [...]`.
 - Bounds: `from` / `until` take a time (any `Temporal` type, ISO string, plain date) or a reference `'A.end'` / `'A.start'`; a list combines several, and an entry starts at the latest `from` bound. Every slot needs at least one fixed `from` time (`missing-start` otherwise). `until` is exclusive like every end: a date-only `until` is the start of that day. `effort` is a positive duration (`'3h'`, `'1d 2h'`, `'PT3H'`).
@@ -48,16 +48,19 @@ Converts between the readable, JSON-safe form and parsed entries.
 
 Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejection }`.
 
-| Code                                              | From    | When                                                                                             |
-| ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| `invalid-spec`                                    | facade  | an `EntrySpec`, `from`, `end`, `effort` (also with a calendar unit) or `progress` does not parse |
-| `invalid-edit`                                    | Planner | malformed edit: unknown type, missing or wrongly typed field, calendar-unit effort               |
-| `unknown-entry`, `duplicate-entry`, `unknown-ref` | Planner | as named                                                                                         |
-| `cycle`                                           | Planner | `add` / `update` would create a new cycle (existing ones are load problems)                      |
-| `non-positive-effort`                             | Planner | effort ≤ 0, also after snapping a resize                                                         |
-| `before-reference`                                | Planner | a `move` / `resize` start before a `from` reference                                              |
+| Code                                              | From      | When                                                                                             |
+| ------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------ |
+| `invalid-spec`                                    | facade    | an `EntrySpec`, `from`, `end`, `effort` (also with a calendar unit) or `progress` does not parse |
+| `invalid-edit`                                    | Planner   | malformed edit: unknown type, missing or wrongly typed field, calendar-unit effort               |
+| `unknown-entry`, `duplicate-entry`, `unknown-ref` | Planner   | as named                                                                                         |
+| `cycle`                                           | Planner   | `add` / `update` would create a new cycle (existing ones are load problems)                      |
+| `non-positive-effort`                             | Planner   | effort ≤ 0, also after snapping a resize (the Scheduler reports it for loaded entries)           |
+| `before-reference`                                | Planner   | a `move` / `resize` start before a `from` reference                                              |
+| `unknown-time-set`                                | spec      | a TimeSet or `availability` names an unknown or dropped TimeSet (load problem)                   |
+| `time-set-cycle`                                  | spec      | TimeSets reference each other in a cycle (load problem)                                          |
+| `no-available-time`                               | Scheduler | an effort finds no available time within 10 years (load problem)                                 |
 
-- `schedule(state)` (Scheduler): the only writer of `scheduled`. Forward only: an entry starts at the latest of its `from` bounds and lasts its effort (`addDuration` in the state's time zone). Returns `{ changed, problems }` with problems `unknown-ref`, `missing-start`, `late` (end after an `until` bound) and `cycle`. Dependents follow a later predecessor and return to their own `from` when it moves back.
+- `schedule(state)` (Scheduler): the only writer of `scheduled`. Forward only: an entry starts at the latest of its `from` bounds and `state.availability.take(start, effort, limit)` places its effort into available time, giving one ScheduledSlot per Interval used (several when it crosses unavailable time). Returns `{ changed, problems }` with problems `unknown-ref`, `missing-start`, `non-positive-effort`, `no-available-time` (none found within 10 years), `late` (end after an `until` bound) and `cycle`. Dependents follow a later predecessor and return to their own `from` when it moves back.
 - `snap(instant, duration, timeZone)`: calendar-aligned rounding by an ordered rule table (`snap.js`).
 - `Emitter` (`events.js`): `on`, `off`, `emit`.
 
@@ -81,7 +84,7 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 #### Grid
 
-Background, rows, headers (major/minor labels), ticks, shades (unavailable time as `TimeSet.always.difference(availability)`, and one shade kind per `highlights` option, each with an optional label), current-date marker. Shades span the grid body below the header, are buffer-managed with the ticks, and are skipped when narrower than 1 px. Consumes buffer commands: `renderRange(start, end)`, `removeElementsOutsideDates(start, end)`. Owns the step interval and label formats of the view mode.
+`shades.js` (pure helpers: shade rects, highlight resolution, merged re-render range) serves Grid and Bar; `progress.js` computes a bar's progress by effort. Background, rows, headers (major/minor labels), ticks, shades (unavailable time as `TimeSet.always.difference(availability)`, and one shade kind per `highlights` option, each with an optional label), current-date marker. Shades span the grid body below the header, are buffer-managed with the ticks, and are skipped when narrower than 1 px. Consumes buffer commands: `renderRange(start, end)`, `removeElementsOutsideDates(start, end)`. Owns the step interval and label formats of the view mode.
 
 #### Bars
 

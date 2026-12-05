@@ -6,7 +6,7 @@ Each entry: the decision, why, and what was rejected. Newest concerns go at the 
 
 ### Temporal everywhere; `Instant` and `Duration` internally
 
-All times are `Temporal.Instant`, all intervals `Temporal.Duration`. Time zones and calendars apply only at the edges (parsing input, formatting labels).
+All times are `Temporal.Instant`, all durations `Temporal.Duration`. Time zones and calendars apply only at the edges (parsing input, formatting labels).
 
 - Why: `Date` arithmetic hides day-based assumptions and time-zone errors; Temporal makes arbitrary scales (centuries to microseconds) and zone handling explicit.
 - Rejected: keeping `Date` and replacing day-based math with millisecond math. Fixes precision, keeps the zone and calendar pitfalls.
@@ -75,7 +75,7 @@ Grid step is the visual rhythm (a line per day); snap is the interaction quantum
 `isIgnored(instant)`, `isHighlighted(instant)` (and future categories such as deadlines or phase markers) belong in Gantt.
 
 - Why: Scheduler needs `isIgnored` for durations, Chart needs both for rendering; Gantt is their common owner.
-- Status: superseded by time sets (see the open proposal below); not implemented, Grid reads `config.ignored_function` directly.
+- Status: superseded by time sets: the predicates were replaced by TimeSets (availability and highlights) and shades in the Grid.
 
 ### Event handlers live in their components and receive the Chart
 
@@ -169,7 +169,7 @@ A `TimeSet` is an immutable tree of weekly patterns, interval lists and union / 
 
 `'5d'` is 120 hours of available time, not five calendar days; an effort crossing a gap resumes after it.
 
-- Why: one meaning for every unit; working time comes from availability, not from a unit.
+- Why: one meaning for every unit; available time comes from availability, not from a unit.
 - Rejected: calendar days (five days would mean different work depending on the weekends crossed). A working-day unit (`wd`) is deferred.
 
 ### Progress is a fraction of effort
@@ -182,7 +182,7 @@ A `TimeSet` is an immutable tree of weekly patterns, interval lists and union / 
 
 `label` is a field of a `highlights` entry.
 
-- Why: it names the kind of period (`'Holiday'`).
+- Why: it names what the highlighted time is (`'Holiday'`).
 - Rejected: per-date names in a TimeSet (display text in the time arithmetic).
 
 ## Scrolling and rendering
