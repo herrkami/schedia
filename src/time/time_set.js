@@ -269,4 +269,41 @@ export class TimeSet {
         }
         return remaining > 0n ? null : taken;
     }
+
+    /**
+     * Mirror of `take`: Intervals of this set before `end`, in ascending
+     * order, whose lengths add up to the exact `amount`; the earliest is cut
+     * short.
+     * @param {Temporal.Duration} amount years and months throw RangeError
+     * @returns {Interval[] | null} null if the amount does not fit after `limit`
+     */
+    takeBefore(end, amount, limit) {
+        let remaining = durationNanoseconds(exactDuration(amount));
+        const taken = [];
+        let cursor = end;
+        let chunkHours = FIRST_CHUNK_HOURS;
+        while (remaining > 0n && compare(cursor, limit) > 0) {
+            const chunkStart = later(
+                cursor.subtract({ hours: chunkHours }),
+                limit,
+            );
+            for (const interval of this.intervals(
+                chunkStart,
+                cursor,
+            ).reverse()) {
+                if (remaining <= 0n) break;
+                const length = nanosecondsBetween(interval.start, interval.end);
+                const used = length < remaining ? length : remaining;
+                const start = addNanoseconds(interval.end, -used);
+                remaining -= used;
+                const first = taken[0];
+                if (first && compare(first.start, interval.end) === 0)
+                    first.start = start;
+                else taken.unshift({ start, end: interval.end });
+            }
+            cursor = chunkStart;
+            chunkHours *= 2;
+        }
+        return remaining > 0n ? null : taken;
+    }
 }

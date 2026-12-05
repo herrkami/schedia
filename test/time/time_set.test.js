@@ -381,3 +381,69 @@ describe('TimeSet.weekly', () => {
             ).toEqual([iv('2026-01-01T00:00Z', '2026-01-03T00:00Z')]));
     });
 });
+
+describe('TimeSet.takeBefore', () => {
+    const hours = (n) => Temporal.Duration.from({ hours: n });
+    const early = at('2016-12-07T00:00Z');
+    const workdays = ['mon', 'tue', 'wed', 'thu', 'fri'];
+    const weekdays = TimeSet.weekly(
+        Object.fromEntries(workdays.map((day) => [day, [['09:00', '17:00']]])),
+        'UTC',
+    );
+
+    test('always fills backwards from the end', () =>
+        expect(
+            TimeSet.always.takeBefore(at('2026-12-07T12:00Z'), hours(8), early),
+        ).toEqual([iv('2026-12-07T04:00Z', '2026-12-07T12:00Z')]));
+    test('weekly splits at gaps and keeps ascending order', () =>
+        expect(
+            weekdays.takeBefore(at('2026-12-07T11:00Z'), hours(10), early),
+        ).toEqual([
+            iv('2026-12-04T09:00Z', '2026-12-04T17:00Z'),
+            iv('2026-12-07T09:00Z', '2026-12-07T11:00Z'),
+        ]));
+    test('an end in unavailable time ends at the previous Interval', () =>
+        expect(
+            weekdays.takeBefore(at('2026-12-05T12:00Z'), hours(2), early),
+        ).toEqual([iv('2026-12-04T15:00Z', '2026-12-04T17:00Z')]));
+    test('returns null when it does not fit', () => {
+        expect(
+            TimeSet.never.takeBefore(at('2026-01-01T00:00Z'), hours(1), early),
+        ).toBeNull();
+        expect(
+            TimeSet.always.takeBefore(
+                at('2026-01-01T12:00Z'),
+                hours(8),
+                at('2026-01-01T06:00Z'),
+            ),
+        ).toBeNull();
+    });
+    test('takeBefore of nothing is empty', () =>
+        expect(
+            TimeSet.always.takeBefore(at('2026-01-01T00:00Z'), hours(0), early),
+        ).toEqual([]));
+    test('joins Intervals across chunk boundaries', () =>
+        expect(
+            TimeSet.always.takeBefore(
+                at('2026-04-11T00:00Z'),
+                Temporal.Duration.from('P100D'),
+                early,
+            ),
+        ).toEqual([iv('2026-01-01T00:00Z', '2026-04-11T00:00Z')]));
+    test('works far from the epoch', () =>
+        expect(
+            TimeSet.always.takeBefore(
+                at('2500-01-01T00:00Z'),
+                hours(5),
+                at('2400-01-01T00:00Z'),
+            ),
+        ).toEqual([iv('2499-12-31T19:00Z', '2500-01-01T00:00Z')]));
+    test('is the exact inverse of take for always', () => {
+        const end = at('2026-07-20T00:00:00.000000001Z');
+        const amount = Temporal.Duration.from({ days: 200, nanoseconds: 1 });
+        const [first] = TimeSet.always.takeBefore(end, amount, early);
+        expect(
+            TimeSet.always.take(first.start, amount, at('2036-12-07T00:00Z')),
+        ).toEqual([{ start: first.start, end }]);
+    });
+});
