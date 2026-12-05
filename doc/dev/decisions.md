@@ -162,7 +162,7 @@ A `TimeSet` is an immutable tree of weekly patterns, interval lists and union / 
 
 `availability` in the StateSpec is a ref (id, `always`, `never` or inline spec) into `timeSets`; the Scheduler places every effort into it.
 
-- Why: one rule for the whole chart is the smallest thing that covers weekends and working hours.
+- Why: one rule for the whole chart is the smallest thing that covers weekends and office hours.
 - Rejected: an inline Scheduler option (not part of the State, so `getState` would lose it); a reference per entry (no use case yet); contexts (the open proposal, step 4, will supersede this).
 
 ### Effort is exact time in available time
@@ -324,3 +324,14 @@ The library's CSS is not wrapped in `@layer`.
 - Why: a TimeSet built in code (`office.union(TimeSet.of(...))`) has unnamed operands that must still export; refs make the format total.
 - The members of a cycle are dropped with one shared `time-set-cycle` problem. A TimeSet using a dropped one (broken or in a cycle) that is not itself a member is dropped with its own `unknown-time-set` problem.
 - Rejected: ids only (an unnamed operand could not be exported); auto-naming unnamed operands (invents ids the user never wrote).
+
+### `take(start, amount, limit)` replaces the design's `next(instant)`
+
+The Scheduler asks `availability.take(start, effort, limit)` and gets the Intervals that hold the effort, or `null` when the effort does not fit before `limit`.
+
+- Why: the Scheduler needs the Intervals (one ScheduledSlot each), not only the next instant. `null` at the limit makes a sparse or empty availability terminate with `no-available-time`.
+- Rejected: `next(instant)` plus a caller loop over `intervals` (the loop, its chunking and its termination would live in the Scheduler instead of next to the TimeSet's evaluation).
+
+### Known gap: an `intervals` TimeSet's own `timeZone` is not exported
+
+`TimeSet.of` keeps instants only, so `formatTimeSets` writes `intervals` in the State's time zone. A spec that gave an `intervals` TimeSet another `timeZone` round trips to the same instants with different text. `weekly` keeps its zone because the zone is part of its meaning.
