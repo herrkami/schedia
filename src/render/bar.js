@@ -183,7 +183,8 @@ export default class Bar {
             });
         }
         this.$gaps.replaceChildren();
-        const { y, height } = { y: this.getY(), height: this.getHeight() };
+        const y = this.getY();
+        const height = this.getHeight();
         for (const { x, width } of shadeRects(this.gapIntervals(), (instant) =>
             this.chart.viewport.dateToX(instant),
         )) {

@@ -6,13 +6,16 @@ const totalNanoseconds = (scheduled) =>
         0n,
     );
 
+const PERCENT_UNITS_PER_PERCENT = 1_000_000n; // progress is scaled to integers for BigInt math
+const PERCENT_UNITS_TOTAL = 100n * PERCENT_UNITS_PER_PERCENT;
+
 /** The instant at which `progress` % of the ScheduledSlots' total length is covered; never inside a gap. */
 export function progressEnd(scheduled, progress) {
     if (!scheduled.length) return undefined;
-    // progress may be fractional: scale to 1e-6 % in integers.
     let remaining =
-        (totalNanoseconds(scheduled) * BigInt(Math.round(progress * 1e6))) /
-        100_000_000n;
+        (totalNanoseconds(scheduled) *
+            BigInt(Math.round(progress * Number(PERCENT_UNITS_PER_PERCENT)))) /
+        PERCENT_UNITS_TOTAL;
     for (const { start, end } of scheduled) {
         const length = nanosecondsBetween(start, end);
         if (remaining <= length) return addNanoseconds(start, remaining);
