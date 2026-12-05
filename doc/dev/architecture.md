@@ -84,7 +84,7 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 #### Grid
 
-`shades.js` (pure helpers: shade rects, highlight resolution, merged re-render range) serves Grid and Bar; `progress.js` computes a bar's progress by effort. Background, rows, headers (major/minor labels), ticks, shades (unavailable time as `TimeSet.always.difference(availability)`, and one shade kind per `highlights` option, each with an optional label), current-date marker. Shades span the grid body below the header, are buffer-managed with the ticks, and are skipped when narrower than 1 px. Consumes buffer commands: `renderRange(start, end)`, `removeElementsOutsideDates(start, end)`. Owns the step interval and label formats of the view mode.
+`shades.js` (pure helpers: shade rects, highlight resolution, merged re-render range) serves Grid and Bar; `progress.js` computes a bar's progress by effort. Background, rows, headers (major/minor labels), ticks, shades (unavailable time as `TimeSet.always.difference(availability)`, and one shade kind per `highlights` option, each with an optional label), current-date marker. Shades span the grid body below the header, are buffer-managed with the ticks, and are skipped when narrower than 1 px. Consumes buffer commands: `renderRange(start, end)`, `removeElementsOutsideDates(start, end)`. Owns the step and label formats of the view mode.
 
 #### Bars
 
@@ -117,7 +117,7 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 ## Utilities
 
-- `src/time/time_set.js`: `TimeSet`, an immutable lazy tree of weekly patterns, interval lists and union / intersection / difference nodes (`contains`, `intervals(from, to)`, `measure(from, end)`, `addEffort`). `TimeSet.always` and `TimeSet.never` are the identities. Nothing is materialized; queries walk the tree for the requested range.
+- `src/time/time_set.js`: `TimeSet`, an immutable lazy tree of weekly patterns, interval lists and union / intersection / difference nodes (`contains`, `intervals(from, to)`, `measure(from, end)`, `take(start, amount, limit)`). `TimeSet.always` and `TimeSet.never` are the identities. Nothing is materialized; queries walk the tree for the requested range.
 - `src/time/temporal_utils.js`: parsing with fallbacks, durations in short format (`1d`, `2h`, `30min`, compound `1d 2h`) or ISO 8601, arithmetic (`addDuration`, `durationBetween`, `floor`), relative offsets, multi-language formatting. Re-exports `Temporal` from `temporal-polyfill`.
 - `src/render/svg_utils.js`: SVG element creation, DOM helpers (`$`), animation.
 - `src/render/view_modes.js`: view modes (Hour, Quarter Day, Half Day, Day, Week, Month, Year) and default options.

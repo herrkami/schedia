@@ -153,7 +153,7 @@ No `relativeTo`: months and years are never derived from the current date.
 
 ### TimeSet is a lazy tree
 
-A `TimeSet` is an immutable tree of weekly patterns, interval lists and union / intersection / difference nodes; `intervals(from, to)`, `contains`, `measure` and `addEffort` walk it for the requested range only.
+A `TimeSet` is an immutable tree of weekly patterns, interval lists and union / intersection / difference nodes; `intervals(from, to)`, `contains`, `measure` and `take` walk it for the requested range only.
 
 - Why: weekly patterns recur forever and a chart shows any range; nothing is generated that is not asked for.
 - Rejected: materialized interval lists with a horizon (a silent end of the world, and wasted work); RRULE (a large format for rules this does not need).
