@@ -22,7 +22,8 @@ Vocabulary: an **entry** is one chart row. Its `planned` slots are what the user
 
 Converts between the readable, JSON-safe form and parsed entries.
 
-- `parseState(spec)` → `{ timeZone, entries, problems }`; `formatState(state)` → `StateSpec`. Invalid entries are skipped and reported; an invalid `timeZone` falls back to UTC.
+- `parseState(spec)` → `{ timeZone, timeSets, availability, entries, problems }`; `formatState(state)` → `StateSpec`. Invalid entries and broken TimeSets are skipped and reported (`invalid-spec`, `unknown-time-set`, `time-set-cycle`); a broken `availability` falls back to `always`; an invalid `timeZone` falls back to UTC.
+- `parseTimeSets(spec, timeZone)` / `formatTimeSets(timeSets, timeZone)`: the `timeSets` map of TimeSetSpecs (`{ weekly, timeZone? }`, `{ intervals }`, `{ union }`, `{ intersection }`, `{ difference }`); an operand is a named id, `'always'`, `'never'` or an inline TimeSetSpec.
 - `parseEntry(spec, timeZone)` → `{ entry }` or `{ problem }`; `formatEntry(entry, timeZone)`.
 - Entry fields: `id`, `name`, `kind` (`'task'`), `progress` (0-100), `display`, and one slot given inline (`effort`, `from`, `until`) or several in `planned: [...]`.
 - Bounds: `from` / `until` take a time (any `Temporal` type, ISO string, plain date) or a reference `'A.end'` / `'A.start'`; a list combines several, and an entry starts at the latest `from` bound. Every slot needs at least one fixed `from` time (`missing-start` otherwise). `until` is exclusive like every end: a date-only `until` is the start of that day. `effort` is a positive duration (`'3h'`, `'1d 2h'`, `'PT3H'`).
@@ -32,7 +33,7 @@ Converts between the readable, JSON-safe form and parsed entries.
 
 `Core` facades State, Planner and Scheduler and emits `change` / `reject`. No DOM.
 
-- `State`: `timeZone` (default `DEFAULT_TIME_ZONE`, UTC) and `entries`, with `entry(id)`, `replaceAll`, `add`, `replace`, `remove`, `dependents(id)`, `dependencies()` (`{ from, to }` pairs, the arrows; a self-reference draws none), `extent()`, and `order()`.
+- `State`: `timeZone` (default `DEFAULT_TIME_ZONE`, UTC), `timeSets` (`Map` of named TimeSets), `availability` (a TimeSet, default `TimeSet.always`) and `entries`, with `entry(id)`, `replaceAll`, `add`, `replace`, `remove`, `dependents(id)`, `dependencies()` (`{ from, to }` pairs, the arrows; a self-reference draws none), `extent()`, and `order()`.
     - `order()` returns `{ order, cyclic, members, blocked }`: a topological order of the references; `members` are the entries in or between cycles, `blocked` the entries merely depending on them.
 - `scheduledStart(entry)` / `scheduledEnd(entry)`: module functions (exported from `core/index.js`, not State methods) reading the first and last scheduled slot.
 - `Planner`: the only writer of `planned` and `progress`. `apply(edit)` grants or rejects.
@@ -101,7 +102,7 @@ Background, rows, headers (major/minor labels), ticks, holiday and ignored-regio
 
 ## Data flow
 
-**Load:** spec → `parseState` (validates; invalid entries skipped with a problem) → `Core.load({ timeZone, entries })` (trusts them) → `schedule` → core `change` → the facade holds it (no `chart.refresh` while rebuilding) → `changeViewMode()` renders the chart → the facade emits `change`.
+**Load:** spec → `parseState` (validates; invalid entries skipped with a problem) → `Core.load({ timeZone, timeSets, availability, entries })` (trusts them) → `schedule` → core `change` → the facade holds it (no `chart.refresh` while rebuilding) → `changeViewMode()` renders the chart → the facade emits `change`.
 
 **Edit / drag:** `Bars` previews with `core.snap` → on drop `core.request(edit)` → Planner grants or rejects → granted: `schedule` → `change` (`changed` ids) → facade `chart.refresh(changed)` then emits `change`, or after `add` / `remove` / `update` a full render, then `change`; rejected: `reject` event → bar returns to its scheduled position.
 

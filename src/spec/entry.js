@@ -1,4 +1,8 @@
-import { Temporal, tryParseDuration } from '../time/temporal_utils.js';
+import {
+    Temporal,
+    isExactDuration,
+    tryParseDuration,
+} from '../time/temporal_utils.js';
 import { formatBound, formatEffort, parseBound } from './values.js';
 
 const KINDS = ['task'];
@@ -28,6 +32,14 @@ function parseSlot(id, index, slotSpec, timeZone) {
     if (!effort) {
         return {
             problem: invalid(id, `effort: invalid value ${slotSpec.effort}`),
+        };
+    }
+    if (!isExactDuration(effort)) {
+        return {
+            problem: invalid(
+                id,
+                'effort: years and months have no fixed length',
+            ),
         };
     }
     if (effort.sign <= 0) {

@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { Core } from '../../src/core/index.js';
-import { formatState, parseEntry } from '../../src/spec/index.js';
+import { formatState, parseEntry, parseState } from '../../src/spec/index.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
+import { TimeSet } from '../../src/time/time_set.js';
 
 const A = { id: 'A', from: '2026-03-02', effort: '2d' };
 const B = { id: 'B', from: ['2026-03-01', 'A.end'], effort: '1d' };
@@ -362,5 +363,36 @@ describe('Core resize snap', () => {
         });
         expect(result.rejection.code).toBe('non-positive-effort');
         expect(formatState(core.state).entries[0].effort).toBe('2d');
+    });
+});
+
+describe('load', () => {
+    const stateSpec = {
+        timeZone: 'Europe/Berlin',
+        timeSets: { office: { weekly: { mon: [['09:00', '17:00']] } } },
+        availability: 'office',
+        entries: [],
+    };
+
+    test('keeps timeSets and availability', () => {
+        const core = new Core();
+        const { timeSets, availability, entries } = parseState(stateSpec);
+        core.load({
+            timeZone: 'Europe/Berlin',
+            timeSets,
+            availability,
+            entries,
+        });
+        expect(core.state.availability).toBe(availability);
+        expect(core.state.timeSets).toBe(timeSets);
+    });
+
+    test('a load without them resets to always and none', () => {
+        const core = new Core();
+        const { timeSets, availability } = parseState(stateSpec);
+        core.load({ timeSets, availability, entries: [] });
+        core.load({ entries: [] });
+        expect(core.state.availability).toBe(TimeSet.always);
+        expect(core.state.timeSets.size).toBe(0);
     });
 });

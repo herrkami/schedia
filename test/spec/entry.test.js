@@ -63,7 +63,7 @@ describe('parseEntry', () => {
         ['6d', '2026-03-08T10:00:00Z'],
         ['PT3H', '2026-03-02T13:00:00Z'],
         ['1d 2h', '2026-03-03T12:00:00Z'],
-        ['1m', '2026-04-02T10:00:00Z'],
+        ['1w', '2026-03-09T10:00:00Z'],
     ])('effort %s', (effort, end) => {
         const slot = parse({
             id: 't',
@@ -100,6 +100,23 @@ describe('parseEntry', () => {
             'Europe/Berlin',
         ).planned[0];
         expect(slot.from[0].toString()).toBe('2026-03-04T23:00:00Z');
+    });
+});
+
+describe('effort units', () => {
+    test('calendar units are rejected, weeks are exact', () => {
+        expect(
+            parseEntry({ id: 'A', from: '2026-01-01', effort: '1mo' }, 'UTC')
+                .problem.code,
+        ).toBe('invalid-spec');
+        expect(
+            parseEntry({ id: 'A', from: '2026-01-01', effort: '1y' }, 'UTC')
+                .problem.code,
+        ).toBe('invalid-spec');
+        expect(
+            parseEntry({ id: 'A', from: '2026-01-01', effort: '1w' }, 'UTC')
+                .entry,
+        ).toBeDefined();
     });
 });
 

@@ -1,6 +1,7 @@
 import { Emitter } from './events.js';
 import { Planner } from './planner.js';
 import { schedule } from './scheduler.js';
+import { TimeSet } from '../time/time_set.js';
 import { State } from './state.js';
 
 export class Core {
@@ -20,8 +21,10 @@ export class Core {
         this.#events.off(name, fn);
     }
 
-    load({ timeZone, entries }) {
+    load({ timeZone, timeSets, availability, entries }) {
         this.state.timeZone = timeZone ?? this.state.timeZone;
+        this.state.timeSets = timeSets ?? new Map();
+        this.state.availability = availability ?? TimeSet.always;
         this.state.replaceAll(entries);
         const { problems } = schedule(this.state);
         this.#events.emit('change', {

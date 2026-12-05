@@ -211,13 +211,19 @@ export default class Gantt {
     }
 
     #load(stateSpec) {
-        const { timeZone, entries, problems } = parseState(stateSpec);
+        const { timeZone, timeSets, availability, entries, problems } =
+            parseState(stateSpec);
         for (const problem of problems) console.warn(problem.message, problem);
         this.#loadProblems = problems;
         this.#rebuilding = true;
         let scheduled;
         try {
-            scheduled = this.core.load({ timeZone, entries });
+            scheduled = this.core.load({
+                timeZone,
+                timeSets,
+                availability,
+                entries,
+            });
         } finally {
             this.#rebuilding = false;
         }

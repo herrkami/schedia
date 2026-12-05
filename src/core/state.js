@@ -1,4 +1,5 @@
 import { Temporal } from '../time/temporal_utils.js';
+import { TimeSet } from '../time/time_set.js';
 
 export const DEFAULT_TIME_ZONE = 'UTC';
 
@@ -23,8 +24,14 @@ export function referencesOf(entry) {
 }
 
 export class State {
-    constructor({ timeZone = DEFAULT_TIME_ZONE } = {}) {
+    constructor({
+        timeZone = DEFAULT_TIME_ZONE,
+        timeSets = new Map(),
+        availability = TimeSet.always,
+    } = {}) {
         this.timeZone = timeZone;
+        this.timeSets = timeSets;
+        this.availability = availability;
         this.entries = [];
         this.#reindex();
     }

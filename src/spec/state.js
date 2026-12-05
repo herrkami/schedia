@@ -1,8 +1,15 @@
 import { isValidTimeZone } from '../time/temporal_utils.js';
+import { TimeSet } from '../time/time_set.js';
 import { DEFAULT_TIME_ZONE } from '../core/index.js';
 import { formatEntry, parseEntry } from './entry.js';
+import {
+    formatTimeSetRef,
+    formatTimeSets,
+    parseTimeSetRef,
+    parseTimeSets,
+} from './time_set.js';
 
-/** @returns {{timeZone: string, entries: object[], problems: object[]}} */
+/** @returns {{timeZone: string, timeSets: Map, availability: TimeSet, entries: object[], problems: object[]}} */
 export function parseState(spec) {
     const entries = [];
     const problems = [];
@@ -12,7 +19,13 @@ export function parseState(spec) {
             message: 'state: not an object',
             ids: [],
         });
-        return { timeZone: DEFAULT_TIME_ZONE, entries, problems };
+        return {
+            timeZone: DEFAULT_TIME_ZONE,
+            timeSets: new Map(),
+            availability: TimeSet.always,
+            entries,
+            problems,
+        };
     }
     let timeZone = spec.timeZone ?? DEFAULT_TIME_ZONE;
     if (!isValidTimeZone(timeZone)) {
@@ -22,6 +35,15 @@ export function parseState(spec) {
             ids: [],
         });
         timeZone = DEFAULT_TIME_ZONE;
+    }
+    const parsedSets = parseTimeSets(spec.timeSets, timeZone);
+    const { timeSets } = parsedSets;
+    problems.push(...parsedSets.problems);
+    let availability = TimeSet.always;
+    if (spec.availability !== undefined) {
+        const parsed = parseTimeSetRef(spec.availability, timeSets, timeZone);
+        if (parsed.set) availability = parsed.set;
+        else problems.push(parsed.problem);
     }
     const seen = new Set();
     if (spec.entries !== undefined && !Array.isArray(spec.entries)) {
@@ -46,12 +68,22 @@ export function parseState(spec) {
             entries.push(parsed.entry);
         }
     }
-    return { timeZone, entries, problems };
+    return { timeZone, timeSets, availability, entries, problems };
 }
 
 export function formatState(state) {
     const spec = {};
     if (state.timeZone !== DEFAULT_TIME_ZONE) spec.timeZone = state.timeZone;
+    if (state.timeSets.size > 0) {
+        spec.timeSets = formatTimeSets(state.timeSets, state.timeZone);
+    }
+    if (state.availability !== TimeSet.always) {
+        spec.availability = formatTimeSetRef(
+            state.availability,
+            state.timeSets,
+            state.timeZone,
+        );
+    }
     spec.entries = state.entries.map((entry) =>
         formatEntry(entry, state.timeZone),
     );

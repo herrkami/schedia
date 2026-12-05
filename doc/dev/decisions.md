@@ -273,3 +273,11 @@ The library's CSS is not wrapped in `@layer`.
 - Bars no longer subscribe to core `change`. The facade calls `chart.refresh(changed)`, except while a `load` or a structural edit is followed by a full render, so bars are not moved twice (and never onto stale rows).
 - The `popup` function and its action callbacks now receive the Chart, not the Gantt (public behaviour change).
 - Rejected: a `load` flag in the core's `change` payload (leaks a renderer concern into the core).
+
+### Operands of a TimeSetSpec are refs: an id, `always`, `never` or an inline spec
+
+`{ union: ['office', { intervals: [...] }] }` is valid, and `availability` takes the same ref. `formatTimeSets` writes an operand by id when it is a named TimeSet (found by identity) and inline otherwise. `always` and `never` are reserved and cannot name a TimeSet.
+
+- Why: a TimeSet built in code (`office.union(TimeSet.of(...))`) has unnamed operands that must still export; refs make the format total.
+- A TimeSet using a broken or cyclic one is dropped with its own `unknown-time-set` problem; the members of a cycle share one `time-set-cycle` problem.
+- Rejected: ids only (an unnamed operand could not be exported); auto-naming unnamed operands (invents ids the user never wrote).
