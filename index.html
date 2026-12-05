@@ -175,6 +175,19 @@
                 </div>
                 <div class="chart col-md-9" id="availability"></div>
             </div>
+            <div class="row my-5">
+                <div class="chart col-md-9" id="propagation"></div>
+                <div class="col-md-3 px-5 py-1">
+                    <h3 class="text-center">See what pushes delivery late</h3>
+                    <p>
+                        <code>from</code> is the earliest start,
+                        <code>until</code> the latest end, fixed or a reference
+                        with an offset (<code>'M.start - 1d'</code>). A line
+                        after a bar shows its slack; critical bars are outlined,
+                        late ones marked <strong>!</strong>.
+                    </p>
+                </div>
+            </div>
             <div class="row my-4">
                 <div class="col-md-9 chart" id="styling"></div>
                 <div class="col-md-3 px-4">
@@ -360,28 +373,28 @@
 
             const entries = [
                 {
-                    id: 'Task 0',
+                    id: 'task-0',
                     name: 'Redesign website',
                     from: daysSince(-2),
                     effort: '5d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 1',
+                    id: 'task-1',
                     name: 'Write new content',
-                    from: [daysSince(3), 'Task 0'],
+                    from: [daysSince(3), 'task-0'],
                     effort: '6d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 2',
+                    id: 'task-2',
                     name: 'Apply new styles',
                     from: daysSince(4),
                     effort: '2d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 3',
+                    id: 'task-3',
                     name: 'Review',
                     from: daysSince(-4),
                     effort: '5d',
@@ -391,28 +404,28 @@
 
             const entriesSpread = [
                 {
-                    id: 'Task 0',
+                    id: 'task-0',
                     name: 'Redesign website',
                     from: daysSince(-2),
                     effort: '7d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 1',
+                    id: 'task-1',
                     name: 'Write new content',
                     from: daysSince(-1),
                     effort: '3h',
                     progress: random(),
                 },
                 {
-                    id: 'Task 3',
+                    id: 'task-3',
                     name: 'Review',
                     from: daysSince(2),
                     effort: '3h',
                     progress: random(),
                 },
                 {
-                    id: 'Task 4',
+                    id: 'task-4',
                     name: 'Publish',
                     from: daysSince(3),
                     effort: '1d',
@@ -422,28 +435,28 @@
 
             const entriesDependencies = [
                 {
-                    id: 'Task 0',
+                    id: 'task-0',
                     name: 'Redesign website',
                     from: daysSince(-2),
                     effort: '5d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 1',
+                    id: 'task-1',
                     name: 'Write new content',
-                    from: [daysSince(3), 'Task 0'],
+                    from: [daysSince(3), 'task-0'],
                     effort: '6d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 2',
+                    id: 'task-2',
                     name: 'Apply new styles',
                     from: daysSince(4),
                     effort: '2d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 3',
+                    id: 'task-3',
                     name: 'Review',
                     from: daysSince(-4),
                     effort: '5d',
@@ -453,70 +466,70 @@
             ];
             const entriesMany = [
                 {
-                    id: 'Task 0',
+                    id: 'task-0',
                     name: 'Initial brainstorming',
                     from: daysSince(-7),
                     effort: '3d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 1',
+                    id: 'task-1',
                     name: 'Develop wireframe',
-                    from: [daysSince(-3), 'Task 0'],
+                    from: [daysSince(-3), 'task-0'],
                     effort: '5d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 2',
+                    id: 'task-2',
                     name: 'Client meeting',
                     from: daysSince(-1),
                     effort: '4d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 3',
+                    id: 'task-3',
                     name: 'Create prototype',
-                    from: [daysSince(1), 'Task 2'],
+                    from: [daysSince(1), 'task-2'],
                     effort: '7d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 4',
+                    id: 'task-4',
                     name: 'Test design with users',
-                    from: [daysSince(3), 'Task 2'],
+                    from: [daysSince(3), 'task-2'],
                     effort: '5d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 5',
+                    id: 'task-5',
                     name: 'Write technical documentation',
                     from: daysSince(5),
                     effort: '6d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 6',
+                    id: 'task-6',
                     name: 'Prepare demo',
                     from: daysSince(8),
                     effort: '3d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 7',
+                    id: 'task-7',
                     name: 'Final client review',
                     from: daysSince(10),
                     effort: '3d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 8',
+                    id: 'task-8',
                     name: 'Implement feedback',
                     from: daysSince(14),
                     effort: '6d',
                     progress: random(),
                 },
                 {
-                    id: 'Task 9',
+                    id: 'task-9',
                     name: 'Launch website',
                     from: daysSince(16),
                     effort: '4d',
@@ -598,6 +611,47 @@
                     view_mode_select: true,
                     infinite_padding: true,
                 },
+            );
+
+            const entriesPropagation = [
+                { id: 'A', name: 'Draft', from: daysSince(0), effort: '2d' },
+                {
+                    id: 'B',
+                    name: 'Review',
+                    from: ['A.end', daysSince(1)],
+                    until: 'M.start - 1d',
+                    effort: '1d',
+                },
+                {
+                    id: 'D',
+                    name: 'Translate',
+                    from: 'A.end + 1d',
+                    until: daysSince(6),
+                    effort: '3d',
+                },
+                { id: 'C', name: 'Print', until: 'M.start', effort: '1d' },
+                {
+                    id: 'M',
+                    name: 'Delivery',
+                    kind: 'milestone',
+                    until: daysSince(14),
+                },
+                {
+                    id: 'P',
+                    name: 'Release',
+                    kind: 'group',
+                    from: 'A.start',
+                    until: 'C.end',
+                },
+            ];
+            new Gantt(
+                '#propagation',
+                {
+                    entries: entriesPropagation,
+                    timeSets: TIME_SETS,
+                    availability: { difference: ['always', 'weekend'] },
+                },
+                { scroll_to: daysSince(-2) },
             );
 
             const styling = new Gantt(
