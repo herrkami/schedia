@@ -119,7 +119,7 @@ Resolution in phase 1:
 
 A dependent's `until` reference to X (D must end by `X.start`) bounds D, not X: X keeps its position and D gets negative slack. This keeps propagation one-directional (no cycles through `until`).
 
-Groups are the exception, since a group follows its children: a group passes its latest end on to the targets of its `until` references (minus their offsets), so a deadline after group P reaches C. A group's `from` references impose no limit on their targets.
+Groups are the exception, since a group follows its children: a group passes on to the targets of its `until` references (minus their offsets) the earliest of its fixed `until` bounds and its dependents' limits, so a deadline after group P reaches C. It does not pass its resolved `until` references: those are its children's own ends, and passing them back would make every child critical. A group's `from` references impose no limit on their targets.
 
 Then latest start = `availability.takeBefore(latestEnd, effort)`'s first start, and slack = `availability.measure(earliestStart, latestStart)`, negated when latest start is before earliest start. Open ends give `null` slack: an entry without `from` can always start earlier, so it is never critical. Milestones and groups use `latestStart = latestEnd` and elapsed time. An entry's slack is the minimum over its PlannedSlots; a group's slack is `null` (it is derived from its children).
 
