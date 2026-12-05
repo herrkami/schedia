@@ -264,7 +264,7 @@ describe('schedule with availability', () => {
         );
         expect(problems.map((p) => p.code)).toEqual(['late']);
     });
-    test('always is exact time across DST', () => {
+    test('effort in always-available time is exact across DST', () => {
         const state = new State({ timeZone: 'Europe/Berlin' });
         state.replaceAll([
             entry('A', { effort: 'P2D', from: [at('2026-03-27T23:00Z')] }),
@@ -272,6 +272,22 @@ describe('schedule with availability', () => {
         schedule(state);
         expect(state.entry('A').scheduled[0].end).toEqual(
             at('2026-03-29T23:00Z'),
+        );
+    });
+    test('a start reference resolves to the first ScheduledSlot start', () => {
+        const { state } = scheduled(
+            [
+                entry('A', {
+                    effort: 'PT16H',
+                    from: [at('2026-12-04T09:00Z')],
+                }),
+                entry('B', { effort: 'PT1H', from: [startOf('A')] }),
+            ],
+            weekdays,
+        );
+        expect(state.entry('A').scheduled).toHaveLength(2);
+        expect(state.entry('B').scheduled[0].start).toEqual(
+            at('2026-12-04T09:00Z'),
         );
     });
 });

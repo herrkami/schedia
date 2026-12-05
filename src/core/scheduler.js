@@ -8,13 +8,13 @@ import { scheduledEnd, scheduledStart } from './state.js';
 
 const SEARCH_LIMIT_YEARS = 10;
 
-const sameSlots = (a, b) =>
+const sameScheduled = (a, b) =>
     a.length === b.length &&
     a.every(
-        (slot, i) =>
-            slot.planned === b[i].planned &&
-            slot.start.equals(b[i].start) &&
-            slot.end.equals(b[i].end),
+        (scheduled, i) =>
+            scheduled.planned === b[i].planned &&
+            scheduled.start.equals(b[i].start) &&
+            scheduled.end.equals(b[i].end),
     );
 
 /**
@@ -48,10 +48,10 @@ export function schedule(state) {
     }
 
     function place(entry) {
-        const slots = [];
-        for (const slot of entry.planned) {
-            const starts = slot.from.map((b) => resolve(entry, b));
-            const limits = slot.until.map((b) => resolve(entry, b));
+        const scheduled = [];
+        for (const planned of entry.planned) {
+            const starts = planned.from.map((b) => resolve(entry, b));
+            const limits = planned.until.map((b) => resolve(entry, b));
             const usable = starts.filter(Boolean);
             if (usable.length === 0) {
                 problems.push({
@@ -72,7 +72,7 @@ export function schedule(state) {
             );
             const taken = state.availability.take(
                 start,
-                slot.effort,
+                planned.effort,
                 searchLimit,
             );
             if (!taken) {
@@ -83,9 +83,8 @@ export function schedule(state) {
                 });
                 continue;
             }
-            for (const { start, end } of taken)
-                slots.push({ planned: slot.id, start, end });
-            if (taken.length === 0) continue;
+            for (const interval of taken)
+                scheduled.push({ planned: planned.id, ...interval });
             const end = taken.at(-1).end;
             for (const limit of limits) {
                 if (!limit || Temporal.Instant.compare(end, limit) <= 0)
@@ -100,8 +99,8 @@ export function schedule(state) {
                 });
             }
         }
-        if (!sameSlots(entry.scheduled, slots)) changed.add(entry.id);
-        entry.scheduled = slots;
+        if (!sameScheduled(entry.scheduled, scheduled)) changed.add(entry.id);
+        entry.scheduled = scheduled;
     }
 
     for (const entry of order) {
