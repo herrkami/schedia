@@ -329,21 +329,21 @@
             (function () {
                 const mq = window.matchMedia('(prefers-color-scheme: dark)');
                 function applyTheme(dark) {
-                    document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
-                    document.querySelectorAll('.chart').forEach(el =>
-                        el.classList.toggle('dark', dark)
+                    document.documentElement.setAttribute(
+                        'data-bs-theme',
+                        dark ? 'dark' : 'light',
                     );
+                    document
+                        .querySelectorAll('.chart')
+                        .forEach((el) => el.classList.toggle('dark', dark));
                 }
                 applyTheme(mq.matches);
-                mq.addEventListener('change', e => applyTheme(e.matches));
+                mq.addEventListener('change', (e) => applyTheme(e.matches));
             })();
         </script>
         <script type="module">
             import Gantt from './src/index.js';
-            import {
-                toPlainDateTime,
-                Temporal,
-            } from './src/time/temporal_utils.js';
+            import { Temporal } from './src/time/temporal_utils.js';
 
             function random(begin = 10, end = 90, multiple = 10) {
                 let k;
@@ -542,43 +542,87 @@
             ];
 
             const mutablity = new Gantt('#mutability', { entries });
-            const sideheader = new Gantt('#sideheader', { entries: entriesSpread }, {
-                today_button: true,
-                view_mode_select: true,
-                holidays: null,
-            });
-            
+            const sideheader = new Gantt(
+                '#sideheader',
+                { entries: entriesSpread },
+                {
+                    today_button: true,
+                    view_mode_select: true,
+                },
+            );
+
             // Experimental
             globalThis.gantt = mutablity;
 
-            const holidays = new Gantt('#holidays', { entries: entriesSpread }, {
+            const DAY = ['00:00', '24:00'];
+            const TIME_SETS = {
+                weekend: { weekly: { sat: [DAY], sun: [DAY] } },
+                'fri-sat': { weekly: { fri: [DAY], sat: [DAY] } },
                 holidays: {
-                    '#bfdbfe': [],
-                    '#a3e635': HOLIDAYS,
+                    intervals: HOLIDAYS.map(({ date }) => [
+                        date,
+                        Temporal.PlainDate.from(date)
+                            .add({ days: 1 })
+                            .toString(),
+                    ]),
                 },
-            });
+                off: { union: ['weekend', 'holidays'] },
+            };
+            const HOLIDAY_HIGHLIGHT = {
+                timeSet: 'holidays',
+                color: '#a3e635',
+                label: 'Holiday',
+            };
+            const weekendHighlights = ({ show, custom }) => [
+                ...(show
+                    ? [
+                          {
+                              timeSet: custom ? 'fri-sat' : 'weekend',
+                              color: '#bfdbfe',
+                          },
+                      ]
+                    : []),
+                HOLIDAY_HIGHLIGHT,
+            ];
 
-            const ignore = new Gantt('#ignore', { entries: entriesSpread }, {
-                ignore: ['weekend', ...HOLIDAYS.map((k) => k.date)],
-                holidays: null,
+            const holidays = new Gantt(
+                '#holidays',
+                { entries: entriesSpread, timeSets: TIME_SETS },
+                { highlights: weekendHighlights({}) },
+            );
+
+            const ignoreState = (ignoreWeekends) => ({
+                entries: entriesSpread,
+                timeSets: TIME_SETS,
+                ...(ignoreWeekends && {
+                    availability: { difference: ['always', 'off'] },
+                }),
+            });
+            const ignore = new Gantt('#ignore', ignoreState(true), {
                 snap_at: '15min',
                 scroll_to: 'today',
                 view_mode_select: true,
                 infinite_padding: true,
             });
 
-            const styling = new Gantt('#styling', { entries: entriesMany }, {
-                holidays: null,
-                scroll_to: daysSince(-10),
-            });
+            const styling = new Gantt(
+                '#styling',
+                { entries: entriesMany },
+                {
+                    scroll_to: daysSince(-10),
+                },
+            );
 
-            const advanced = new Gantt('#advanced', { entries: entriesSpread }, {
-                holidays: null,
-                view_mode_select: true,
-                snap_at: '1d',
-                auto_move_label: false,
-                scroll_to: 'today',
-            });
+            const advanced = new Gantt(
+                '#advanced',
+                { entries: entriesSpread },
+                {
+                    view_mode_select: true,
+                    snap_at: '1d',
+                    auto_move_label: false,
+                    scroll_to: 'today',
+                },
+            );
 
             const UPDATES = [
                 [
@@ -603,29 +647,6 @@
                     {
                         'toggle-today': 'today_button',
                         'toggle-view-mode': 'view_mode_select',
-                    },
-                ],
-                [
-                    holidays,
-                    {
-                        'toggle-weekends': [
-                            'holidays',
-                            { '#a3e635': HOLIDAYS, '#bfdbfe': 'weekend' },
-                            { '#a3e635': HOLIDAYS, '#bfdbfe': [] },
-                        ],
-                        'custom-weekends': [
-                            'is_weekend',
-                            (instant, timeZone) =>
-                                [5, 6].includes(
-                                    toPlainDateTime(instant, timeZone).dayOfWeek,
-                                ),
-                        ]
-                    },
-                ],
-                [
-                    ignore,
-                    {
-                        'ignore-weekends': ['ignore', ['weekend'], []],
                     },
                 ],
                 [
@@ -656,6 +677,22 @@
                     },
                 ],
             ];
+
+            const holidayToggles = ['toggle-weekends', 'custom-weekends'];
+            for (const id of holidayToggles) {
+                document.getElementById(id).onchange = () => {
+                    const [show, custom] = holidayToggles.map(
+                        (toggle) => document.getElementById(toggle).checked,
+                    );
+                    holidays.updateOptions({
+                        highlights: weekendHighlights({ show, custom }),
+                        scroll_to: null,
+                    });
+                };
+            }
+            document.getElementById('ignore-weekends').onchange = (e) => {
+                ignore.setState(ignoreState(e.currentTarget.checked));
+            };
 
             for (let [chart, details, after] of UPDATES) {
                 for (let id in details) {
