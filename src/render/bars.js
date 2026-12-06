@@ -9,6 +9,11 @@ const restSpan = (bar) => ({
     end: bar.getX() + bar.getWidth(),
 });
 
+const shownSpan = (bar) => ({
+    start: bar.getX() + bar.shownOffset.start,
+    end: bar.getX() + bar.getWidth() + bar.shownOffset.end,
+});
+
 /**
  * Bars - Collection manager for Bar objects
  *
@@ -29,8 +34,8 @@ export default class Bars {
 
         // Ids of the bars drawn from the current preview.
         this._previewed = new Set();
-        // Rest span of each previewed bar as the last preview drew it.
-        this._previewSpans = new Map();
+        // Shown span of the previewed bars that a refresh redrew, as it was.
+        this._shownSpans = new Map();
         this._draggedId = null;
         this._$dragCause = null;
     }
@@ -58,6 +63,10 @@ export default class Bars {
      * @param {Iterable<string>} ids
      */
     refresh(ids) {
+        for (const id of this._previewed) {
+            const bar = this.get(id);
+            if (bar) this._shownSpans.set(id, shownSpan(bar));
+        }
         const shifted = this.motion.cancel();
         for (const id of new Set([...ids, ...shifted])) {
             const bar = this.get(id);
@@ -102,7 +111,7 @@ export default class Bars {
         this._bars = [];
         this._byEntryId.clear();
         this._previewed.clear();
-        this._previewSpans.clear();
+        this._shownSpans.clear();
         this._$dragCause?.remove();
         this._$dragCause = null;
         this.hideCause();
@@ -150,10 +159,10 @@ export default class Bars {
             values.set(id, { ...values.get(id), progress });
         }
         for (const id of this._previewed) {
-            if (!values.has(id)) this._drawGliding(id, null);
+            if (!values.has(id)) this._showBarPreview(id, null);
         }
         for (const [id, entryValues] of values) {
-            this._drawGliding(id, entryValues);
+            this._showBarPreview(id, entryValues);
         }
         this._previewed = new Set(values.keys());
         this._drawDragCause(preview?.cause, this.get(draggedId));
@@ -167,37 +176,38 @@ export default class Bars {
         for (const id of redrawn) {
             this._previewed.delete(id);
             const bar = this.get(id);
-            const from = this._previewSpans.get(id);
-            if (bar && from) this._glideFrom(bar, from, from);
+            const shown = this._shownSpans.get(id);
+            if (bar && shown) this._glideFrom(bar, shown);
         }
         this.showPreview(null);
-        this._previewSpans.clear();
+        this._shownSpans.clear();
         this._draggedId = null;
     }
 
-    _drawGliding(id, values) {
+    _showBarPreview(id, values) {
         const bar = this.get(id);
         if (!bar) return;
-        const { start, end } = bar.shownOffset;
         const rest = restSpan(bar);
-        const shown = { start: rest.start + start, end: rest.end + end };
+        const shown = shownSpan(bar);
         bar.showPreview(values);
-        if (values) this._previewSpans.set(id, restSpan(bar));
-        this._glideFrom(bar, rest, shown);
+        if (!values) this._shownSpans.delete(id);
+        const now = restSpan(bar);
+        if (now.start !== rest.start || now.end !== rest.end)
+            this._glideFrom(bar, shown);
     }
 
-    /** Glides `bar` from the `shown` span if its rest moved from `rest`. */
-    _glideFrom(bar, rest, shown) {
-        const now = restSpan(bar);
+    /** Glides `bar` from the `shown` span to its rest, if they differ. */
+    _glideFrom(bar, shown) {
+        const rest = restSpan(bar);
         if (
             bar.entry.id === this._draggedId ||
             !this.chart.motionOptions().glide ||
-            (now.start === rest.start && now.end === rest.end)
+            (shown.start === rest.start && shown.end === rest.end)
         )
             return;
         this.motion.glide(bar.entry.id, {
-            start: shown.start - now.start,
-            end: shown.end - now.end,
+            start: shown.start - rest.start,
+            end: shown.end - rest.end,
         });
     }
 

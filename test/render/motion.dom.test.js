@@ -222,20 +222,35 @@ describe('glide previews', () => {
         expect(x('B')).toBeCloseTo(oldB);
     });
 
-    test('a granted release glides the bars the change event redrew', () => {
+    test('a release mid-glide keeps the shown x, then settles at the new rest', () => {
         const { gantt, bars, x } = mountChain();
         const oldB = x('B');
         const preview = moveA(gantt, 1);
         bars.showPreview(preview, 'A');
-        runFrames(100);
-        const previewB = x('B');
+        runFrames(3);
+        const midB = x('B');
+        expect(midB).toBeGreaterThan(oldB);
+        expect(bars.motion.running).toBe(true);
+
         const result = gantt.core.request(preview.edit);
-        expect(x('B')).toBeCloseTo(previewB);
         bars.endPreview(result.changed);
-        expect(x('B')).toBeCloseTo(previewB);
-        expect(x('B')).toBeGreaterThan(oldB);
+        expect(x('B')).toBeCloseTo(midB);
         runFrames(100);
-        expect(x('B')).toBeCloseTo(previewB);
+        const restB = gantt.chart.viewport.dateToX(
+            gantt.core.state.entry('B').scheduled[0].start,
+        );
+        expect(x('B')).toBeCloseTo(restB);
         expect(bars.motion.running).toBe(false);
+    });
+
+    test('a bar that left the preview has no stale span to glide from', () => {
+        const { gantt, bars, x } = mountChain();
+        bars.showPreview(moveA(gantt, 1), 'A');
+        bars.showPreview(null);
+        runFrames(100);
+        const restB = x('B');
+        bars.endPreview(['B']);
+        expect(bars.motion.running).toBe(false);
+        expect(x('B')).toBeCloseTo(restB);
     });
 });
