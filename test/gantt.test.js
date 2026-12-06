@@ -15,21 +15,30 @@ function stateWith(...specs) {
     return state;
 }
 
-const A = { id: 'A', name: 'Design', from: '2026-03-02', effort: '2d' };
+const A = {
+    id: 'A',
+    name: 'Design',
+    start: { earliest: '2026-03-02' },
+    effort: '2d',
+};
 
 describe('parseEdit', () => {
     test('add parses its EntrySpec in the state time zone', () => {
         const parsed = parseEdit(
             {
                 type: 'add',
-                entry: { id: 'B', from: ['2026-03-01', 'A.end'], effort: '1d' },
+                entry: {
+                    id: 'B',
+                    start: { earliest: ['2026-03-01', 'A.end'] },
+                    effort: '1d',
+                },
             },
             stateWith(A),
         ).edit;
         expect(parsed.type).toBe('add');
         expect(parsed.entry.planned[0].effort.toString()).toBe('P1D');
         expect(
-            parsed.entry.planned[0].from[0].equals(
+            parsed.entry.planned[0].start.earliest[0].equals(
                 Temporal.Instant.from('2026-02-28T23:00:00Z'),
             ),
         ).toBe(true);
@@ -37,7 +46,10 @@ describe('parseEdit', () => {
 
     test('a parse problem becomes an invalid-spec rejection', () => {
         const { rejection } = parseEdit(
-            { type: 'add', entry: { id: 'B', from: '2026-03-01' } },
+            {
+                type: 'add',
+                entry: { id: 'B', start: { earliest: '2026-03-01' } },
+            },
             stateWith(A),
         );
         expect(rejection.code).toBe('invalid-spec');
@@ -45,13 +57,32 @@ describe('parseEdit', () => {
         expect(rejection.message).toMatch(/effort/);
     });
 
-    test('a missing bound is reported as invalid-spec too', () => {
+    test('a missing limit is reported as invalid-spec too', () => {
         const { rejection } = parseEdit(
             { type: 'add', entry: { id: 'B', effort: '1d' } },
             stateWith(A),
         );
         expect(rejection.code).toBe('invalid-spec');
         expect(rejection.ids).toEqual(['B']);
+    });
+
+    test('a gap in an unknown TimeSet is rejected', () => {
+        const gap = { duration: '1h', in: 'office' };
+        const { rejection } = parseEdit(
+            {
+                type: 'add',
+                entry: {
+                    id: 'B',
+                    effort: '1d',
+                    start: { earliest: { after: 'A.end', gap } },
+                },
+            },
+            stateWith(A),
+        );
+        expect(rejection).toMatchObject({
+            code: 'unknown-time-set',
+            ids: ['B'],
+        });
     });
 
     test('update merges a partial EntrySpec onto the current entry', () => {
@@ -81,7 +112,9 @@ describe('parseEdit', () => {
                 type: 'update',
                 id: 'A',
                 entry: {
-                    planned: [{ effort: '1d', from: '2026-03-05' }],
+                    planned: [
+                        { effort: '1d', start: { earliest: '2026-03-05' } },
+                    ],
                 },
             },
             stateWith(A),
@@ -90,7 +123,7 @@ describe('parseEdit', () => {
             id: 'A',
             name: 'Design',
             effort: '1d',
-            from: '2026-03-05',
+            start: { earliest: '2026-03-05' },
         });
     });
 

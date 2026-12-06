@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
     isCritical,
+    latestEndCause,
     latestEndLabel,
     overdueHint,
     overdueLabel,
@@ -10,7 +11,6 @@ import {
     slackLine,
 } from '../../src/render/slack.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
-import { describeBound } from '../../src/core/index.js';
 
 const at = (iso) => Temporal.Instant.from(iso);
 const names = { M: 'Delivery', C: 'Cover' };
@@ -106,7 +106,13 @@ describe('overdueFrom', () => {
 });
 
 const days = (d) => Temporal.Duration.from({ hours: 24 * d });
-const untilBound = { ref: 'M', at: 'start', offset: null };
+const startOfM = {
+    ref: 'M',
+    edge: 'start',
+    side: 'after',
+    gap: new Temporal.Duration(),
+    gapIn: null,
+};
 
 describe('labels', () => {
     test('slackLabel shows positive slack only', () => {
@@ -136,14 +142,14 @@ describe('labels', () => {
         }
     });
 
-    test('latestEndLabel names an until bound or a dependent by name', () => {
+    test('latestEndLabel names a latest end limit or a dependent by name', () => {
         expect(
             latestEndLabel(
-                { latestEndSetBy: { until: untilBound } },
+                { latestEndSetBy: { limit: startOfM } },
                 'UTC',
                 nameOf,
             ),
-        ).toBe('until start of Delivery');
+        ).toBe('by start of Delivery');
         expect(
             latestEndLabel(
                 { latestEndSetBy: { dependent: 'C' } },
@@ -155,24 +161,27 @@ describe('labels', () => {
             null,
         );
     });
+});
 
-    test('describeBound with names names the referenced entry, keeping the offset', () => {
-        const bound = {
-            ref: 'M',
-            at: 'end',
-            offset: Temporal.Duration.from({ days: -2 }),
-        };
-        expect(describeBound(bound, 'UTC', nameOf)).toBe(
-            'end of Delivery - 2d',
+describe('latestEndCause', () => {
+    test('is the anchored edge, the start of a dependent, or null', () => {
+        expect(latestEndCause({ latestEndSetBy: { limit: startOfM } })).toEqual(
+            { id: 'M', edge: 'start' },
         );
-        expect(describeBound(bound, 'UTC')).toBe('M.end - 2d');
+        expect(latestEndCause({ latestEndSetBy: { dependent: 'C' } })).toEqual({
+            id: 'C',
+            edge: 'start',
+        });
+        const fixed = { limit: at('2026-03-02T00:00Z') };
+        expect(latestEndCause({ latestEndSetBy: fixed })).toBeNull();
+        expect(latestEndCause({ latestEndSetBy: null })).toBeNull();
     });
 });
 
 describe('hints', () => {
     test('slackHint says how much later the entry can start', () => {
         expect(slackHint({ id: 'R', name: 'Review', slack: days(2) })).toBe(
-            'Review can start up to 2d later without missing an until.',
+            'Review can start up to 2d later without missing a latest end.',
         );
         expect(slackHint({ id: 'R', slack: days(2) })).toMatch(/^R can start/);
     });
@@ -185,10 +194,10 @@ describe('hints', () => {
             }),
             id: 'P',
             name: 'Polish',
-            latestEndSetBy: { until: untilBound },
+            latestEndSetBy: { limit: startOfM },
         };
         expect(overdueHint(entry, 'UTC', nameOf)).toBe(
-            'Polish ends 1d after its latest end (until start of Delivery): shorten it or move it earlier.',
+            'Polish ends 1d after its latest end (by start of Delivery): shorten it or move it earlier.',
         );
         expect(
             overdueHint(

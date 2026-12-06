@@ -1,15 +1,21 @@
 import {
     Temporal,
+    formatEffort,
     isExactDuration,
     tryParseDuration,
 } from '../time/temporal_utils.js';
-import { formatEffort } from '../time/temporal_utils.js';
-import { formatBound, parseBound } from './values.js';
+import { formatLimit, parseLimit } from './values.js';
 
 const KINDS = ['task', 'group', 'milestone'];
 const ID_RULE = /^[A-Za-z0-9_-]+$/;
 const isEffortless = (kind) => kind !== 'task';
-const PLANNED_SLOT_KEYS = ['effort', 'from', 'until'];
+const PLANNED_SLOT_KEYS = ['effort', 'start', 'end'];
+const EDGES = ['start', 'end'];
+const EDGE_SPEC_KEYS = ['earliest', 'latest', 'at'];
+const RETIRED_KEYS = {
+    from: 'use start: { earliest }',
+    until: 'use end: { latest }',
+};
 
 const problem = (code, message, ids = []) => ({ code, message, ids });
 const invalid = (id, message) =>
@@ -18,25 +24,79 @@ const asList = (value) =>
     value === undefined ? [] : Array.isArray(value) ? value : [value];
 const unwrapSingle = (list) => (list.length === 1 ? list[0] : list);
 
-function parseBounds(id, field, value, timeZone) {
-    const bounds = [];
+function retiredKeyProblem(id, spec) {
+    const key = Object.keys(RETIRED_KEYS).find((k) => spec[k] !== undefined);
+    return (
+        key && invalid(id, `${key}: no longer supported, ${RETIRED_KEYS[key]}`)
+    );
+}
+
+function parseLimits(id, field, value, timeZone) {
+    const limits = [];
     for (const item of asList(value)) {
-        const bound = parseBound(item, timeZone);
-        if (!bound) {
-            return { problem: invalid(id, `${field}: invalid value ${item}`) };
-        }
-        if (!(bound instanceof Temporal.Instant) && !ID_RULE.test(bound.ref)) {
+        const limit = parseLimit(item, timeZone);
+        if (!limit) {
             return {
                 problem: invalid(
                     id,
-                    `${field}: invalid reference id ${bound.ref}`,
+                    `${field}: invalid value ${JSON.stringify(item)}`,
                 ),
             };
         }
-        bounds.push(bound);
+        if (!(limit instanceof Temporal.Instant) && !ID_RULE.test(limit.ref)) {
+            return {
+                problem: invalid(
+                    id,
+                    `${field}: invalid anchor id ${limit.ref}`,
+                ),
+            };
+        }
+        limits.push(limit);
     }
-    return { bounds };
+    return { limits };
 }
+
+/** `{ earliest?, latest? }` or `{ at }`, each one limit or a list. */
+function parseEdge(id, edge, edgeSpec, timeZone) {
+    if (edgeSpec === undefined) return { edge: { earliest: [], latest: [] } };
+    if (
+        edgeSpec === null ||
+        typeof edgeSpec !== 'object' ||
+        Array.isArray(edgeSpec)
+    ) {
+        return {
+            problem: invalid(
+                id,
+                `${edge}: must be { earliest, latest } or { at }`,
+            ),
+        };
+    }
+    const unknown = Object.keys(edgeSpec).find(
+        (key) => !EDGE_SPEC_KEYS.includes(key),
+    );
+    if (unknown) {
+        return { problem: invalid(id, `${edge}: unknown field ${unknown}`) };
+    }
+    if (
+        edgeSpec.at !== undefined &&
+        (edgeSpec.earliest !== undefined || edgeSpec.latest !== undefined)
+    ) {
+        return {
+            problem: invalid(id, `${edge}: at excludes earliest and latest`),
+        };
+    }
+    const parsed = {};
+    for (const side of ['earliest', 'latest']) {
+        const value = edgeSpec.at ?? edgeSpec[side];
+        const field = `${edge}.${edgeSpec.at === undefined ? side : 'at'}`;
+        const limits = parseLimits(id, field, value, timeZone);
+        if (limits.problem) return limits;
+        parsed[side] = limits.limits;
+    }
+    return { edge: parsed };
+}
+
+const hasLimit = (edge) => edge.earliest.length > 0 || edge.latest.length > 0;
 
 function parseEffort(id, value) {
     const effort = tryParseDuration(value);
@@ -57,6 +117,8 @@ function parseEffort(id, value) {
 }
 
 function parsePlannedSlot(id, kind, index, plannedSpec, timeZone) {
+    const retired = retiredKeyProblem(id, plannedSpec);
+    if (retired) return { problem: retired };
     let effort = new Temporal.Duration();
     if (isEffortless(kind)) {
         if (plannedSpec.effort !== undefined) {
@@ -69,31 +131,24 @@ function parsePlannedSlot(id, kind, index, plannedSpec, timeZone) {
         if (parsed.problem) return parsed;
         effort = parsed.effort;
     }
-    const from = parseBounds(id, 'from', plannedSpec.from, timeZone);
-    if (from.problem) return from;
-    const until = parseBounds(id, 'until', plannedSpec.until, timeZone);
-    if (until.problem) return until;
+    const edges = {};
+    for (const edge of EDGES) {
+        const parsed = parseEdge(id, edge, plannedSpec[edge], timeZone);
+        if (parsed.problem) return parsed;
+        edges[edge] = parsed.edge;
+    }
     const missing =
         kind === 'group'
-            ? from.bounds.length === 0 || until.bounds.length === 0
-            : from.bounds.length === 0 && until.bounds.length === 0;
+            ? !hasLimit(edges.start) || !hasLimit(edges.end)
+            : !hasLimit(edges.start) && !hasLimit(edges.end);
     if (missing) {
         const needs =
-            kind === 'group' ? 'a from and an until' : 'a from or an until';
+            kind === 'group' ? 'limits on start and end' : 'at least one limit';
         return {
-            problem: problem('missing-bound', `${id} needs ${needs} bound`, [
-                id,
-            ]),
+            problem: problem('missing-limit', `${id} needs ${needs}`, [id]),
         };
     }
-    return {
-        planned: {
-            id: `${id}#${index}`,
-            effort,
-            from: from.bounds,
-            until: until.bounds,
-        },
-    };
+    return { planned: { id: `${id}#${index}`, effort, ...edges } };
 }
 
 /** @returns {{entry: object}|{problem: object}} */
@@ -128,13 +183,16 @@ export function parseEntry(spec, timeZone) {
         return { problem: invalid(id, 'display: must be an object') };
     }
 
+    const retired = retiredKeyProblem(id, spec);
+    if (retired) return { problem: retired };
+
     let plannedSpecs;
     if (spec.planned !== undefined) {
         if (PLANNED_SLOT_KEYS.some((key) => spec[key] !== undefined)) {
             return {
                 problem: invalid(
                     id,
-                    'planned: cannot be combined with effort, from or until',
+                    'planned: cannot be combined with effort, start or end',
                 ),
             };
         }
@@ -183,21 +241,59 @@ export function parseEntry(spec, timeZone) {
     };
 }
 
+const formatLimits = (limits, timeZone) =>
+    unwrapSingle(limits.map((limit) => formatLimit(limit, timeZone)));
+
+/** `{ at }` when earliest and latest are the same limits. */
+function formatEdge(edge, timeZone) {
+    const earliest = formatLimits(edge.earliest, timeZone);
+    const latest = formatLimits(edge.latest, timeZone);
+    if (
+        edge.earliest.length > 0 &&
+        JSON.stringify(earliest) === JSON.stringify(latest)
+    ) {
+        return { at: earliest };
+    }
+    const spec = {};
+    if (edge.earliest.length > 0) spec.earliest = earliest;
+    if (edge.latest.length > 0) spec.latest = latest;
+    return spec;
+}
+
 function formatPlannedSlot(planned, kind, timeZone) {
     const spec = isEffortless(kind)
         ? {}
         : { effort: formatEffort(planned.effort) };
-    if (planned.from.length > 0) {
-        spec.from = unwrapSingle(
-            planned.from.map((bound) => formatBound(bound, timeZone)),
-        );
-    }
-    if (planned.until.length > 0) {
-        spec.until = unwrapSingle(
-            planned.until.map((bound) => formatBound(bound, timeZone)),
-        );
+    for (const edge of EDGES) {
+        if (hasLimit(planned[edge])) {
+            spec[edge] = formatEdge(planned[edge], timeZone);
+        }
     }
     return spec;
+}
+
+/**
+ * The first problem with a gap `in` a TimeSet that `timeSets` lacks.
+ * @returns {object|null}
+ */
+export function unknownTimeSetProblem(entry, timeSets) {
+    for (const planned of entry.planned) {
+        for (const edge of EDGES) {
+            for (const limit of [
+                ...planned[edge].earliest,
+                ...planned[edge].latest,
+            ]) {
+                if (limit.gapIn && !timeSets.has(limit.gapIn)) {
+                    return problem(
+                        'unknown-time-set',
+                        `${entry.id}: unknown time set ${limit.gapIn}`,
+                        [entry.id],
+                    );
+                }
+            }
+        }
+    }
+    return null;
 }
 
 export function formatEntry(entry, timeZone) {

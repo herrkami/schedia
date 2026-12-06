@@ -1,5 +1,6 @@
 import { Temporal } from '../time/temporal_utils.js';
 import { TimeSet } from '../time/time_set.js';
+import { anchorsOf } from './limits.js';
 
 export const DEFAULT_TIME_ZONE = 'UTC';
 
@@ -18,18 +19,6 @@ export function plannedSpan(entry, plannedId) {
     );
     if (scheduled.length === 0) return undefined;
     return { start: scheduled[0].start, end: scheduled.at(-1).end };
-}
-
-export function referencesOf(entry) {
-    const references = [];
-    for (const planned of entry.planned) {
-        for (const bound of [...planned.from, ...planned.until]) {
-            if (!(bound instanceof Temporal.Instant)) {
-                references.push({ ref: bound.ref, at: bound.at });
-            }
-        }
-    }
-    return references;
 }
 
 export class State {
@@ -51,14 +40,14 @@ export class State {
     }
 
     #byId = new Map();
-    // referenced id -> entries referencing it, in display order
+    // anchored id -> entries anchored to it, in display order
     #dependentsOf = new Map();
 
     #reindex() {
         this.#byId = new Map(this.entries.map((e) => [e.id, e]));
         this.#dependentsOf = new Map();
         for (const entry of this.entries) {
-            for (const { ref } of referencesOf(entry)) {
+            for (const { ref } of anchorsOf(entry)) {
                 if (!this.#byId.has(ref)) continue;
                 const list = this.#dependentsOf.get(ref) ?? [];
                 if (!list.includes(entry)) list.push(entry);
@@ -131,7 +120,7 @@ export class State {
 
     /**
      * Splits the unordered entries into those in or between cycles (`members`)
-     * and entries merely depending on them (`blocked`, in reference order).
+     * and entries merely depending on them (`blocked`, in anchor order).
      */
     #splitCyclic(cyclic) {
         const remaining = new Set(cyclic);
@@ -149,7 +138,7 @@ export class State {
         return { members: [...remaining], blocked: pruned.reverse() };
     }
 
-    referencePairs() {
+    anchorPairs() {
         return [...this.#dependentsOf].flatMap(([from, list]) =>
             list
                 .filter((entry) => entry.id !== from)

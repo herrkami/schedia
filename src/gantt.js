@@ -13,6 +13,7 @@ import {
     parseEntry,
     parseState,
     parseTime,
+    unknownTimeSetProblem,
 } from './spec/index.js';
 
 import Chart from './render/chart';
@@ -21,8 +22,8 @@ import { DEFAULT_OPTIONS, DEFAULT_VIEW_MODES } from './render/view_modes';
 
 import './styles/gantt.css';
 
-const PLANNED_SLOT_KEYS = ['effort', 'from', 'until'];
-// Edits that can change rows or references, so the whole chart is rebuilt.
+const PLANNED_SLOT_KEYS = ['effort', 'start', 'end'];
+// Edits that can change rows or anchors, so the whole chart is rebuilt.
 const STRUCTURAL_EDITS = ['add', 'remove', 'update'];
 
 const invalidSpec = (message, ids) => ({
@@ -61,6 +62,8 @@ function parseEntryEdit(edit, state) {
         const { message, ids } = parsed.problem;
         return invalidSpec(message, ids);
     }
+    const unknownTimeSet = unknownTimeSetProblem(parsed.entry, state.timeSets);
+    if (unknownTimeSet) return { rejection: unknownTimeSet };
     return { edit: { ...edit, entry: parsed.entry } };
 }
 

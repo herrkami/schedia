@@ -34,38 +34,74 @@ export function parseTime(value, timeZone) {
     return null;
 }
 
-const OFFSET_FORM = /^(\S+)\s+([+-])\s+(\S.*)$/;
+const ANCHOR_FORM = /^(\S.*?)\s+(after|before)\s+(\S+)$/;
 
-function parseReference(text) {
+/** `<id>.start|end`; a bare id is `.end` after `after`, `.start` after `before`. */
+function parseAnchorEdge(text, side) {
     const dot = text.lastIndexOf('.');
     const suffix = text.slice(dot + 1);
     if (dot > 0 && (suffix === 'start' || suffix === 'end')) {
-        return { ref: text.slice(0, dot), at: suffix };
+        return { ref: text.slice(0, dot), edge: suffix };
     }
-    return { ref: text, at: 'end' };
+    return { ref: text, edge: side === 'after' ? 'end' : 'start' };
 }
 
-/** @returns {Temporal.Instant|{ref: string, at: 'start'|'end', offset?: Temporal.Duration}|null} */
-export function parseBound(value, timeZone) {
+/** @returns {Temporal.Duration|null} null unless non-negative and exact */
+function parseGap(value) {
+    const gap =
+        value instanceof Temporal.Duration ? value : tryParseDuration(value);
+    if (!gap || gap.sign < 0 || !isExactDuration(gap)) return null;
+    return gap;
+}
+
+function anchor(edgeText, side, gap, gapIn) {
+    if (typeof edgeText !== 'string' || edgeText === '' || !gap) return null;
+    return { ...parseAnchorEdge(edgeText, side), side, gap, gapIn };
+}
+
+function parseAnchorString(text) {
+    const match = ANCHOR_FORM.exec(text);
+    if (!match) return anchor(text, 'after', new Temporal.Duration(), null);
+    const [, gap, side, edgeText] = match;
+    return anchor(edgeText, side, parseGap(gap), null);
+}
+
+function parseAnchorObject(value) {
+    if ('after' in value === 'before' in value) return null;
+    const side = 'after' in value ? 'after' : 'before';
+    const { gap = new Temporal.Duration() } = value;
+    if (typeof gap === 'string' || gap instanceof Temporal.Duration) {
+        return anchor(value[side], side, parseGap(gap), null);
+    }
+    if (typeof gap?.in !== 'string' || gap.in === '') return null;
+    return anchor(value[side], side, parseGap(gap.duration), gap.in);
+}
+
+/**
+ * A time, or an anchor in string (`1d after design.end`) or object form
+ * (`{ after: 'design.end', gap: '1d' }`).
+ * @returns {Temporal.Instant|{ref: string, edge: 'start'|'end', side: 'after'|'before', gap: Temporal.Duration, gapIn: string|null}|null}
+ */
+export function parseLimit(value, timeZone) {
     const time = parseTime(value, timeZone);
     if (time) return time;
-    if (typeof value !== 'string' || value === '') return null;
-    const match = OFFSET_FORM.exec(value);
-    if (!match) return parseReference(value);
-    const [, left, sign, right] = match;
-    if (parseTime(left, timeZone) || /^[+-]/.test(right)) return null;
-    const offset = tryParseDuration(right);
-    if (!offset || !isExactDuration(offset)) return null;
-    return {
-        ...parseReference(left),
-        offset: sign === '-' ? offset.negated() : offset,
-    };
+    if (typeof value === 'string') return parseAnchorString(value);
+    if (value !== null && typeof value === 'object') {
+        return parseAnchorObject(value);
+    }
+    return null;
 }
 
-export function formatBound(bound, timeZone) {
-    if (bound instanceof Temporal.Instant) return formatTime(bound, timeZone);
-    const text = `${bound.ref}.${bound.at}`;
-    if (!bound.offset || bound.offset.sign === 0) return text;
-    const sign = bound.offset.sign < 0 ? '-' : '+';
-    return `${text} ${sign} ${formatEffort(bound.offset.abs())}`;
+/** The string form where it keeps the limit, else the object form. */
+export function formatLimit(limit, timeZone) {
+    if (limit instanceof Temporal.Instant) return formatTime(limit, timeZone);
+    const edge = `${limit.ref}.${limit.edge}`;
+    if (limit.gapIn && limit.gap.sign !== 0) {
+        const gap = { duration: formatEffort(limit.gap), in: limit.gapIn };
+        return { [limit.side]: edge, gap };
+    }
+    if (limit.gap.sign !== 0) {
+        return `${formatEffort(limit.gap)} ${limit.side} ${edge}`;
+    }
+    return limit.side === 'after' ? edge : { before: edge };
 }

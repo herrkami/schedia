@@ -1,6 +1,6 @@
 import { $, createSVG } from './svg_utils';
 import Bar, { DRAG_THRESHOLD_PX, LABEL_GAP } from './bar';
-import { describeBound, scheduledEnd, scheduledStart } from '../core/index.js';
+import { describeLimit, scheduledEnd, scheduledStart } from '../core/index.js';
 import { progressAt } from './progress.js';
 import { entryNames, latestEndCause, overdueFrom } from './slack.js';
 
@@ -307,7 +307,7 @@ export default class Bars {
     }
 
     /**
-     * The limit line in the dragged bar's row, labelled with its bound by
+     * The limit line in the dragged bar's row, labelled with its anchor by
      * entry names, or `now`.
      * @private
      */
@@ -317,10 +317,10 @@ export default class Bars {
         this._hideCause();
         if (!limit) return;
         const x = this.chart.viewport.dateToX(limit.instant);
-        if (limit.bound)
+        if (limit.anchor)
             this._showCause(bar, x, {
-                id: limit.bound.ref,
-                at: limit.bound.at,
+                id: limit.anchor.ref,
+                edge: limit.anchor.edge,
             });
         const y = bar.getY();
         const reach = this.chart.options.padding / 2;
@@ -338,9 +338,9 @@ export default class Bars {
             y: y - LABEL_GAP,
             class: 'drag-limit-label',
             append_to: this._$limit,
-        }).textContent = limit.bound
-            ? describeBound(
-                  limit.bound,
+        }).textContent = limit.anchor
+            ? describeLimit(
+                  limit.anchor,
                   this.chart.timeZone,
                   entryNames(this.core.state),
               )
@@ -348,23 +348,23 @@ export default class Bars {
     }
 
     /**
-     * Links `x` in `bar`'s row to the `at` edge of entry `id` with a
+     * Links `x` in `bar`'s row to the `edge` of entry `id` with a
      * `.cause-link` line and marks that entry's bar with `cause`.
      * @private
      */
-    _showCause(bar, x, { id, at }) {
+    _showCause(bar, x, { id, edge }) {
         this._hideCause();
         const target = this.get(id);
         const entry = this.core.state.entry(id);
-        const edge =
+        const instant =
             entry &&
-            (at === 'start' ? scheduledStart(entry) : scheduledEnd(entry));
-        if (!target || !edge) return;
+            (edge === 'start' ? scheduledStart(entry) : scheduledEnd(entry));
+        if (!target || !instant) return;
         const middle = (b) => b.getY() + b.getHeight() / 2;
         this._$cause = createSVG('line', {
             x1: x,
             y1: middle(bar),
-            x2: this.chart.viewport.dateToX(edge),
+            x2: this.chart.viewport.dateToX(instant),
             y2: middle(target),
             class: 'cause-link',
             append_to: this._layer,

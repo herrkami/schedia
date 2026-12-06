@@ -6,12 +6,19 @@ const tz = 'UTC';
 const at = (iso) => Temporal.Instant.from(iso);
 const parse = (spec, zone = tz) => parseEntry(spec, zone).entry;
 const roundTrip = (spec) => formatEntry(parse(spec), tz);
+const anchor = (ref, edge, side = 'after', gap = 'PT0S', gapIn = null) => ({
+    ref,
+    edge,
+    side,
+    gap: Temporal.Duration.from(gap),
+    gapIn,
+});
 
 describe('parseEntry', () => {
     test('shorthand parses to one PlannedSlot with defaults', () => {
         const entry = parse({
             id: 'B',
-            from: ['2026-03-05', 'A.end'],
+            start: { earliest: ['2026-03-05', 'A.end'] },
             effort: '5d',
         });
         expect(entry).toMatchObject({
@@ -28,34 +35,41 @@ describe('parseEntry', () => {
         const [planned] = entry.planned;
         expect(planned.id).toBe('B#0');
         expect(planned.effort.toString()).toBe('P5D');
-        expect(planned.from[0].equals(at('2026-03-05T00:00:00Z'))).toBe(true);
-        expect(planned.from[1]).toEqual({ ref: 'A', at: 'end' });
-        expect(planned.until).toEqual([]);
+        expect(
+            planned.start.earliest[0].equals(at('2026-03-05T00:00:00Z')),
+        ).toBe(true);
+        expect(planned.start.earliest[1]).toEqual(anchor('A', 'end'));
+        expect(planned.end.latest).toEqual([]);
     });
 
     test('planned form equals the shorthand', () => {
         const short = parse({
             id: 'B',
-            from: ['2026-03-05', 'A.end'],
+            start: { earliest: ['2026-03-05', 'A.end'] },
             effort: '5d',
         });
         const long = parse({
             id: 'B',
-            planned: [{ from: ['2026-03-05', 'A.end'], effort: '5d' }],
+            planned: [
+                { start: { earliest: ['2026-03-05', 'A.end'] }, effort: '5d' },
+            ],
         });
         expect(long).toEqual(short);
     });
 
     test('numeric id becomes a string', () => {
-        expect(parse({ id: 7, from: '2026-03-05', effort: '1d' }).id).toBe('7');
+        expect(
+            parse({ id: 7, start: { earliest: '2026-03-05' }, effort: '1d' })
+                .id,
+        ).toBe('7');
     });
 
     test('PlannedSlot ids count up', () => {
         const entry = parse({
             id: 'X',
             planned: [
-                { from: '2026-03-02', effort: '1d' },
-                { from: '2026-03-09', effort: '1d' },
+                { start: { earliest: '2026-03-02' }, effort: '1d' },
+                { start: { earliest: '2026-03-09' }, effort: '1d' },
             ],
         });
         expect(entry.planned.map((s) => s.id)).toEqual(['X#0', 'X#1']);
@@ -69,55 +83,63 @@ describe('parseEntry', () => {
     ])('effort %s', (effort, end) => {
         const planned = parse({
             id: 't',
-            from: '2026-03-02 10:00',
+            start: { earliest: '2026-03-02 10:00' },
             effort,
         }).planned[0];
-        const start = planned.from[0].toZonedDateTimeISO(tz);
+        const start = planned.start.earliest[0].toZonedDateTimeISO(tz);
         expect(start.add(planned.effort).toInstant().toString()).toBe(end);
     });
 
-    test('date-only until is exclusive', () => {
+    test('date-only a latest end is exclusive', () => {
         const planned = parse({
             id: 't',
-            from: '2026-03-02',
-            until: '2026-03-06',
+            start: { earliest: '2026-03-02' },
+            end: { latest: '2026-03-06' },
             effort: '1d',
         }).planned[0];
-        expect(planned.until[0].toString()).toBe('2026-03-06T00:00:00Z');
+        expect(planned.end.latest[0].toString()).toBe('2026-03-06T00:00:00Z');
     });
 
     test('until with time is exact', () => {
         const planned = parse({
             id: 't',
-            from: '2026-03-02',
-            until: '2026-03-06 12:00',
+            start: { earliest: '2026-03-02' },
+            end: { latest: '2026-03-06 12:00' },
             effort: '1d',
         }).planned[0];
-        expect(planned.until[0].toString()).toBe('2026-03-06T12:00:00Z');
+        expect(planned.end.latest[0].toString()).toBe('2026-03-06T12:00:00Z');
     });
 
     test('dates are read in the time zone', () => {
         const planned = parse(
-            { id: 't', from: '2026-03-05', effort: '1d' },
+            { id: 't', start: { earliest: '2026-03-05' }, effort: '1d' },
             'Europe/Berlin',
         ).planned[0];
-        expect(planned.from[0].toString()).toBe('2026-03-04T23:00:00Z');
+        expect(planned.start.earliest[0].toString()).toBe(
+            '2026-03-04T23:00:00Z',
+        );
     });
 });
 
 describe('effort units', () => {
     test('calendar units are rejected, weeks are exact', () => {
         expect(
-            parseEntry({ id: 'A', from: '2026-01-01', effort: '1mo' }, 'UTC')
-                .problem.code,
+            parseEntry(
+                { id: 'A', start: { earliest: '2026-01-01' }, effort: '1mo' },
+                'UTC',
+            ).problem.code,
         ).toBe('invalid-spec');
         expect(
-            parseEntry({ id: 'A', from: '2026-01-01', effort: '1y' }, 'UTC')
-                .problem.code,
+            parseEntry(
+                { id: 'A', start: { earliest: '2026-01-01' }, effort: '1y' },
+                'UTC',
+            ).problem.code,
         ).toBe('invalid-spec');
         expect(
-            parseEntry({ id: 'A', from: '2026-01-01', effort: '1w' }, 'UTC')
-                .entry,
+            parseEntry(
+                { id: 'A', start: { earliest: '2026-01-01' }, effort: '1w' },
+                'UTC',
+            ).entry,
         ).toBeDefined();
     });
 });
@@ -126,7 +148,7 @@ describe('display copies', () => {
     test('parse and format do not share display with the caller', () => {
         const spec = {
             id: 'A',
-            from: '2026-03-05',
+            start: { earliest: '2026-03-05' },
             effort: '1d',
             display: { color: 'red' },
         };
@@ -142,7 +164,12 @@ describe('display copies', () => {
 describe('display validation', () => {
     test.each(['abc', 5, null, ['a']])('rejects display %j', (display) => {
         const found = parseEntry(
-            { id: 'A', from: '2026-03-05', effort: '1d', display },
+            {
+                id: 'A',
+                start: { earliest: '2026-03-05' },
+                effort: '1d',
+                display,
+            },
             tz,
         ).problem;
         expect(found.code).toBe('invalid-spec');
@@ -152,34 +179,43 @@ describe('display validation', () => {
 
 describe('parseEntry problems', () => {
     const problemOf = (spec) => parseEntry(spec, tz).problem;
-    const ok = { from: '2026-03-05', effort: '1d' };
+    const ok = { start: { earliest: '2026-03-05' }, effort: '1d' };
 
     test.each([
         ['missing id', { ...ok }, 'id'],
         ['empty id', { id: '', ...ok }, 'id'],
         [
             'soon effort',
-            { id: 'A', from: '2026-03-05', effort: 'soon' },
+            { id: 'A', start: { earliest: '2026-03-05' }, effort: 'soon' },
             'effort',
         ],
-        ['missing effort', { id: 'A', from: '2026-03-05' }, 'effort'],
+        [
+            'missing effort',
+            { id: 'A', start: { earliest: '2026-03-05' } },
+            'effort',
+        ],
         ['unknown kind', { id: 'A', kind: 'foo', ...ok }, 'kind'],
         ['id with space', { id: 'Task 0', ...ok }, 'id'],
         ['id with dot', { id: 'a.b', ...ok }, 'id'],
         ['id with plus', { id: 'a+b', ...ok }, 'id'],
         [
-            'reference id with space',
-            { id: 'A', from: 'x y.end', effort: '1d' },
-            'from',
+            'anchor id with space',
+            { id: 'A', start: { earliest: 'x y.end' }, effort: '1d' },
+            'start.earliest',
         ],
         [
-            'reference with glued offset',
-            { id: 'A', from: 'B.start+2d', effort: '1d' },
-            'from',
+            'anchor with glued gap',
+            { id: 'A', start: { earliest: 'B.start+2d' }, effort: '1d' },
+            'start.earliest',
         ],
         [
             'milestone with effort',
-            { id: 'M', kind: 'milestone', until: '2026-12-18', effort: '1d' },
+            {
+                id: 'M',
+                kind: 'milestone',
+                end: { latest: '2026-12-18' },
+                effort: '1d',
+            },
             'effort',
         ],
         [
@@ -187,8 +223,8 @@ describe('parseEntry problems', () => {
             {
                 id: 'P',
                 kind: 'group',
-                from: 'A.start',
-                until: 'C.end',
+                start: { earliest: 'A.start' },
+                end: { latest: 'C.end' },
                 effort: '1d',
             },
             'effort',
@@ -199,23 +235,29 @@ describe('parseEntry problems', () => {
                 id: 'P',
                 kind: 'group',
                 planned: [
-                    { from: 'A.start', until: 'C.end' },
-                    { from: 'A.start', until: 'C.end' },
+                    {
+                        start: { earliest: 'A.start' },
+                        end: { latest: 'C.end' },
+                    },
+                    {
+                        start: { earliest: 'A.start' },
+                        end: { latest: 'C.end' },
+                    },
                 ],
             },
             'planned',
         ],
         [
-            'offset in months',
-            { id: 'A', from: 'B.end + 1mo', effort: '1d' },
-            'from',
+            'gap in months',
+            { id: 'A', start: { earliest: '1mo after B.end' }, effort: '1d' },
+            'start.earliest',
         ],
         [
-            'bad from',
-            { id: 'A', from: ['2026-03-05', 5], effort: '1d' },
-            'from',
+            'bad start',
+            { id: 'A', start: { earliest: ['2026-03-05', 5] }, effort: '1d' },
+            'start.earliest',
         ],
-        ['bad until', { id: 'A', until: 5, ...ok }, 'until'],
+        ['bad end', { id: 'A', end: { latest: 5 }, ...ok }, 'end.latest'],
         ['progress too high', { id: 'A', progress: 101, ...ok }, 'progress'],
         ['negative progress', { id: 'A', progress: -1, ...ok }, 'progress'],
         [
@@ -224,8 +266,12 @@ describe('parseEntry problems', () => {
             'planned',
         ],
         [
-            'planned and from',
-            { id: 'A', planned: [{ ...ok }], from: '2026-03-05' },
+            'planned and start',
+            {
+                id: 'A',
+                planned: [{ ...ok }],
+                start: { earliest: '2026-03-05' },
+            },
             'planned',
         ],
     ])('%s', (_, spec, field) => {
@@ -235,47 +281,65 @@ describe('parseEntry problems', () => {
     });
 
     test.each(['0d', '-P1D'])('effort %s must be positive', (effort) => {
-        const found = problemOf({ id: 'A', from: '2026-03-05', effort });
+        const found = problemOf({
+            id: 'A',
+            start: { earliest: '2026-03-05' },
+            effort,
+        });
         expect(found).toMatchObject({ code: 'invalid-spec', ids: ['A'] });
         expect(found.message).toContain('effort: must be positive');
     });
 
-    test('no bound at all gives missing-bound', () => {
+    test('no limit at all gives missing-limit', () => {
         const found = problemOf({ id: 'B', effort: '1d' });
-        expect(found).toMatchObject({ code: 'missing-bound', ids: ['B'] });
+        expect(found).toMatchObject({ code: 'missing-limit', ids: ['B'] });
     });
 
-    test('a group needs a from and an until', () => {
+    test('a task may have a limit on any edge', () => {
+        expect(
+            problemOf({ id: 'B', effort: '1d', start: { latest: 'A' } }),
+        ).toBeUndefined();
+        expect(
+            problemOf({ id: 'B', effort: '1d', end: { earliest: 'A' } }),
+        ).toBeUndefined();
+    });
+
+    test('a group needs limits on start and end', () => {
         const spec = { id: 'P', kind: 'group' };
-        expect(problemOf({ ...spec, from: 'A.start' }).code).toBe(
-            'missing-bound',
-        );
-        expect(problemOf({ ...spec, until: 'A.end' }).code).toBe(
-            'missing-bound',
+        expect(
+            problemOf({ ...spec, start: { earliest: 'A.start' } }).code,
+        ).toBe('missing-limit');
+        expect(problemOf({ ...spec, end: { latest: 'A.end' } }).code).toBe(
+            'missing-limit',
         );
     });
 
-    test('a milestone needs a bound', () => {
+    test('a milestone needs a limit', () => {
         expect(problemOf({ id: 'M', kind: 'milestone' }).code).toBe(
-            'missing-bound',
+            'missing-limit',
         );
     });
 });
 
 describe('formatEntry', () => {
     test.each([
-        { id: 'B', from: ['2026-03-05', 'A.end'], effort: '5d' },
-        { id: 'B', from: '2026-03-05', until: '2026-03-20', effort: '5d' },
+        { id: 'B', start: { earliest: ['2026-03-05', 'A.end'] }, effort: '5d' },
+        {
+            id: 'B',
+            start: { earliest: '2026-03-05' },
+            end: { latest: '2026-03-20' },
+            effort: '5d',
+        },
         {
             id: 'B',
             name: 'Review',
             progress: 40,
             display: { color: 'red' },
             planned: [
-                { from: '2026-03-05', effort: '2d' },
+                { start: { earliest: '2026-03-05' }, effort: '2d' },
                 {
-                    from: ['2026-03-12', 'A.start'],
-                    until: '2026-03-20',
+                    start: { earliest: ['2026-03-12', 'A.start'] },
+                    end: { latest: '2026-03-20' },
                     effort: '1d 2h',
                 },
             ],
@@ -285,54 +349,74 @@ describe('formatEntry', () => {
     });
 
     test('omits latest end and slack', () => {
-        const entry = parse({ id: 'B', from: '2026-03-05', effort: '5d' });
+        const entry = parse({
+            id: 'B',
+            start: { earliest: '2026-03-05' },
+            effort: '5d',
+        });
         entry.latestEnd = at('2026-03-20T00:00:00Z');
         entry.slack = Temporal.Duration.from('P2D');
         expect(formatEntry(entry, tz)).toEqual({
             id: 'B',
-            from: '2026-03-05',
+            start: { earliest: '2026-03-05' },
             effort: '5d',
         });
     });
 
     test('effort is not balanced', () => {
-        const spec = { id: 'B', from: '2026-03-05', effort: 'PT120H' };
+        const spec = {
+            id: 'B',
+            start: { earliest: '2026-03-05' },
+            effort: 'PT120H',
+        };
         expect(roundTrip(spec).effort).toBe('120h');
     });
 
-    test('shows a changed start and keeps references', () => {
+    test('shows a changed start and keeps anchors', () => {
         const entry = parse({
             id: 'B',
-            from: ['2026-03-05', 'A.end'],
+            start: { earliest: ['2026-03-05', 'A.end'] },
             effort: '5d',
         });
-        entry.planned[0].from[0] = at('2026-03-09T00:00:00Z');
-        expect(formatEntry(entry, tz).from).toEqual(['2026-03-09', 'A.end']);
+        entry.planned[0].start.earliest[0] = at('2026-03-09T00:00:00Z');
+        expect(formatEntry(entry, tz).start).toEqual({
+            earliest: ['2026-03-09', 'A.end'],
+        });
     });
 
     test('shows a changed effort', () => {
-        const entry = parse({ id: 'B', from: '2026-03-05', effort: '5d' });
+        const entry = parse({
+            id: 'B',
+            start: { earliest: '2026-03-05' },
+            effort: '5d',
+        });
         entry.planned[0].effort = Temporal.Duration.from('P2DT3H');
         expect(formatEntry(entry, tz).effort).toBe('2d 3h');
     });
 });
 
-describe('ids, offsets and kinds', () => {
+describe('ids, gaps and kinds', () => {
     test.each(['task-0', 'uuid_1-2', 'A9'])('id %s is accepted', (id) => {
-        expect(parse({ id, from: '2026-03-05', effort: '1d' }).id).toBe(id);
+        expect(
+            parse({ id, start: { earliest: '2026-03-05' }, effort: '1d' }).id,
+        ).toBe(id);
     });
 
-    test('a task may have only until', () => {
-        const entry = parse({ id: 'C', effort: '3h', until: 'M.start' });
-        expect(entry.planned[0].from).toEqual([]);
-        expect(entry.planned[0].until).toEqual([{ ref: 'M', at: 'start' }]);
+    test('a task may have only a latest end', () => {
+        const entry = parse({
+            id: 'C',
+            effort: '3h',
+            end: { latest: 'M.start' },
+        });
+        expect(entry.planned[0].start.earliest).toEqual([]);
+        expect(entry.planned[0].end.latest).toEqual([anchor('M', 'start')]);
     });
 
     test('a milestone has zero effort', () => {
         const entry = parse({
             id: 'M',
             kind: 'milestone',
-            until: '2026-12-18',
+            end: { latest: '2026-12-18' },
         });
         expect(entry.kind).toBe('milestone');
         expect(entry.planned).toHaveLength(1);
@@ -343,8 +427,8 @@ describe('ids, offsets and kinds', () => {
         const entry = parse({
             id: 'P',
             kind: 'group',
-            from: 'A.start',
-            until: 'C.end',
+            start: { earliest: 'A.start' },
+            end: { latest: 'C.end' },
         });
         expect(entry.planned[0].effort.sign).toBe(0);
     });
@@ -353,22 +437,118 @@ describe('ids, offsets and kinds', () => {
         const group = {
             id: 'P',
             kind: 'group',
-            from: 'A.start',
-            until: 'C.end',
+            start: { earliest: 'A.start' },
+            end: { latest: 'C.end' },
         };
-        const milestone = { id: 'M', kind: 'milestone', until: '2026-12-18' };
+        const milestone = {
+            id: 'M',
+            kind: 'milestone',
+            end: { latest: '2026-12-18' },
+        };
         expect(roundTrip(group)).toEqual(group);
         expect(roundTrip(milestone)).toEqual(milestone);
     });
 
-    test('offsets survive a round trip', () => {
+    test('gaps survive a round trip', () => {
         const spec = {
             id: 'B',
             effort: '8h',
-            from: ['A.end - 1d', '2026-12-08'],
-            until: 'M.start + 2d',
+            start: { earliest: ['1d before A.end', '2026-12-08'] },
+            end: { latest: '2d after M.start' },
         };
         expect(roundTrip(spec)).toEqual(spec);
-        expect(parse(spec).planned[0].from[0].offset.toString()).toBe('-P1D');
+        expect(parse(spec).planned[0].start.earliest[0]).toEqual(
+            anchor('A', 'end', 'before', 'P1D'),
+        );
+    });
+});
+
+describe('edge specs', () => {
+    const problemOf = (spec) => parseEntry(spec, tz).problem;
+
+    test('at locks both sides of an edge', () => {
+        const [planned] = parse({
+            id: 'P',
+            kind: 'group',
+            start: { at: 'design.start' },
+            end: { at: ['launch.end', '2026-12-18'] },
+        }).planned;
+        expect(planned.start).toEqual({
+            earliest: [anchor('design', 'start')],
+            latest: [anchor('design', 'start')],
+        });
+        expect(planned.end.earliest).toEqual(planned.end.latest);
+        expect(planned.end.latest).toHaveLength(2);
+    });
+
+    test('a gap in a TimeSet parses with gapIn', () => {
+        const [planned] = parse({
+            id: 'B',
+            effort: '1d',
+            start: {
+                earliest: {
+                    after: 'A.end',
+                    gap: { duration: '1d', in: 'office' },
+                },
+            },
+        }).planned;
+        expect(planned.start.earliest).toEqual([
+            anchor('A', 'end', 'after', 'P1D', 'office'),
+        ]);
+    });
+
+    test.each([
+        ['a negative gap', { earliest: '-1d after A.end' }, 'start.earliest'],
+        ['a gap in months', { earliest: { after: 'A', gap: '1mo' } }, 'start'],
+        ['at with earliest', { at: 'A.end', earliest: 'A.end' }, 'at'],
+        ['at with latest', { at: 'A.end', latest: 'A.end' }, 'at'],
+        ['an unknown field', { earliset: 'A.end' }, 'earliset'],
+        ['a bare limit', 'A.end', 'start'],
+    ])('%s is invalid', (_, start, field) => {
+        const found = problemOf({ id: 'B', effort: '1d', start });
+        expect(found).toMatchObject({ code: 'invalid-spec', ids: ['B'] });
+        expect(found.message).toContain(field);
+    });
+
+    test.each([
+        ['from', 'start'],
+        ['until', 'end'],
+    ])('%s is invalid and names %s', (key, edge) => {
+        const spec = { id: 'B', effort: '1d', [key]: '2026-03-05' };
+        for (const found of [
+            problemOf(spec),
+            problemOf({ id: 'B', planned: [{ ...spec, id: undefined }] }),
+        ]) {
+            expect(found).toMatchObject({ code: 'invalid-spec', ids: ['B'] });
+            expect(found.message).toContain(edge);
+        }
+    });
+
+    test.each([
+        [{ at: 'A.end' }],
+        [{ earliest: 'A.end', latest: ['2026-03-20', 'B.start'] }],
+        [{ earliest: ['A.end', '2026-03-05'], latest: '2026-03-20' }],
+        [{ latest: { before: 'B.start' } }],
+        [
+            {
+                earliest: {
+                    after: 'A.end',
+                    gap: { duration: '1d', in: 'office' },
+                },
+            },
+        ],
+        [{ at: ['2d after A.end', '2026-03-05'] }],
+    ])('round-trips the end %j', (end) => {
+        const spec = { id: 'C', effort: '1d', end };
+        expect(roundTrip(spec)).toEqual(spec);
+    });
+
+    test('writes at for equal earliest and latest lists', () => {
+        const spec = {
+            id: 'C',
+            effort: '1d',
+            start: { earliest: '1d after A.end', latest: '1d after A.end' },
+        };
+        expect(roundTrip(spec).start).toEqual({ at: '1d after A.end' });
     });
 });

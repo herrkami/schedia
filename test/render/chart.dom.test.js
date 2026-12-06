@@ -6,14 +6,24 @@ import { Temporal } from '../../src/time/temporal_utils.js';
 const stateSpec = {
     timeZone: 'UTC',
     entries: [
-        { id: 'T', name: 'Task', from: '2026-03-02', effort: '3d' },
-        { id: 'M', name: 'Milestone', kind: 'milestone', until: '2026-03-10' },
+        {
+            id: 'T',
+            name: 'Task',
+            start: { earliest: '2026-03-02' },
+            effort: '3d',
+        },
+        {
+            id: 'M',
+            name: 'Milestone',
+            kind: 'milestone',
+            end: { latest: '2026-03-10' },
+        },
         {
             id: 'G',
             name: 'Group',
             kind: 'group',
-            from: 'T.start',
-            until: 'T.end',
+            start: { earliest: 'T.start' },
+            end: { latest: 'T.end' },
         },
     ],
 };
@@ -54,7 +64,7 @@ describe('chart in a DOM', () => {
 describe('option now', () => {
     const task = {
         timeZone: 'UTC',
-        entries: [{ id: 'T', from: '2026-03-02', effort: '2d' }],
+        entries: [{ id: 'T', start: { earliest: '2026-03-02' }, effort: '2d' }],
     };
     const startOf = (gantt) =>
         gantt.core.state.entry('T').scheduled[0].start.toString();
@@ -133,16 +143,16 @@ describe('now line and labelled marks', () => {
             {
                 id: 'L',
                 name: 'Late',
-                from: '2026-03-02',
+                start: { earliest: '2026-03-02' },
                 effort: '5d',
-                until: '2026-03-04',
+                end: { latest: '2026-03-04' },
             },
             {
                 id: 'S',
                 name: 'Slack',
-                from: '2026-03-02',
+                start: { earliest: '2026-03-02' },
                 effort: '2d',
-                until: '2026-03-10',
+                end: { latest: '2026-03-10' },
             },
         ],
     };
@@ -163,8 +173,8 @@ describe('now line and labelled marks', () => {
         expect(bar.querySelector('.overdue-label').textContent).toMatch(
             / late$/,
         );
-        expect(bar.querySelector('.overdue-bound-label').textContent).toMatch(
-            /^until /,
+        expect(bar.querySelector('.overdue-limit-label').textContent).toMatch(
+            /^by /,
         );
     });
 
@@ -189,15 +199,15 @@ describe('now line and labelled marks', () => {
             entries: [
                 {
                     id: 'L',
-                    from: '2026-03-02',
+                    start: { earliest: '2026-03-02' },
                     effort: '1d',
-                    until: '2026-03-02T20:00',
+                    end: { latest: '2026-03-02T20:00' },
                 },
                 {
                     id: 'S',
-                    from: '2026-03-02',
+                    start: { earliest: '2026-03-02' },
                     effort: '2d',
-                    until: '2026-03-04T02:00',
+                    end: { latest: '2026-03-04T02:00' },
                 },
             ],
         };
@@ -217,8 +227,13 @@ describe('dragging previews', () => {
     const chain = {
         timeZone: 'UTC',
         entries: [
-            { id: 'A', name: 'Draft', from: '2026-03-02', effort: '2d' },
-            { id: 'B', from: 'A.end', effort: '2d' },
+            {
+                id: 'A',
+                name: 'Draft',
+                start: { earliest: '2026-03-02' },
+                effort: '2d',
+            },
+            { id: 'B', start: { earliest: 'A.end' }, effort: '2d' },
         ],
     };
     const at = (iso) => Temporal.Instant.from(`${iso}Z`);
@@ -294,13 +309,18 @@ describe('dragging previews', () => {
         const spec = {
             timeZone: 'UTC',
             entries: [
-                { id: 'A', name: 'Draft', from: '2026-03-02', effort: '2d' },
+                {
+                    id: 'A',
+                    name: 'Draft',
+                    start: { earliest: '2026-03-02' },
+                    effort: '2d',
+                },
                 {
                     id: 'B',
                     name: 'Review',
-                    from: 'A.end',
+                    start: { earliest: 'A.end' },
                     effort: '2d',
-                    until: '2026-03-05',
+                    end: { latest: '2026-03-05' },
                 },
             ],
         };
@@ -310,7 +330,7 @@ describe('dragging previews', () => {
         );
         expect(
             wrapper.querySelector(
-                '.bar-wrapper[data-id="A"] .overdue-bound-label',
+                '.bar-wrapper[data-id="A"] .overdue-limit-label',
             ).textContent,
         ).toBe('for Review');
 
@@ -337,7 +357,12 @@ describe('dragging previews', () => {
         const started = {
             timeZone: 'UTC',
             entries: [
-                { id: 'T', from: '2026-03-01', effort: '4d', progress: 50 },
+                {
+                    id: 'T',
+                    start: { earliest: '2026-03-01' },
+                    effort: '4d',
+                    progress: 50,
+                },
             ],
         };
         const { wrapper, gantt, xOf, barOf, drag } = mountChain(started, {
@@ -366,9 +391,9 @@ describe('dragging previews', () => {
             entries: [
                 {
                     id: 'S',
-                    from: '2026-03-02',
+                    start: { earliest: '2026-03-02' },
                     effort: '2d',
-                    until: '2026-03-10',
+                    end: { latest: '2026-03-10' },
                 },
             ],
         };
@@ -460,7 +485,13 @@ describe('dragging previews', () => {
     test('a bar off the snap steps dragged out and back sends no request', () => {
         const unaligned = {
             timeZone: 'UTC',
-            entries: [{ id: 'U', from: '2026-03-02T10:00', effort: '2d' }],
+            entries: [
+                {
+                    id: 'U',
+                    start: { earliest: '2026-03-02T10:00' },
+                    effort: '2d',
+                },
+            ],
         };
         const { events, xOf, barOf, startOf, drag } = mountChain(unaligned);
         const grab = xOf('2026-03-02T12:00');
@@ -478,7 +509,12 @@ describe('dragging previews', () => {
         const partial = {
             timeZone: 'UTC',
             entries: [
-                { id: 'T', from: '2026-03-02', effort: '3d', progress: 33.3 },
+                {
+                    id: 'T',
+                    start: { earliest: '2026-03-02' },
+                    effort: '3d',
+                    progress: 33.3,
+                },
             ],
         };
         const { wrapper, gantt, events, xOf, drag } = mountChain(partial);
@@ -494,7 +530,9 @@ describe('dragging previews', () => {
     test('the progress handle moves the bar end while dragging', () => {
         const started = {
             timeZone: 'UTC',
-            entries: [{ id: 'T', from: '2026-03-02', effort: '4d' }],
+            entries: [
+                { id: 'T', start: { earliest: '2026-03-02' }, effort: '4d' },
+            ],
         };
         const { wrapper, gantt, events, xOf, barOf, drag } = mountChain(
             started,
@@ -524,8 +562,18 @@ describe('scroll range', () => {
     const years = {
         timeZone: 'UTC',
         entries: [
-            { id: 'A', name: 'A', from: '2026-01-05', effort: '1d' },
-            { id: 'B', name: 'B', from: '2028-01-05', effort: '1d' },
+            {
+                id: 'A',
+                name: 'A',
+                start: { earliest: '2026-01-05' },
+                effort: '1d',
+            },
+            {
+                id: 'B',
+                name: 'B',
+                start: { earliest: '2028-01-05' },
+                effort: '1d',
+            },
         ],
     };
 

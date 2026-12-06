@@ -17,13 +17,13 @@ export default class Arrows {
     }
 
     /**
-     * Create one arrow per reference pair and append to the arrow layer
+     * Create one arrow per anchor pair and append to the arrow layer
      * @param {SVGElement} layer - The SVG layer to append arrows to
      */
     render(layer) {
         this.clear();
 
-        for (const { from, to } of this.core.referencePairs()) {
+        for (const { from, to } of this.core.anchorPairs()) {
             const fromBar = this.chart.bars.get(from);
             const toBar = this.chart.bars.get(to);
             if (!fromBar || !toBar) continue;

@@ -1,33 +1,13 @@
 import {
     Temporal,
     add,
-    addNanoseconds,
-    durationNanoseconds,
-    exactDuration,
     isExactDuration,
     nanosecondsBetween,
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { effortSplit } from './progress.js';
-import { scheduledEnd, scheduledStart } from './state.js';
 
 export const SEARCH_LIMIT_YEARS = 10;
-
-/** Offset of a reference in nanoseconds; undefined if it has months or years. */
-export function offsetNanoseconds(bound) {
-    if (!bound.offset) return 0n;
-    if (!isExactDuration(bound.offset)) return undefined;
-    return durationNanoseconds(exactDuration(bound.offset));
-}
-
-/** Instant of a reference to a scheduled target, or undefined if it has none. */
-export function resolveReference(target, bound) {
-    const instant =
-        bound.at === 'start' ? scheduledStart(target) : scheduledEnd(target);
-    const offset = offsetNanoseconds(bound);
-    if (!instant || offset === undefined) return undefined;
-    return addNanoseconds(instant, offset);
-}
 
 /** The latest of the defined instants. */
 export function latestOf(instants) {
@@ -70,34 +50,32 @@ export function latestStart(effort, latestEnd, availability, timeZone) {
 }
 
 /**
- * The latest end a dependent's `from` reference imposes on one PlannedSlot
- * of its target, given the instant the dependent must start by. A `.start`
- * reference limits only the first PlannedSlot, and only before it has done
- * effort: a started PlannedSlot meets it. It limits no group: a group's end
- * follows its children, not its start.
+ * The latest end a dependent's `start.earliest` anchor imposes on one
+ * PlannedSlot of its target, given the instant the anchored edge must be
+ * reached by (the dependent's latest start with the gap taken back). A
+ * `start` anchor limits only the first PlannedSlot, and only before it has
+ * done effort: a started PlannedSlot meets it. It limits no group: a group's
+ * end follows its children, not its start.
  * @returns {Temporal.Instant | undefined}
  */
 export function limitFromDependent(
     target,
     planned,
-    dependentLatestStart,
-    bound,
+    edgeLatest,
+    edge,
     availability,
     timeZone,
 ) {
-    const offset = offsetNanoseconds(bound);
-    if (offset === undefined) return undefined;
-    const t = addNanoseconds(dependentLatestStart, -offset);
-    if (bound.at === 'end') return t;
+    if (edge === 'end') return edgeLatest;
     if (target.kind === 'group' || planned !== target.planned[0])
         return undefined;
     if (effortSplit(target).get(planned.id).done.sign > 0) return undefined;
     if (!isPlaceableEffort(planned.effort)) return undefined;
-    if (planned.effort.sign === 0) return t;
+    if (planned.effort.sign === 0) return edgeLatest;
     const taken = availability.take(
-        t,
+        edgeLatest,
         planned.effort,
-        add(t, SEARCH_LIMIT_YEARS, 'year', timeZone),
+        add(edgeLatest, SEARCH_LIMIT_YEARS, 'year', timeZone),
     );
     return taken?.at(-1).end;
 }

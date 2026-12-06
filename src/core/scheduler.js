@@ -4,25 +4,30 @@ import {
     exactDuration,
     isExactDuration,
 } from '../time/temporal_utils.js';
-import { isFixed, latestEndSetBy } from './bounds.js';
+import {
+    isFixed,
+    isUsableGap,
+    latestEndSetBy,
+    resolveAnchor,
+    shiftByGap,
+} from './limits.js';
 import { placeSequentially } from './placement.js';
 import {
     earliestOf,
     latestOf,
     latestStart,
     limitFromDependent,
-    resolveReference,
     slackBetween,
 } from './propagators.js';
 import { effortSplit } from './progress.js';
 
-const references = (bounds) => bounds.filter((bound) => !isFixed(bound));
+const anchors = (limits) => limits.filter((limit) => !isFixed(limit));
 
 const sameInstant = (a, b) => (a && b ? a.equals(b) : a === b);
 const exactNanoseconds = (duration) =>
     durationNanoseconds(exactDuration(duration));
 const sameSetBy = (a, b) =>
-    a && b ? a.until === b.until && a.dependent === b.dependent : a === b;
+    a && b ? a.limit === b.limit && a.dependent === b.dependent : a === b;
 const sameDuration = (a, b) =>
     a && b ? exactNanoseconds(a) === exactNanoseconds(b) : a === b;
 const sameScheduled = (a, b) =>
@@ -35,46 +40,54 @@ const sameScheduled = (a, b) =>
     );
 
 /**
- * Resolves bounds against the entries placed so far in one pass; a
- * reference to an entry not yet placed is unusable. Reports bound problems
- * to `problems` unless it is null.
+ * Resolves limits against the entries placed so far in one pass; an anchor
+ * to an entry not yet placed is unusable. Reports limit problems to
+ * `problems` unless it is null.
  */
-function boundResolver(state, problems) {
+function limitResolver(state, problems) {
     const placed = new Set();
     const report = (code, message, ids) =>
         problems?.push({ code, message, ids });
 
-    function resolve(entry, bound) {
-        if (isFixed(bound)) return bound;
-        const target = state.entry(bound.ref);
+    function resolve(entry, limit) {
+        if (isFixed(limit)) return limit;
+        const target = state.entry(limit.ref);
         if (!target) {
             report(
                 'unknown-ref',
-                `${entry.id} references unknown entry ${bound.ref}`,
-                [entry.id, bound.ref],
+                `${entry.id} is anchored to unknown entry ${limit.ref}`,
+                [entry.id, limit.ref],
             );
             return undefined;
         }
-        if (bound.offset && !isExactDuration(bound.offset)) {
+        if (!isExactDuration(limit.gap)) {
             report(
-                'non-exact-offset',
-                `${entry.id} has an offset in months or years to ${bound.ref}`,
+                'non-exact-gap',
+                `${entry.id} has a gap in months or years to ${limit.ref}`,
+                [entry.id],
+            );
+            return undefined;
+        }
+        if (limit.gapIn && !state.timeSets.has(limit.gapIn)) {
+            report(
+                'unknown-time-set',
+                `${entry.id} has a gap in unknown time set ${limit.gapIn}`,
                 [entry.id],
             );
             return undefined;
         }
         if (!placed.has(target)) return undefined;
-        return resolveReference(target, bound);
+        return resolveAnchor(target, limit, state);
     }
 
     return { resolve, markPlaced: (entry) => placed.add(entry) };
 }
 
 /**
- * Calls `place` on every entry in reference order. Cycle members see only
+ * Calls `place` on every entry in anchor order. Cycle members see only
  * entries placed before them, since they join `placed` together.
  */
-function inReferenceOrder({ order, members, blocked }, resolver, place) {
+function inAnchorOrder({ order, members, blocked }, resolver, place) {
     for (const entry of order) {
         place(entry);
         resolver.markPlaced(entry);
@@ -89,11 +102,11 @@ function inReferenceOrder({ order, members, blocked }, resolver, place) {
 
 /**
  * Per entry id, the ids of the entries whose position it follows through
- * its `from` references, transitively. Cycle members follow nothing.
- * @returns {(bound: object) => Set<string>} the entries a bound's instant
- *   moves with: none for a fixed bound
+ * its `start.earliest` anchors, transitively. Cycle members follow nothing.
+ * @returns {(limit: object) => Set<string>} the entries a limit's instant
+ *   moves with: none for a fixed limit
  */
-function boundMovement(state, { members }) {
+function limitMovement(state, { members }) {
     const cyclic = new Set(members.map((entry) => entry.id));
     const followed = new Map();
     function follows(id) {
@@ -103,15 +116,15 @@ function boundMovement(state, { members }) {
         const entry = state.entry(id);
         if (!entry || cyclic.has(id)) return ids;
         for (const planned of entry.planned)
-            for (const bound of references(planned.from)) {
-                ids.add(bound.ref);
-                for (const ref of follows(bound.ref)) ids.add(ref);
+            for (const anchor of anchors(planned.start.earliest)) {
+                ids.add(anchor.ref);
+                for (const ref of follows(anchor.ref)) ids.add(ref);
             }
         return ids;
     }
     const none = new Set();
-    return (bound) =>
-        isFixed(bound) ? none : new Set([bound.ref, ...follows(bound.ref)]);
+    return (limit) =>
+        isFixed(limit) ? none : new Set([limit.ref, ...follows(limit.ref)]);
 }
 
 /** The earliest of `{ instant, movesWith }` limits, or undefined. */
@@ -129,25 +142,27 @@ const earliestLimit = (limits) =>
 /**
  * Phase 1: per PlannedSlot its earliest start, own latest end and effort
  * split; then places the entry against these alone so that its dependents
- * can resolve their references.
+ * can resolve their anchors.
  * @returns {Map<string, object>} timing keyed by PlannedSlot id
  */
 function scheduleForward(state, sequence, problems, now) {
     const timing = new Map();
-    const resolver = boundResolver(state, problems);
-    inReferenceOrder(sequence, resolver, (entry) => {
+    const resolver = limitResolver(state, problems);
+    inAnchorOrder(sequence, resolver, (entry) => {
         const split = effortSplit(entry);
         for (const planned of entry.planned) {
-            const until = planned.until.map((bound) => ({
-                bound,
-                instant: resolver.resolve(entry, bound),
+            const endLatest = planned.end.latest.map((limit) => ({
+                limit,
+                instant: resolver.resolve(entry, limit),
             }));
-            const ownLatestEnd = earliestOf(until.map((u) => u.instant));
+            const ownLatestEnd = earliestOf(endLatest.map((u) => u.instant));
             timing.set(planned.id, {
                 earliestStart: latestOf(
-                    planned.from.map((bound) => resolver.resolve(entry, bound)),
+                    planned.start.earliest.map((limit) =>
+                        resolver.resolve(entry, limit),
+                    ),
                 ),
-                until,
+                endLatest,
                 ownLatestEnd,
                 latestEnd: ownLatestEnd,
                 ...split.get(planned.id),
@@ -164,7 +179,7 @@ function scheduleForward(state, sequence, problems, now) {
 }
 
 /**
- * Phase 2, in reverse reference order: each PlannedSlot's latest end
+ * Phase 2, in reverse anchor order: each PlannedSlot's latest end
  * including the limits its dependents impose, and the latest start of its
  * remaining effort. A PlannedSlot must also end by the next one's latest
  * start. A limit that moves with an entry is not imposed on it: no move of
@@ -174,18 +189,26 @@ function propagateBackward(state, sequence, timing) {
     const { order, members, blocked } = sequence;
     const { availability, timeZone } = state;
     const cyclic = new Set(members);
-    const movesWith = boundMovement(state, sequence);
+    const movesWith = limitMovement(state, sequence);
 
-    function impose(bound, mustMeetBy, dependent) {
-        const target = state.entry(bound.ref);
+    function impose(anchor, mustMeetBy, dependent) {
+        const target = state.entry(anchor.ref);
         if (!target || cyclic.has(target)) return;
         if (mustMeetBy.movesWith.has(target.id)) return;
+        if (!isUsableGap(anchor, state)) return;
+        const edgeLatest = shiftByGap(
+            mustMeetBy.instant,
+            anchor,
+            state,
+            anchor.side === 'after' ? -1 : 1,
+        );
+        if (!edgeLatest) return;
         for (const planned of target.planned) {
             const limit = limitFromDependent(
                 target,
                 planned,
-                mustMeetBy.instant,
-                bound,
+                edgeLatest,
+                anchor.edge,
                 availability,
                 timeZone,
             );
@@ -209,33 +232,33 @@ function propagateBackward(state, sequence, timing) {
         let nextLatestStart;
         for (const planned of [...entry.planned].reverse()) {
             const plannedTiming = timing.get(planned.id);
-            const { until, dependentsLimit } = plannedTiming;
+            const { endLatest, dependentsLimit } = plannedTiming;
             const dependents = {
                 instant: dependentsLimit,
                 movesWith: plannedTiming.dependentsLimitMovesWith,
             };
-            const ownLimits = until.map(({ bound, instant }) => ({
+            const ownLimits = endLatest.map(({ limit, instant }) => ({
                 instant,
-                movesWith: movesWith(bound),
+                movesWith: movesWith(limit),
             }));
             plannedTiming.latestEnd = earliestOf([
                 plannedTiming.ownLatestEnd,
                 dependentsLimit,
             ]);
             plannedTiming.latestEndSetBy = latestEndSetBy(
-                until,
+                endLatest,
                 dependentsLimit,
                 plannedTiming.limitingDependent,
             );
             if (entry.kind === 'group') {
-                // Its resolved until references are its children's own ends.
+                // Its resolved end.latest anchors are its children's own ends.
                 const passed = earliestLimit([
                     ...ownLimits.filter((limit) => !limit.movesWith.size),
                     dependents,
                 ]);
                 if (!passed) continue;
-                for (const bound of references(planned.until))
-                    impose(bound, passed, entry.id);
+                for (const anchor of anchors(planned.end.latest))
+                    impose(anchor, passed, entry.id);
                 continue;
             }
             const latestEndLimit = earliestLimit([
@@ -254,49 +277,51 @@ function propagateBackward(state, sequence, timing) {
                 instant: plannedTiming.latestStart,
                 movesWith: latestEndLimit.movesWith,
             };
-            for (const bound of references(planned.from))
-                impose(bound, nextLatestStart, entry.id);
+            for (const anchor of anchors(planned.start.earliest))
+                impose(anchor, nextLatestStart, entry.id);
         }
     }
 }
 
 /**
- * Phase 3: places every entry against its re-resolved `from` bounds and its
- * full latest end; groups span their re-resolved bounds.
+ * Phase 3: places every entry against its re-resolved `start.earliest`
+ * limits and its full latest end; groups span their re-resolved limits.
  */
 function placeFinal(state, sequence, timing, problems, now) {
-    const resolver = boundResolver(state, null);
-    inReferenceOrder(sequence, resolver, (entry) => {
-        const resolveAll = (bounds) =>
-            bounds.map((bound) => resolver.resolve(entry, bound));
+    const resolver = limitResolver(state, null);
+    inAnchorOrder(sequence, resolver, (entry) => {
+        const resolveAll = (limits) =>
+            limits.map((limit) => resolver.resolve(entry, limit));
         const finalLimits = new Map();
         for (const planned of entry.planned) {
             const plannedTiming = timing.get(planned.id);
-            plannedTiming.earliestStart = latestOf(resolveAll(planned.from));
+            plannedTiming.earliestStart = latestOf(
+                resolveAll(planned.start.earliest),
+            );
             let latestEnd;
             if (entry.kind === 'group') {
-                const until = planned.until.map((bound) => ({
-                    bound,
-                    instant: resolver.resolve(entry, bound),
+                const endLatest = planned.end.latest.map((limit) => ({
+                    limit,
+                    instant: resolver.resolve(entry, limit),
                 }));
-                latestEnd = earliestOf(until.map((u) => u.instant));
+                latestEnd = earliestOf(endLatest.map((u) => u.instant));
                 plannedTiming.latestEnd = earliestOf([
                     latestEnd,
                     plannedTiming.dependentsLimit,
                 ]);
                 plannedTiming.latestEndSetBy = latestEndSetBy(
-                    until,
+                    endLatest,
                     plannedTiming.dependentsLimit,
                     plannedTiming.limitingDependent,
                 );
             } else if (plannedTiming.ownLatestEnd) {
                 latestEnd = plannedTiming.latestEnd;
             }
-            const { earliestStart, until, done, remaining } = plannedTiming;
+            const { earliestStart, endLatest, done, remaining } = plannedTiming;
             finalLimits.set(planned, {
                 earliestStart,
                 latestEnd,
-                until,
+                endLatest,
                 done,
                 remaining,
             });
@@ -372,7 +397,7 @@ export function schedule(state, now = state.now ?? Temporal.Now.instant()) {
     if (members.length > 0) {
         problems.push({
             code: 'cycle',
-            message: `circular references among ${members.map((e) => e.id).join(', ')}`,
+            message: `circular anchors among ${members.map((e) => e.id).join(', ')}`,
             ids: members.map((e) => e.id),
         });
     }

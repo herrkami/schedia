@@ -9,10 +9,15 @@ import {
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { effortSplit } from './progress.js';
-import { describeBound, isFixed } from './bounds.js';
-import { resolveReference } from './propagators.js';
+import {
+    anchorsOf,
+    describeLimit,
+    isFixed,
+    isUsableGap,
+    resolveAnchor,
+} from './limits.js';
 import { snap } from './snap.js';
-import { State, plannedSpan, referencesOf } from './state.js';
+import { State, plannedSpan } from './state.js';
 
 const reject = (code, message, ids) => ({
     granted: false,
@@ -24,9 +29,11 @@ const grant = (...ids) => ({ granted: true, changed: new Set(ids) });
 const exactNanoseconds = (duration) =>
     durationNanoseconds(exactDuration(duration));
 const isId = (value) => typeof value === 'string' && value !== '';
+const isEdge = (value) =>
+    Array.isArray(value?.earliest) && Array.isArray(value.latest);
 const isPlannedSlot = (value) =>
-    Array.isArray(value?.from) &&
-    Array.isArray(value.until) &&
+    isEdge(value?.start) &&
+    isEdge(value.end) &&
     value.effort instanceof Temporal.Duration;
 const isEntry = (value) =>
     isId(value?.id) &&
@@ -66,20 +73,27 @@ function malformation(edit) {
     }
 }
 
-// `bounds` with every fixed instant replaced by `instant`, references kept.
-function withFixed(bounds, instant) {
-    const first = bounds.findIndex(isFixed);
-    const rest = bounds.filter((bound) => !isFixed(bound));
+// `limits` with every fixed instant replaced by `instant`, anchors kept.
+function withFixed(limits, instant) {
+    const first = limits.findIndex(isFixed);
+    const rest = limits.filter((limit) => !isFixed(limit));
     if (first < 0) return [instant, ...rest];
     return [...rest.slice(0, first), instant, ...rest.slice(first)];
 }
 
-function withoutRefs(bounds, id) {
-    return bounds.filter((bound) => isFixed(bound) || bound.ref !== id);
-}
+const withoutAnchorsTo = (edge, id) => {
+    const kept = (limits) =>
+        limits.filter((limit) => isFixed(limit) || limit.ref !== id);
+    return { earliest: kept(edge.earliest), latest: kept(edge.latest) };
+};
 
 const hasDoneEffort = (entry) =>
     [...effortSplit(entry).values()].some(({ done }) => done.sign > 0);
+
+const withLatestEnd = (planned, instant) => ({
+    ...planned,
+    end: { ...planned.end, latest: withFixed(planned.end.latest, instant) },
+});
 
 const withFirstPlanned = (entry, planned) => ({
     ...entry,
@@ -130,9 +144,10 @@ export class Planner {
     /**
      * The edit with the start of a `move` or `resize` raised to its limit and
      * a resize kept at least one snap step long; instants come snapped. The
-     * limit is the latest `from` reference and, for a task with no done
-     * effort, now. Rejections that clamping cannot avoid come from `apply`.
-     * @returns {{ edit: object, limit: { instant: Temporal.Instant, description: string, bound: object | null } | null } | { granted: false, rejection: object }}
+     * limit is the latest `start.earliest` anchor and, for a task with no
+     * done effort, now. Rejections that clamping cannot avoid come from
+     * `apply`.
+     * @returns {{ edit: object, limit: { instant: Temporal.Instant, description: string, anchor: object | null } | null } | { granted: false, rejection: object }}
      */
     clamp(edit, now) {
         const invalid = this.#invalid(edit);
@@ -169,18 +184,18 @@ export class Planner {
         return { edit: clamped, limit };
     }
 
-    // The latest of the `from` reference limits and, for a task with no
-    // done effort, now; a reference wins a tie.
+    // The latest of the `start.earliest` anchors and, for a task with no
+    // done effort, now; an anchor wins a tie.
     #startLimit(entry, now) {
-        const limits = this.#referenceLimits(entry).map(
-            ({ bound, instant }) => ({
+        const limits = this.#anchorInstants(entry).map(
+            ({ anchor, instant }) => ({
                 instant,
-                description: describeBound(bound, this.state.timeZone),
-                bound,
+                description: describeLimit(anchor, this.state.timeZone),
+                anchor,
             }),
         );
         if (entry.kind === 'task' && !hasDoneEffort(entry))
-            limits.push({ instant: now, description: 'now', bound: null });
+            limits.push({ instant: now, description: 'now', anchor: null });
         return limits.reduce(
             (latest, limit) =>
                 !latest ||
@@ -191,16 +206,16 @@ export class Planner {
         );
     }
 
-    /** @returns {{ bound: object, instant: Temporal.Instant }[]} */
-    #referenceLimits(entry) {
-        const limits = [];
-        for (const bound of entry.planned[0]?.from ?? []) {
-            if (isFixed(bound)) continue;
-            const target = this.state.entry(bound.ref);
-            const instant = target && resolveReference(target, bound);
-            if (instant) limits.push({ bound, instant });
+    /** @returns {{ anchor: object, instant: Temporal.Instant }[]} */
+    #anchorInstants(entry) {
+        const instants = [];
+        for (const anchor of entry.planned[0]?.start.earliest ?? []) {
+            if (isFixed(anchor) || !isUsableGap(anchor, this.state)) continue;
+            const target = this.state.entry(anchor.ref);
+            const instant = target && resolveAnchor(target, anchor, this.state);
+            if (instant) instants.push({ anchor, instant });
         }
-        return limits;
+        return instants;
     }
 
     // One snap step later (direction 1) or earlier (-1).
@@ -244,11 +259,11 @@ export class Planner {
     // `previous` is the entry being replaced, null for an addition.
     #write(entry, previous) {
         const { state } = this;
-        for (const { ref } of referencesOf(entry)) {
+        for (const { ref } of anchorsOf(entry)) {
             if (ref !== entry.id && !state.entry(ref)) {
                 return reject(
                     'unknown-ref',
-                    `${entry.id} references unknown entry ${ref}`,
+                    `${entry.id} is anchored to unknown entry ${ref}`,
                     [entry.id, ref],
                 );
             }
@@ -267,7 +282,7 @@ export class Planner {
         if (created.length > 0) {
             return reject(
                 'cycle',
-                `references would form a cycle among ${created.join(', ')}`,
+                `anchors would form a cycle among ${created.join(', ')}`,
                 created,
             );
         }
@@ -329,8 +344,8 @@ export class Planner {
                 ...other,
                 planned: other.planned.map((planned) => ({
                     ...planned,
-                    from: withoutRefs(planned.from, entry.id),
-                    until: withoutRefs(planned.until, entry.id),
+                    start: withoutAnchorsTo(planned.start, entry.id),
+                    end: withoutAnchorsTo(planned.end, entry.id),
                 })),
             });
         }
@@ -339,7 +354,8 @@ export class Planner {
     }
 
     // `start` is snapped. A group follows its children; a milestone or an
-    // entry placed as late as possible is moved through its fixed `until`.
+    // entry placed as late as possible is moved through its fixed
+    // `end.latest`.
     #move(entry, start) {
         const { id } = entry;
         if (entry.kind === 'group') {
@@ -348,7 +364,8 @@ export class Planner {
             ]);
         }
         const [firstPlanned] = entry.planned;
-        if (firstPlanned.from.length > 0) return this.#reposition(entry, start);
+        if (firstPlanned.start.earliest.length > 0)
+            return this.#reposition(entry, start);
         let end = start;
         if (entry.kind === 'task') {
             const span = plannedSpan(entry, firstPlanned.id);
@@ -365,10 +382,7 @@ export class Planner {
             );
         }
         this.state.replace(
-            withFirstPlanned(entry, {
-                ...firstPlanned,
-                until: withFixed(firstPlanned.until, end),
-            }),
+            withFirstPlanned(entry, withLatestEnd(firstPlanned, end)),
         );
         return grant(id);
     }
@@ -377,19 +391,22 @@ export class Planner {
     #reposition(entry, start, effort) {
         const { id } = entry;
         const [firstPlanned] = entry.planned;
-        for (const { bound, instant } of this.#referenceLimits(entry)) {
+        for (const { anchor, instant } of this.#anchorInstants(entry)) {
             if (Temporal.Instant.compare(start, instant) < 0) {
                 return reject(
-                    'before-reference',
-                    `${id} cannot start before ${describeBound(bound, this.state.timeZone)}`,
-                    [id, bound.ref],
+                    'before-anchor',
+                    `${id} cannot start before ${describeLimit(anchor, this.state.timeZone)}`,
+                    [id, anchor.ref],
                 );
             }
         }
         this.state.replace(
             withFirstPlanned(entry, {
                 ...firstPlanned,
-                from: withFixed(firstPlanned.from, start),
+                start: {
+                    ...firstPlanned.start,
+                    earliest: withFixed(firstPlanned.start.earliest, start),
+                },
                 effort: effort ?? firstPlanned.effort,
             }),
         );
@@ -400,7 +417,8 @@ export class Planner {
     // travels, not by the span: a started task's span may hold a gap before
     // now. Without a span, the effort is the available time between the
     // edges. The given instants are snapped. An entry placed as late as
-    // possible keeps no `from` and takes a new end as its fixed `until`.
+    // possible keeps no `start.earliest` and takes a new end as its fixed
+    // `end.latest`.
     #resize(entry, { id, from, end }) {
         if (entry.kind !== 'task') {
             return reject(
@@ -430,12 +448,13 @@ export class Planner {
               )
             : this.state.availability.measure(newStart, newEnd);
         if (effort.sign <= 0) return this.#nonPositive(id);
-        if (firstPlanned.from.length === 0) {
-            const until = end
-                ? withFixed(firstPlanned.until, newEnd)
-                : firstPlanned.until;
+        if (firstPlanned.start.earliest.length === 0) {
+            const resized = { ...firstPlanned, effort };
             this.state.replace(
-                withFirstPlanned(entry, { ...firstPlanned, effort, until }),
+                withFirstPlanned(
+                    entry,
+                    end ? withLatestEnd(resized, newEnd) : resized,
+                ),
             );
             return grant(id);
         }

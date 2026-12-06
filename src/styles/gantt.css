@@ -410,14 +410,14 @@
         cursor: help;
     }
 
-    & .overdue-bound {
+    & .overdue-limit {
         stroke: var(--g-critical-color);
         stroke-width: 2;
         pointer-events: none;
     }
 
     & .overdue-label,
-    & .overdue-bound-label {
+    & .overdue-limit-label {
         fill: var(--g-critical-color);
         font-size: 10px;
         pointer-events: none;

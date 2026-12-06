@@ -1,7 +1,7 @@
 import { isValidTimeZone } from '../time/temporal_utils.js';
 import { TimeSet } from '../time/time_set.js';
 import { DEFAULT_TIME_ZONE } from '../core/index.js';
-import { formatEntry, parseEntry } from './entry.js';
+import { formatEntry, parseEntry, unknownTimeSetProblem } from './entry.js';
 import {
     formatTimeSetRef,
     formatTimeSets,
@@ -60,8 +60,10 @@ export function parseState(spec) {
     }
     for (const entrySpec of Array.isArray(spec.entries) ? spec.entries : []) {
         const parsed = parseEntry(entrySpec, timeZone);
-        if (parsed.problem) {
-            problems.push(parsed.problem);
+        const problem =
+            parsed.problem ?? unknownTimeSetProblem(parsed.entry, timeSets);
+        if (problem) {
+            problems.push(problem);
         } else if (seen.has(parsed.entry.id)) {
             problems.push({
                 code: 'invalid-spec',

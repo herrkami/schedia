@@ -7,8 +7,12 @@ import { TimeSet } from '../../src/time/time_set.js';
 // Before every test date.
 const NOW = Temporal.Instant.from('2026-01-01T00:00:00Z');
 
-const A = { id: 'A', from: '2026-03-02', effort: '2d' };
-const B = { id: 'B', from: ['2026-03-01', 'A.end'], effort: '1d' };
+const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' };
+const B = {
+    id: 'B',
+    start: { earliest: ['2026-03-01', 'A.end'] },
+    effort: '1d',
+};
 
 function setup(specs = [A, B]) {
     const core = new Core({ now: NOW });
@@ -38,7 +42,7 @@ describe('Core requests', () => {
         expect(events.map(([name]) => name)).toEqual(['change']);
     });
 
-    test('move before a reference is rejected and leaves the state intact', () => {
+    test('move before an anchor is rejected and leaves the state intact', () => {
         const { core, events } = setup();
         const before = formatState(core.state);
         const result = core.request({
@@ -48,7 +52,7 @@ describe('Core requests', () => {
         });
         expect(result.granted).toBe(false);
         expect(result.rejection).toMatchObject({
-            code: 'before-reference',
+            code: 'before-anchor',
             ids: ['B', 'A'],
         });
         expect(formatState(core.state)).toEqual(before);
@@ -79,22 +83,23 @@ describe('Core requests', () => {
         expect(startOf(core, 'B')).toBe('2026-03-06T00:00:00Z');
     });
 
-    test('move keeps references and drops other fixed instants', () => {
+    test('move keeps anchors and drops other fixed instants', () => {
         const { core } = setup(
-            [A, { id: 'B', from: ['A.end', '2026-03-01'] }].map((s) => ({
-                effort: '1d',
-                ...s,
-            })),
+            [A, { id: 'B', start: { earliest: ['A.end', '2026-03-01'] } }].map(
+                (s) => ({
+                    effort: '1d',
+                    ...s,
+                }),
+            ),
         );
         core.request({
             type: 'move',
             id: 'B',
             from: Temporal.Instant.from('2026-03-10T00:00:00Z'),
         });
-        expect(formatState(core.state).entries[1].from).toEqual([
-            'A.end',
-            '2026-03-10',
-        ]);
+        expect(formatState(core.state).entries[1].start).toEqual({
+            earliest: ['A.end', '2026-03-10'],
+        });
     });
 
     test('unknown entry', () => {
@@ -107,7 +112,7 @@ describe('Core requests', () => {
         expect(result.rejection.code).toBe('unknown-entry');
     });
 
-    test('add: duplicate id and unknown reference', () => {
+    test('add: duplicate id and unknown anchor', () => {
         const { core } = setup();
         expect(
             core.request({ type: 'add', entry: entry(A) }).rejection.code,
@@ -117,7 +122,7 @@ describe('Core requests', () => {
                 type: 'add',
                 entry: entry({
                     id: 'C',
-                    from: ['2026-03-01', 'Z.end'],
+                    start: { earliest: ['2026-03-01', 'Z.end'] },
                     effort: '1d',
                 }),
             }).rejection.code,
@@ -130,7 +135,7 @@ describe('Core requests', () => {
             type: 'add',
             entry: entry({
                 id: 'C',
-                from: ['2026-03-01', 'B.end'],
+                start: { earliest: ['2026-03-01', 'B.end'] },
                 effort: '1d',
             }),
         });
@@ -145,7 +150,7 @@ describe('Core requests', () => {
             id: 'A',
             entry: entry({
                 id: 'A',
-                from: ['2026-03-01', 'B.end'],
+                start: { earliest: ['2026-03-01', 'B.end'] },
                 effort: '2d',
             }),
         });
@@ -153,22 +158,32 @@ describe('Core requests', () => {
         expect(startOf(core, 'A')).toBe('2026-03-02T00:00:00Z');
     });
 
-    test('remove drops references in dependents', () => {
+    test('remove drops anchors in dependents', () => {
         const { core } = setup([
             A,
-            { id: 'B', from: ['A.end', '2026-03-09'], effort: '1d' },
+            {
+                id: 'B',
+                start: { earliest: ['A.end', '2026-03-09'] },
+                effort: '1d',
+            },
         ]);
         const result = core.request({ type: 'remove', id: 'A' });
         expect([...result.changed].sort()).toEqual(['A', 'B']);
         expect(core.state.entry('A')).toBeUndefined();
-        expect(formatState(core.state).entries[0].from).toBe('2026-03-09');
+        expect(formatState(core.state).entries[0].start).toEqual({
+            earliest: '2026-03-09',
+        });
         expect(startOf(core, 'B')).toBe('2026-03-09T00:00:00Z');
     });
 
-    test('remove makes a dependent start at its own from', () => {
+    test('remove makes a dependent start at its own earliest start', () => {
         const { core } = setup([
             A,
-            { id: 'B', from: ['A.end', '2026-03-03'], effort: '1d' },
+            {
+                id: 'B',
+                start: { earliest: ['A.end', '2026-03-03'] },
+                effort: '1d',
+            },
         ]);
         expect(startOf(core, 'B')).toBe('2026-03-04T00:00:00Z');
         core.request({ type: 'remove', id: 'A' });
@@ -189,8 +204,16 @@ describe('Core load', () => {
         const core = new Core({ now: NOW });
         const { problems } = core.load({
             entries: [
-                entry({ id: 'A', from: ['2026-03-02', 'B.end'], effort: '1d' }),
-                entry({ id: 'B', from: ['2026-03-01', 'A.end'], effort: '1d' }),
+                entry({
+                    id: 'A',
+                    start: { earliest: ['2026-03-02', 'B.end'] },
+                    effort: '1d',
+                }),
+                entry({
+                    id: 'B',
+                    start: { earliest: ['2026-03-01', 'A.end'] },
+                    effort: '1d',
+                }),
             ],
         });
         expect(problems.map((p) => p.code)).toContain('cycle');
@@ -233,33 +256,49 @@ describe('Core snap', () => {
 
 describe('Core edge cases', () => {
     const loop = [
-        { id: 'A', from: ['2026-03-02', 'B.end'], effort: '1d' },
-        { id: 'B', from: ['2026-03-02', 'A.end'], effort: '1d' },
-        { id: 'C', from: ['2026-03-02', 'B.end'], effort: '1d' },
+        { id: 'A', start: { earliest: ['2026-03-02', 'B.end'] }, effort: '1d' },
+        { id: 'B', start: { earliest: ['2026-03-02', 'A.end'] }, effort: '1d' },
+        { id: 'C', start: { earliest: ['2026-03-02', 'B.end'] }, effort: '1d' },
     ];
 
     test('a loaded cycle does not block an unrelated add', () => {
         const { core } = setup(loop);
         const result = core.request({
             type: 'add',
-            entry: entry({ id: 'D', from: '2026-03-02', effort: '1d' }),
+            entry: entry({
+                id: 'D',
+                start: { earliest: '2026-03-02' },
+                effort: '1d',
+            }),
         });
         expect(result.granted).toBe(true);
     });
 
     test('an update closing a new cycle names only the new members', () => {
         const { core } = setup([
-            { id: 'A', from: '2026-03-02', effort: '1d' },
-            { id: 'B', from: ['2026-03-02', 'A.end'], effort: '1d' },
-            { id: 'C', from: ['2026-03-02', 'B.end'], effort: '1d' },
-            { id: 'D', from: ['2026-03-02', 'C.end'], effort: '1d' },
+            { id: 'A', start: { earliest: '2026-03-02' }, effort: '1d' },
+            {
+                id: 'B',
+                start: { earliest: ['2026-03-02', 'A.end'] },
+                effort: '1d',
+            },
+            {
+                id: 'C',
+                start: { earliest: ['2026-03-02', 'B.end'] },
+                effort: '1d',
+            },
+            {
+                id: 'D',
+                start: { earliest: ['2026-03-02', 'C.end'] },
+                effort: '1d',
+            },
         ]);
         const result = core.request({
             type: 'update',
             id: 'B',
             entry: entry({
                 id: 'B',
-                from: ['2026-03-02', 'C.end'],
+                start: { earliest: ['2026-03-02', 'C.end'] },
                 effort: '1d',
             }),
         });
@@ -267,9 +306,13 @@ describe('Core edge cases', () => {
         expect([...result.rejection.ids].sort()).toEqual(['B', 'C']);
     });
 
-    test('move of an entry with an unknown reference does not throw', () => {
+    test('move of an entry with an anchor to an unknown entry does not throw', () => {
         const { core } = setup([
-            { id: 'B', from: ['2026-03-01', 'Z.end'], effort: '1d' },
+            {
+                id: 'B',
+                start: { earliest: ['2026-03-01', 'Z.end'] },
+                effort: '1d',
+            },
         ]);
         const result = core.request({
             type: 'move',
@@ -368,7 +411,11 @@ describe('Core resize snap', () => {
         core.load({
             entries: [
                 parseEntry(
-                    { id: 'A', from: '2026-03-28', effort: '1d' },
+                    {
+                        id: 'A',
+                        start: { earliest: '2026-03-28' },
+                        effort: '1d',
+                    },
                     'Europe/Berlin',
                 ).entry,
             ],
@@ -391,7 +438,7 @@ describe('Core resize snap', () => {
                 entries: [
                     entry({
                         id: 'T',
-                        from: '2026-03-01',
+                        start: { earliest: '2026-03-01' },
                         effort: '4d',
                         progress: 50,
                     }),
@@ -472,7 +519,13 @@ describe('Core now', () => {
     test('setNow reschedules and reports changes', () => {
         const core = new Core({ now: day('03-01') });
         core.load({
-            entries: [entry({ id: 'A', from: '2026-03-01', effort: '2d' })],
+            entries: [
+                entry({
+                    id: 'A',
+                    start: { earliest: '2026-03-01' },
+                    effort: '2d',
+                }),
+            ],
         });
         const changes = [];
         core.on('change', (e) => changes.push(e));
@@ -501,7 +554,13 @@ describe('Core now', () => {
         try {
             const core = new Core();
             core.load({
-                entries: [entry({ id: 'A', from: '2026-03-01', effort: '2d' })],
+                entries: [
+                    entry({
+                        id: 'A',
+                        start: { earliest: '2026-03-01' },
+                        effort: '2d',
+                    }),
+                ],
             });
             clock.mockReturnValue(day('03-02'));
             expect(core.now()).toEqual(day('03-01'));
@@ -515,7 +574,13 @@ describe('Core now', () => {
         const core = new Core();
         core.setNow(day('03-05'));
         core.load({
-            entries: [entry({ id: 'A', from: '2026-03-01', effort: '2d' })],
+            entries: [
+                entry({
+                    id: 'A',
+                    start: { earliest: '2026-03-01' },
+                    effort: '2d',
+                }),
+            ],
         });
         expect(startOf(core, 'A')).toBe('2026-03-05T00:00:00Z');
     });
@@ -565,7 +630,12 @@ describe('Core preview', () => {
     test('a preview that cannot be granted is a rejection, never a throw', () => {
         const { core, events } = setup([
             A,
-            { id: 'G', kind: 'group', from: 'A.start', until: 'A.end' },
+            {
+                id: 'G',
+                kind: 'group',
+                start: { earliest: 'A.start' },
+                end: { latest: 'A.end' },
+            },
         ]);
         const edits = [
             { type: 'move', id: 'G', from: at('2026-03-04T00:00Z') },
@@ -605,7 +675,11 @@ describe('Core preview', () => {
             core.load({
                 entries: [
                     entry({ ...A, progress: 50 }),
-                    entry({ id: 'C', from: '2026-04-01', effort: '1d' }),
+                    entry({
+                        id: 'C',
+                        start: { earliest: '2026-04-01' },
+                        effort: '1d',
+                    }),
                 ],
             });
             clock.mockReturnValue(at('2026-03-03T11:00Z'));

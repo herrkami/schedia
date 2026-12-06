@@ -95,8 +95,8 @@ export class Core {
         this.#planner.setSnap(duration);
     }
 
-    referencePairs() {
-        return this.state.referencePairs();
+    anchorPairs() {
+        return this.state.anchorPairs();
     }
 
     extent() {

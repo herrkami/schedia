@@ -9,13 +9,18 @@ const NOW = Temporal.Instant.from('2026-01-01T00:00:00Z');
 
 const at = (iso) => Temporal.Instant.from(iso);
 
+// Edge lists default to empty.
+const edges = ({ start = {}, end = {} }) => ({
+    start: { earliest: [], latest: [], ...start },
+    end: { earliest: [], latest: [], ...end },
+});
+
 function entry(
     id,
     {
         kind = 'task',
         effort = kind === 'task' ? 'P1D' : 'PT0S',
-        from = [],
-        until = [],
+        ...limits
     } = {},
 ) {
     return {
@@ -26,8 +31,7 @@ function entry(
             {
                 id: `${id}#0`,
                 effort: Temporal.Duration.from(effort),
-                from,
-                until,
+                ...edges(limits),
             },
         ],
         scheduled: [],
@@ -37,14 +41,15 @@ function entry(
 }
 
 const day = (md) => at(`2026-${md}T00:00:00Z`);
-const endOf = (ref, offset) =>
-    offset
-        ? { ref, at: 'end', offset: Temporal.Duration.from(offset) }
-        : { ref, at: 'end' };
-const startOf = (ref, offset) =>
-    offset
-        ? { ref, at: 'start', offset: Temporal.Duration.from(offset) }
-        : { ref, at: 'start' };
+const anchor = (ref, edge, gap = 'PT0S', side = 'after') => ({
+    ref,
+    edge,
+    side,
+    gap: Temporal.Duration.from(gap),
+    gapIn: null,
+});
+const endOf = (ref, gap, side) => anchor(ref, 'end', gap, side);
+const startOf = (ref, gap, side) => anchor(ref, 'start', gap, side);
 
 function run(entries, timeZone = 'UTC') {
     const state = new State({ now: NOW, timeZone });
@@ -60,11 +65,14 @@ const span = (state, id) => {
 
 describe('schedule', () => {
     const chain = () => [
-        entry('A', { from: [day('03-01')], effort: 'P6D' }),
-        entry('B', { from: [day('03-05'), endOf('A')], effort: 'P5D' }),
+        entry('A', { start: { earliest: [day('03-01')] }, effort: 'P6D' }),
+        entry('B', {
+            start: { earliest: [day('03-05'), endOf('A')] },
+            effort: 'P5D',
+        }),
     ];
 
-    test('pushes a dependent behind its reference', () => {
+    test('pushes a dependent behind its anchor', () => {
         const { state, changed } = run(chain());
         expect(span(state, 'A')).toEqual([
             '2026-03-01T00:00:00Z',
@@ -77,7 +85,7 @@ describe('schedule', () => {
         expect(changed.has('B')).toBe(true);
     });
 
-    test('moves a dependent back to its own from', () => {
+    test('moves a dependent back to its own earliest start', () => {
         const [a, b] = chain();
         const state = new State({ now: NOW });
         state.replaceAll([a, b]);
@@ -91,41 +99,41 @@ describe('schedule', () => {
         expect(changed.has('B')).toBe(true);
     });
 
-    test('the latest of several references wins', () => {
+    test('the latest of several anchors wins', () => {
         const { state } = run([
-            entry('A', { from: [day('03-01')], effort: 'P2D' }),
-            entry('C', { from: [day('03-01')], effort: 'P6D' }),
-            entry('B', { from: [endOf('A'), endOf('C')] }),
+            entry('A', { start: { earliest: [day('03-01')] }, effort: 'P2D' }),
+            entry('C', { start: { earliest: [day('03-01')] }, effort: 'P6D' }),
+            entry('B', { start: { earliest: [endOf('A'), endOf('C')] } }),
         ]);
         expect(span(state, 'B')[0]).toBe('2026-03-07T00:00:00Z');
     });
 
-    test('a start reference uses the start of the referenced entry', () => {
+    test('a start anchor uses the start of the anchored entry', () => {
         const { state } = run([
-            entry('A', { from: [day('03-04')], effort: 'P6D' }),
-            entry('B', { from: [startOf('A')] }),
+            entry('A', { start: { earliest: [day('03-04')] }, effort: 'P6D' }),
+            entry('B', { start: { earliest: [startOf('A')] } }),
         ]);
         expect(span(state, 'B')[0]).toBe('2026-03-04T00:00:00Z');
     });
 
-    test('reports an end after until as late', () => {
+    test('reports an end after its latest end as late', () => {
         const { problems } = run([
             entry('B', {
-                from: [day('03-07')],
+                start: { earliest: [day('03-07')] },
                 effort: 'P5D',
-                until: [day('03-10')],
+                end: { latest: [day('03-10')] },
             }),
         ]);
         expect(problems).toHaveLength(1);
         expect(problems[0]).toMatchObject({ code: 'late', ids: ['B'] });
         expect(problems[0].message).toBe(
-            'B ends 2d after its until bound 2026-03-10',
+            'B ends 2d after its limit 2026-03-10',
         );
     });
 
-    test('skips an unknown reference and reports it', () => {
+    test('skips an unknown anchor and reports it', () => {
         const { state, problems } = run([
-            entry('B', { from: [day('03-05'), endOf('X')] }),
+            entry('B', { start: { earliest: [day('03-05'), endOf('X')] } }),
         ]);
         expect(problems).toEqual([
             expect.objectContaining({ code: 'unknown-ref', ids: ['B', 'X'] }),
@@ -133,10 +141,10 @@ describe('schedule', () => {
         expect(span(state, 'B')[0]).toBe('2026-03-05T00:00:00Z');
     });
 
-    test('reports one cycle problem and schedules from fixed bounds', () => {
+    test('reports one cycle problem and schedules from fixed limits', () => {
         const { state, problems } = run([
-            entry('A', { from: [day('03-01'), endOf('B')] }),
-            entry('B', { from: [day('03-03'), endOf('A')] }),
+            entry('A', { start: { earliest: [day('03-01'), endOf('B')] } }),
+            entry('B', { start: { earliest: [day('03-03'), endOf('A')] } }),
         ]);
         expect(problems).toHaveLength(1);
         expect(problems[0]).toMatchObject({ code: 'cycle', ids: ['A', 'B'] });
@@ -146,34 +154,36 @@ describe('schedule', () => {
 
     test('an entry behind a cycle is not a cycle member and follows it', () => {
         const { state, problems } = run([
-            entry('A', { from: [day('03-01'), endOf('B')] }),
-            entry('B', { from: [day('03-03'), endOf('A')] }),
-            entry('D', { from: [endOf('A')] }),
+            entry('A', { start: { earliest: [day('03-01'), endOf('B')] } }),
+            entry('B', { start: { earliest: [day('03-03'), endOf('A')] } }),
+            entry('D', { start: { earliest: [endOf('A')] } }),
         ]);
         expect(problems).toHaveLength(1);
         expect(problems[0]).toMatchObject({ code: 'cycle', ids: ['A', 'B'] });
         expect(span(state, 'D')[0]).toBe(span(state, 'A')[1]);
     });
 
-    test('a cyclic entry still follows references to scheduled entries', () => {
+    test('a cyclic entry still follows anchors to scheduled entries', () => {
         const { state } = run([
-            entry('P', { from: [day('03-10')] }),
-            entry('A', { from: [day('03-01'), endOf('P'), endOf('B')] }),
-            entry('B', { from: [endOf('A')] }),
+            entry('P', { start: { earliest: [day('03-10')] } }),
+            entry('A', {
+                start: { earliest: [day('03-01'), endOf('P'), endOf('B')] },
+            }),
+            entry('B', { start: { earliest: [endOf('A')] } }),
         ]);
         expect(span(state, 'A')[0]).toBe('2026-03-11T00:00:00Z');
     });
 
-    test('reports missing-bound and leaves scheduled empty', () => {
+    test('reports missing-limit and leaves scheduled empty', () => {
         const { state, problems } = run([
             entry('A'),
-            entry('B', { from: [endOf('A')] }),
+            entry('B', { start: { earliest: [endOf('A')] } }),
         ]);
         expect(state.entry('A').scheduled).toEqual([]);
         expect(state.entry('B').scheduled).toEqual([]);
         expect(problems.map((p) => [p.code, p.ids])).toEqual([
-            ['missing-bound', ['A']],
-            ['missing-bound', ['B']],
+            ['missing-limit', ['A']],
+            ['missing-limit', ['B']],
         ]);
     });
 
@@ -190,7 +200,7 @@ describe('schedule', () => {
         const { state } = run(
             [
                 entry('A', {
-                    from: [at('2026-03-28T23:00:00Z')],
+                    start: { earliest: [at('2026-03-28T23:00:00Z')] },
                     effort: 'P1D',
                 }),
             ],
@@ -221,7 +231,12 @@ describe('schedule with availability', () => {
 
     test('effort across a weekend gives two ScheduledSlots', () => {
         const { state } = scheduled(
-            [entry('A', { effort: 'PT16H', from: [at('2026-12-04T09:00Z')] })],
+            [
+                entry('A', {
+                    effort: 'PT16H',
+                    start: { earliest: [at('2026-12-04T09:00Z')] },
+                }),
+            ],
             weekdays,
         );
         expect(state.entry('A').scheduled).toEqual([
@@ -239,21 +254,29 @@ describe('schedule with availability', () => {
     });
     test('start in unavailable time moves to the next available instant', () => {
         const { state } = scheduled(
-            [entry('A', { effort: 'PT1H', from: [at('2026-12-05T12:00Z')] })],
+            [
+                entry('A', {
+                    effort: 'PT1H',
+                    start: { earliest: [at('2026-12-05T12:00Z')] },
+                }),
+            ],
             weekdays,
         );
         expect(state.entry('A').scheduled[0].start).toEqual(
             at('2026-12-07T09:00Z'),
         );
     });
-    test('references see the last end', () => {
+    test('anchors see the last end', () => {
         const { state } = scheduled(
             [
                 entry('A', {
                     effort: 'PT16H',
-                    from: [at('2026-12-04T09:00Z')],
+                    start: { earliest: [at('2026-12-04T09:00Z')] },
                 }),
-                entry('B', { effort: 'PT1H', from: [endOf('A')] }),
+                entry('B', {
+                    effort: 'PT1H',
+                    start: { earliest: [endOf('A')] },
+                }),
             ],
             weekdays,
         );
@@ -263,7 +286,12 @@ describe('schedule with availability', () => {
     });
     test('no-available-time terminates', () => {
         const { state, problems } = scheduled(
-            [entry('A', { effort: 'PT1H', from: [at('2026-01-01T00:00Z')] })],
+            [
+                entry('A', {
+                    effort: 'PT1H',
+                    start: { earliest: [at('2026-01-01T00:00Z')] },
+                }),
+            ],
             TimeSet.never,
         );
         expect(problems.map((p) => p.code)).toEqual(['no-available-time']);
@@ -275,8 +303,8 @@ describe('schedule with availability', () => {
             [
                 entry('A', {
                     effort: 'PT16H',
-                    from: [at('2026-12-04T09:00Z')],
-                    until: [at('2026-12-05T00:00Z')],
+                    start: { earliest: [at('2026-12-04T09:00Z')] },
+                    end: { latest: [at('2026-12-05T00:00Z')] },
                 }),
             ],
             weekdays,
@@ -286,21 +314,27 @@ describe('schedule with availability', () => {
     test('effort in always-available time is exact across DST', () => {
         const state = new State({ now: NOW, timeZone: 'Europe/Berlin' });
         state.replaceAll([
-            entry('A', { effort: 'P2D', from: [at('2026-03-27T23:00Z')] }),
+            entry('A', {
+                effort: 'P2D',
+                start: { earliest: [at('2026-03-27T23:00Z')] },
+            }),
         ]);
         schedule(state);
         expect(state.entry('A').scheduled[0].end).toEqual(
             at('2026-03-29T23:00Z'),
         );
     });
-    test('a start reference resolves to the first ScheduledSlot start', () => {
+    test('a start anchor resolves to the first ScheduledSlot start', () => {
         const { state } = scheduled(
             [
                 entry('A', {
                     effort: 'PT16H',
-                    from: [at('2026-12-04T09:00Z')],
+                    start: { earliest: [at('2026-12-04T09:00Z')] },
                 }),
-                entry('B', { effort: 'PT1H', from: [startOf('A')] }),
+                entry('B', {
+                    effort: 'PT1H',
+                    start: { earliest: [startOf('A')] },
+                }),
             ],
             weekdays,
         );
@@ -311,7 +345,10 @@ describe('schedule with availability', () => {
     });
     test('zero effort is a problem and places nothing', () => {
         const { state, problems } = scheduled([
-            entry('A', { effort: 'PT0S', from: [at('2026-12-04T09:00Z')] }),
+            entry('A', {
+                effort: 'PT0S',
+                start: { earliest: [at('2026-12-04T09:00Z')] },
+            }),
         ]);
         expect(problems).toEqual([
             {
@@ -324,7 +361,10 @@ describe('schedule with availability', () => {
     });
     test('an effort in months is a problem and places nothing', () => {
         const { state, problems } = scheduled([
-            entry('A', { effort: 'P1M', from: [at('2026-12-04T09:00Z')] }),
+            entry('A', {
+                effort: 'P1M',
+                start: { earliest: [at('2026-12-04T09:00Z')] },
+            }),
         ]);
         expect(problems).toEqual([
             {
@@ -337,30 +377,34 @@ describe('schedule with availability', () => {
     });
 });
 
-describe('schedule offsets', () => {
-    const a = () => entry('A', { from: [day('03-01')], effort: 'P2D' });
+describe('schedule gaps', () => {
+    const a = () =>
+        entry('A', { start: { earliest: [day('03-01')] }, effort: 'P2D' });
 
-    test('a positive offset adds elapsed time to the reference', () => {
-        const { state } = run([a(), entry('B', { from: [endOf('A', 'P2D')] })]);
+    test('a gap after an edge adds elapsed time', () => {
+        const { state } = run([
+            a(),
+            entry('B', { start: { earliest: [endOf('A', 'P2D')] } }),
+        ]);
         expect(span(state, 'B')[0]).toBe('2026-03-05T00:00:00Z');
     });
 
-    test('a negative offset subtracts elapsed time', () => {
+    test('a gap before an edge subtracts elapsed time', () => {
         const { state } = run([
             a(),
-            entry('B', { from: [endOf('A', '-P1D')] }),
+            entry('B', { start: { earliest: [endOf('A', 'P1D', 'before')] } }),
         ]);
         expect(span(state, 'B')[0]).toBe('2026-03-02T00:00:00Z');
     });
 
-    test('a day of offset is 24 hours across the spring change', () => {
+    test('a day of gap is 24 hours across the spring change', () => {
         const { state } = run(
             [
                 entry('A', {
-                    from: [at('2026-03-28T10:00:00Z')],
+                    start: { earliest: [at('2026-03-28T10:00:00Z')] },
                     effort: 'PT1H',
                 }),
-                entry('B', { from: [endOf('A', 'P1D')] }),
+                entry('B', { start: { earliest: [endOf('A', 'P1D')] } }),
             ],
             'Europe/Berlin',
         );
@@ -371,6 +415,74 @@ describe('schedule offsets', () => {
                 .toPlainDateTime()
                 .toString(),
         ).toBe('2026-03-29T13:00:00');
+    });
+
+    describe('in a TimeSet', () => {
+        const office = TimeSet.weekly(
+            Object.fromEntries(
+                ['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [
+                    d,
+                    [['09:00', '17:00']],
+                ]),
+            ),
+            'UTC',
+        );
+        const inOffice = (ref, gap) => ({
+            ...endOf(ref, gap),
+            gapIn: 'office',
+        });
+        function runWithOffice(entries) {
+            const state = new State({
+                now: NOW,
+                timeZone: 'UTC',
+                timeSets: new Map([['office', office]]),
+            });
+            state.replaceAll(entries);
+            return { state, ...schedule(state) };
+        }
+
+        test('a gap counts only the TimeSet time', () => {
+            const { state } = runWithOffice([
+                entry('A', {
+                    start: { earliest: [at('2026-03-06T09:00:00Z')] },
+                    effort: 'PT8H',
+                }),
+                entry('B', { start: { earliest: [inOffice('A', 'PT8H')] } }),
+            ]);
+            expect(span(state, 'B')[0]).toBe('2026-03-09T17:00:00Z');
+        });
+
+        test('a dependent limits its target through the TimeSet', () => {
+            const { state } = runWithOffice([
+                entry('A', { end: { latest: [day('03-20')] } }),
+                entry('B', {
+                    start: { earliest: [inOffice('A', 'PT8H')] },
+                    end: { latest: [at('2026-03-09T17:00:00Z')] },
+                    effort: 'PT1H',
+                }),
+            ]);
+            expect(state.entry('A').latestEnd).toEqual(
+                at('2026-03-06T16:00:00Z'),
+            );
+        });
+
+        test('an unknown TimeSet is a problem and the limit is unusable', () => {
+            const { state, problems } = runWithOffice([
+                a(),
+                entry('B', {
+                    start: {
+                        earliest: [{ ...endOf('A', 'PT8H'), gapIn: 'lab' }],
+                    },
+                }),
+            ]);
+            expect(problems).toContainEqual(
+                expect.objectContaining({
+                    code: 'unknown-time-set',
+                    ids: ['B'],
+                }),
+            );
+            expect(state.entry('B').scheduled).toEqual([]);
+        });
     });
 });
 
@@ -390,9 +502,9 @@ describe('schedule by kind', () => {
         return { state, ...schedule(state) };
     }
 
-    test('a task with only until ends at it', () => {
+    test('a task with only a latest end ends at it', () => {
         const { state, problems } = scheduled([
-            entry('C', { until: [day('12-18')], effort: 'PT3H' }),
+            entry('C', { end: { latest: [day('12-18')] }, effort: 'PT3H' }),
         ]);
         expect(problems).toEqual([]);
         expect(state.entry('C').scheduled).toEqual([
@@ -404,9 +516,14 @@ describe('schedule by kind', () => {
         ]);
     });
 
-    test('a task with only until ends in the last available time before it', () => {
+    test('a task with only a latest end ends in the last available time before it', () => {
         const { state } = scheduled(
-            [entry('C', { until: [at('2026-12-19T12:00Z')], effort: 'PT3H' })],
+            [
+                entry('C', {
+                    end: { latest: [at('2026-12-19T12:00Z')] },
+                    effort: 'PT3H',
+                }),
+            ],
             weekdays,
         );
         expect(state.entry('C').scheduled).toEqual([
@@ -418,20 +535,20 @@ describe('schedule by kind', () => {
         ]);
     });
 
-    test('a task with only until and no available time', () => {
+    test('a task with only a latest end and no available time', () => {
         const { state, problems } = scheduled(
-            [entry('C', { until: [day('12-18')], effort: 'PT3H' })],
+            [entry('C', { end: { latest: [day('12-18')] }, effort: 'PT3H' })],
             TimeSet.never,
         );
         expect(problems.map((p) => p.code)).toEqual(['no-available-time']);
         expect(state.entry('C').scheduled).toEqual([]);
     });
 
-    test('a task with from is placed from it even if late', () => {
+    test('a task with an earliest start is placed from it even if late', () => {
         const { state, problems } = scheduled([
             entry('B', {
-                from: [day('12-10')],
-                until: [at('2026-12-10T04:00Z')],
+                start: { earliest: [day('12-10')] },
+                end: { latest: [at('2026-12-10T04:00Z')] },
                 effort: 'PT8H',
             }),
         ]);
@@ -439,10 +556,13 @@ describe('schedule by kind', () => {
         expect(problems.map((p) => p.code)).toEqual(['late']);
     });
 
-    test('a milestone with from sits at its earliest start', () => {
+    test('a milestone with an earliest start sits at its earliest start', () => {
         const { state, problems } = scheduled([
-            entry('A', { from: [day('12-01')], effort: 'P2D' }),
-            entry('M', { kind: 'milestone', from: [endOf('A')] }),
+            entry('A', { start: { earliest: [day('12-01')] }, effort: 'P2D' }),
+            entry('M', {
+                kind: 'milestone',
+                start: { earliest: [endOf('A')] },
+            }),
         ]);
         expect(problems).toEqual([]);
         expect(state.entry('M').scheduled).toEqual([
@@ -450,9 +570,14 @@ describe('schedule by kind', () => {
         ]);
     });
 
-    test('a milestone with only until sits at it, ignoring availability', () => {
+    test('a milestone with only a latest end sits at it, ignoring availability', () => {
         const { state } = scheduled(
-            [entry('M', { kind: 'milestone', until: [day('12-19')] })],
+            [
+                entry('M', {
+                    kind: 'milestone',
+                    end: { latest: [day('12-19')] },
+                }),
+            ],
             weekdays,
         );
         expect(state.entry('M').scheduled).toEqual([
@@ -460,28 +585,31 @@ describe('schedule by kind', () => {
         ]);
     });
 
-    test('start and end references to a milestone are its instant', () => {
+    test('start and end anchors to a milestone are its instant', () => {
         const { state } = scheduled([
-            entry('M', { kind: 'milestone', until: [day('12-18')] }),
-            entry('D', { from: [endOf('M')] }),
-            entry('E', { from: [startOf('M')] }),
+            entry('M', { kind: 'milestone', end: { latest: [day('12-18')] } }),
+            entry('D', { start: { earliest: [endOf('M')] } }),
+            entry('E', { start: { earliest: [startOf('M')] } }),
         ]);
         expect(state.entry('D').scheduled[0].start).toEqual(day('12-18'));
         expect(state.entry('E').scheduled[0].start).toEqual(day('12-18'));
     });
 
-    test('a group spans its bounds, ignoring availability', () => {
+    test('a group spans its limits, ignoring availability', () => {
         const { state, problems } = scheduled(
             [
                 entry('A', {
-                    from: [at('2026-12-04T09:00Z')],
+                    start: { earliest: [at('2026-12-04T09:00Z')] },
                     effort: 'PT16H',
                 }),
-                entry('C', { from: [endOf('A')], effort: 'PT8H' }),
+                entry('C', {
+                    start: { earliest: [endOf('A')] },
+                    effort: 'PT8H',
+                }),
                 entry('P', {
                     kind: 'group',
-                    from: [startOf('A')],
-                    until: [endOf('C')],
+                    start: { earliest: [startOf('A')] },
+                    end: { latest: [endOf('C')] },
                 }),
             ],
             weekdays,
@@ -498,14 +626,14 @@ describe('schedule by kind', () => {
 
     test('a dependent of a group follows its end', () => {
         const { state } = scheduled([
-            entry('A', { from: [day('12-01')] }),
-            entry('C', { from: [endOf('A')], effort: 'P2D' }),
+            entry('A', { start: { earliest: [day('12-01')] } }),
+            entry('C', { start: { earliest: [endOf('A')] }, effort: 'P2D' }),
             entry('P', {
                 kind: 'group',
-                from: [startOf('A')],
-                until: [endOf('C')],
+                start: { earliest: [startOf('A')] },
+                end: { latest: [endOf('C')] },
             }),
-            entry('D', { from: [endOf('P')] }),
+            entry('D', { start: { earliest: [endOf('P')] } }),
         ]);
         expect(state.entry('D').scheduled[0].start).toEqual(
             scheduledEndOf(state, 'C'),
@@ -514,12 +642,12 @@ describe('schedule by kind', () => {
 
     test('a group ending before it starts is empty-group', () => {
         const { state, problems } = scheduled([
-            entry('A', { from: [day('12-10')] }),
-            entry('C', { from: [day('12-01')] }),
+            entry('A', { start: { earliest: [day('12-10')] } }),
+            entry('C', { start: { earliest: [day('12-01')] } }),
             entry('P', {
                 kind: 'group',
-                from: [startOf('A')],
-                until: [endOf('C')],
+                start: { earliest: [startOf('A')] },
+                end: { latest: [endOf('C')] },
             }),
         ]);
         expect(problems.map((p) => [p.code, p.ids])).toEqual([
@@ -528,28 +656,31 @@ describe('schedule by kind', () => {
         expect(state.entry('P').scheduled).toEqual([]);
     });
 
-    test('unusable from bounds give missing-bound and no placement', () => {
+    test('unusable earliest start limits give missing-limit and no placement', () => {
         const { state, problems } = scheduled([
-            entry('B', { from: [endOf('X')], until: [day('12-18')] }),
+            entry('B', {
+                start: { earliest: [endOf('X')] },
+                end: { latest: [day('12-18')] },
+            }),
         ]);
         expect(problems.map((p) => p.code)).toEqual([
             'unknown-ref',
-            'missing-bound',
+            'missing-limit',
         ]);
         expect(state.entry('B').scheduled).toEqual([]);
         expect(state.entry('B').latestEnd).toBe(null);
         expect(state.entry('B').slack).toBe(null);
     });
 
-    test('unusable until bounds without from give missing-bound', () => {
+    test('unusable latest end limits without an earliest start give missing-limit', () => {
         const { state, problems } = scheduled([
-            entry('A', { from: [day('12-01')] }),
-            entry('C', { until: [endOf('X'), endOf('A', 'P1M')] }),
+            entry('A', { start: { earliest: [day('12-01')] } }),
+            entry('C', { end: { latest: [endOf('X'), endOf('A', 'P1M')] } }),
         ]);
         expect(problems.map((p) => [p.code, p.ids])).toEqual([
             ['unknown-ref', ['C', 'X']],
-            ['non-exact-offset', ['C']],
-            ['missing-bound', ['C']],
+            ['non-exact-gap', ['C']],
+            ['missing-limit', ['C']],
         ]);
         expect(state.entry('C').scheduled).toEqual([]);
         expect(state.entry('C').latestEnd).toBe(null);
@@ -580,11 +711,10 @@ const slackOf = (state, id) => state.entry(id).slack?.toString() ?? null;
 function twoPlanned(id, plannedSpecs) {
     return {
         ...entry(id),
-        planned: plannedSpecs.map(({ effort, from = [], until = [] }, i) => ({
+        planned: plannedSpecs.map(({ effort, ...limits }, i) => ({
             id: `${id}#${i}`,
             effort: Temporal.Duration.from(effort),
-            from,
-            until,
+            ...edges(limits),
         })),
     };
 }
@@ -592,7 +722,10 @@ function twoPlanned(id, plannedSpecs) {
 describe('schedule latest end and slack', () => {
     test('slack is the time between earliest and latest start', () => {
         const { state } = run([
-            entry('A', { from: [day('12-01')], until: [day('12-05')] }),
+            entry('A', {
+                start: { earliest: [day('12-01')] },
+                end: { latest: [day('12-05')] },
+            }),
         ]);
         expect(state.entry('A').latestEnd).toEqual(day('12-05'));
         expect(slackOf(state, 'A')).toBe('P3D');
@@ -602,9 +735,9 @@ describe('schedule latest end and slack', () => {
         const { state } = withAvailability(
             [
                 entry('A', {
-                    from: [at('2026-12-04T09:00Z')],
+                    start: { earliest: [at('2026-12-04T09:00Z')] },
                     effort: 'PT8H',
-                    until: [at('2026-12-08T17:00Z')],
+                    end: { latest: [at('2026-12-08T17:00Z')] },
                 }),
             ],
             weekdays,
@@ -612,10 +745,13 @@ describe('schedule latest end and slack', () => {
         expect(slackOf(state, 'A')).toBe('PT16H');
     });
 
-    test('an until bound of a dependent gives its target negative slack', () => {
+    test('a latest end limit of a dependent gives its target negative slack', () => {
         const { state, problems } = run([
-            entry('A', { from: [day('12-01')] }),
-            entry('B', { from: [endOf('A')], until: [day('12-02')] }),
+            entry('A', { start: { earliest: [day('12-01')] } }),
+            entry('B', {
+                start: { earliest: [endOf('A')] },
+                end: { latest: [day('12-02')] },
+            }),
         ]);
         expect(slackOf(state, 'B')).toBe('-P1D');
         expect(slackOf(state, 'A')).toBe('-P1D');
@@ -623,19 +759,22 @@ describe('schedule latest end and slack', () => {
         expect(problems).toEqual([
             {
                 code: 'late',
-                message: 'B ends 1d after its until bound 2026-12-02',
+                message: 'B ends 1d after its limit 2026-12-02',
                 ids: ['B'],
             },
         ]);
     });
 
-    test('an end reference limits every PlannedSlot of its target', () => {
+    test('an end anchor limits every PlannedSlot of its target', () => {
         const { state } = run([
             twoPlanned('X', [
-                { effort: 'P1D', from: [day('12-02')] },
-                { effort: 'P1D', from: [day('12-01')] },
+                { effort: 'P1D', start: { earliest: [day('12-02')] } },
+                { effort: 'P1D', start: { earliest: [day('12-01')] } },
             ]),
-            entry('D', { from: [endOf('X')], until: [day('12-06')] }),
+            entry('D', {
+                start: { earliest: [endOf('X')] },
+                end: { latest: [day('12-06')] },
+            }),
         ]);
         // X#0: latest start 12-04, earliest 12-02; X#1: 12-04 and, after
         // X#0, 12-03
@@ -643,27 +782,33 @@ describe('schedule latest end and slack', () => {
         expect(slackOf(state, 'X')).toBe('P1D');
     });
 
-    test('a start reference limits only the first PlannedSlot', () => {
+    test('a start anchor limits only the first PlannedSlot', () => {
         const { state } = run([
             twoPlanned('X', [
-                { effort: 'P1D', from: [day('12-02')] },
-                { effort: 'P1D', from: [day('12-01')] },
+                { effort: 'P1D', start: { earliest: [day('12-02')] } },
+                { effort: 'P1D', start: { earliest: [day('12-01')] } },
             ]),
-            entry('D', { from: [startOf('X')], until: [day('12-06')] }),
+            entry('D', {
+                start: { earliest: [startOf('X')] },
+                end: { latest: [day('12-06')] },
+            }),
         ]);
         // X#0 must start by 12-05, so end by 12-06
         expect(state.entry('X').latestEnd).toBe(null);
         expect(slackOf(state, 'X')).toBe('P3D');
     });
 
-    test('a start reference with an offset limits through availability', () => {
+    test('a start anchor with a gap limits through availability', () => {
         const { state } = withAvailability(
             [
-                entry('X', { from: [at('2026-12-04T09:00Z')], effort: 'PT8H' }),
+                entry('X', {
+                    start: { earliest: [at('2026-12-04T09:00Z')] },
+                    effort: 'PT8H',
+                }),
                 entry('D', {
-                    from: [startOf('X', 'PT1H')],
+                    start: { earliest: [startOf('X', 'PT1H')] },
                     effort: 'PT1H',
-                    until: [at('2026-12-08T11:00Z')],
+                    end: { latest: [at('2026-12-08T11:00Z')] },
                 }),
             ],
             weekdays,
@@ -673,13 +818,13 @@ describe('schedule latest end and slack', () => {
         expect(slackOf(state, 'X')).toBe('PT16H');
     });
 
-    test('an until reference never moves its target', () => {
+    test('a latest end anchor never moves its target', () => {
         const { state, problems } = run([
-            entry('X', { from: [day('12-05')] }),
+            entry('X', { start: { earliest: [day('12-05')] } }),
             entry('D', {
-                from: [day('12-01')],
+                start: { earliest: [day('12-01')] },
                 effort: 'P5D',
-                until: [startOf('X')],
+                end: { latest: [startOf('X')] },
             }),
         ]);
         expect(span(state, 'X')).toEqual([
@@ -692,32 +837,37 @@ describe('schedule latest end and slack', () => {
         expect(problems).toEqual([
             {
                 code: 'late',
-                message: 'D ends 1d after its until bound X.start',
+                message: 'D ends 1d after its limit X.start',
                 ids: ['D'],
             },
         ]);
     });
 
-    test('late names a reference bound with its offset, once per missed bound', () => {
+    test('late names an anchor with its gap, once per missed limit', () => {
         const { problems } = run([
-            entry('A', { from: [day('12-01')] }),
+            entry('A', { start: { earliest: [day('12-01')] } }),
             entry('B', {
-                from: [day('12-01')],
+                start: { earliest: [day('12-01')] },
                 effort: 'P4D',
-                until: [endOf('A', 'P2D'), day('12-03'), day('12-09')],
+                end: {
+                    latest: [endOf('A', 'P2D'), day('12-03'), day('12-09')],
+                },
             }),
         ]);
         expect(problems.map((p) => p.message)).toEqual([
-            'B ends 1d after its until bound A.end + 2d',
-            'B ends 2d after its until bound 2026-12-03',
+            'B ends 1d after its limit 2d after A.end',
+            'B ends 2d after its limit 2026-12-03',
         ]);
     });
 
-    test('an entry without from moves earlier for a dependent', () => {
+    test('an entry without an earliest start moves earlier for a dependent', () => {
         const { state, problems } = run([
-            entry('C', { until: [startOf('M')] }),
-            entry('M', { kind: 'milestone', until: [day('12-18')] }),
-            entry('D', { from: [endOf('C')], until: [day('12-16')] }),
+            entry('C', { end: { latest: [startOf('M')] } }),
+            entry('M', { kind: 'milestone', end: { latest: [day('12-18')] } }),
+            entry('D', {
+                start: { earliest: [endOf('C')] },
+                end: { latest: [day('12-16')] },
+            }),
         ]);
         expect(problems).toEqual([]);
         expect(scheduledEndOf(state, 'C')).toEqual(day('12-15'));
@@ -732,16 +882,19 @@ describe('schedule latest end and slack', () => {
         expect(slackOf(state, 'M')).toBe(null);
     });
 
-    describe("a group passes its dependents' limits to its until targets", () => {
+    describe("a group passes its dependents' limits to its end.latest anchors", () => {
         const entries = (dependentUntil) => [
-            entry('A', { from: [day('12-01')] }),
-            entry('C', { from: [day('12-02')], effort: 'P2D' }),
+            entry('A', { start: { earliest: [day('12-01')] } }),
+            entry('C', { start: { earliest: [day('12-02')] }, effort: 'P2D' }),
             entry('P', {
                 kind: 'group',
-                from: [startOf('A')],
-                until: [endOf('C')],
+                start: { earliest: [startOf('A')] },
+                end: { latest: [endOf('C')] },
             }),
-            entry('D', { from: [endOf('P')], until: [dependentUntil] }),
+            entry('D', {
+                start: { earliest: [endOf('P')] },
+                end: { latest: [dependentUntil] },
+            }),
         ];
 
         test('tight', () => {
@@ -761,13 +914,13 @@ describe('schedule latest end and slack', () => {
         });
     });
 
-    test('a group passes its fixed until to its until targets', () => {
+    test('a group passes its fixed latest end to its end.latest anchors', () => {
         const { state } = run([
-            entry('C', { from: [day('12-02')], effort: 'P2D' }),
+            entry('C', { start: { earliest: [day('12-02')] }, effort: 'P2D' }),
             entry('P', {
                 kind: 'group',
-                from: [day('12-01')],
-                until: [endOf('C'), day('12-03')],
+                start: { earliest: [day('12-01')] },
+                end: { latest: [endOf('C'), day('12-03')] },
             }),
         ]);
         expect(state.entry('C').latestEnd).toEqual(day('12-03'));
@@ -776,13 +929,16 @@ describe('schedule latest end and slack', () => {
 
     test('a group follows its child moved by final placement', () => {
         const { state } = run([
-            entry('C', { until: [day('12-10')] }),
+            entry('C', { end: { latest: [day('12-10')] } }),
             entry('P', {
                 kind: 'group',
-                from: [day('12-01')],
-                until: [endOf('C')],
+                start: { earliest: [day('12-01')] },
+                end: { latest: [endOf('C')] },
             }),
-            entry('D', { from: [endOf('P')], until: [day('12-06')] }),
+            entry('D', {
+                start: { earliest: [endOf('P')] },
+                end: { latest: [day('12-06')] },
+            }),
         ]);
         expect(scheduledEndOf(state, 'C')).toEqual(day('12-05'));
         expect(span(state, 'P')).toEqual([
@@ -794,18 +950,21 @@ describe('schedule latest end and slack', () => {
 
     test('the spec example end to end', () => {
         const { state, problems } = run([
-            entry('A', { from: [day('12-07')], effort: 'PT14H' }),
+            entry('A', {
+                start: { earliest: [day('12-07')] },
+                effort: 'PT14H',
+            }),
             entry('B', {
                 effort: 'PT8H',
-                from: [endOf('A'), day('12-08')],
-                until: [startOf('M', '-P1D')],
+                start: { earliest: [endOf('A'), day('12-08')] },
+                end: { latest: [startOf('M', 'P1D', 'before')] },
             }),
-            entry('C', { effort: 'PT3H', until: [startOf('M')] }),
-            entry('M', { kind: 'milestone', until: [day('12-18')] }),
+            entry('C', { effort: 'PT3H', end: { latest: [startOf('M')] } }),
+            entry('M', { kind: 'milestone', end: { latest: [day('12-18')] } }),
             entry('P', {
                 kind: 'group',
-                from: [startOf('A')],
-                until: [endOf('C')],
+                start: { earliest: [startOf('A')] },
+                end: { latest: [endOf('C')] },
             }),
         ]);
         expect(problems).toEqual([]);
@@ -849,10 +1008,13 @@ describe('schedule latest end and slack', () => {
     test('cycle members have no latest end and no slack', () => {
         const { state } = run([
             entry('A', {
-                from: [day('03-01'), endOf('B')],
-                until: [day('03-10')],
+                start: { earliest: [day('03-01'), endOf('B')] },
+                end: { latest: [day('03-10')] },
             }),
-            entry('B', { from: [endOf('A')], until: [day('03-10')] }),
+            entry('B', {
+                start: { earliest: [endOf('A')] },
+                end: { latest: [day('03-10')] },
+            }),
         ]);
         for (const id of ['A', 'B']) {
             expect(state.entry(id).latestEnd).toBe(null);
@@ -860,30 +1022,33 @@ describe('schedule latest end and slack', () => {
         }
     });
 
-    test('a changed until bound of a dependent lists the referenced entry', () => {
-        const a = entry('A', { from: [day('12-01')] });
-        const b = entry('B', { from: [endOf('A')], until: [day('12-10')] });
+    test('a changed latest end limit of a dependent lists the anchored entry', () => {
+        const a = entry('A', { start: { earliest: [day('12-01')] } });
+        const b = entry('B', {
+            start: { earliest: [endOf('A')] },
+            end: { latest: [day('12-10')] },
+        });
         const state = new State({ now: NOW });
         state.replaceAll([a, b]);
         schedule(state);
-        b.planned[0].until = [day('12-08')];
+        b.planned[0].end.latest = [day('12-08')];
         const { changed } = schedule(state);
         expect([...changed].sort()).toEqual(['A', 'B']);
         expect(slackOf(state, 'A')).toBe('P5D');
     });
 
-    test('an offset in months is a problem and the bound is unusable', () => {
+    test('a gap in months is a problem and the limit is unusable', () => {
         const { state, problems } = run([
-            entry('A', { from: [day('12-01')] }),
+            entry('A', { start: { earliest: [day('12-01')] } }),
             entry('B', {
-                from: [day('12-03'), endOf('A', 'P1M')],
-                until: [day('12-10')],
+                start: { earliest: [day('12-03'), endOf('A', 'P1M')] },
+                end: { latest: [day('12-10')] },
             }),
         ]);
         expect(problems).toEqual([
             {
-                code: 'non-exact-offset',
-                message: 'B has an offset in months or years to A',
+                code: 'non-exact-gap',
+                message: 'B has a gap in months or years to A',
                 ids: ['B'],
             },
         ]);
@@ -893,29 +1058,32 @@ describe('schedule latest end and slack', () => {
 
     test('each problem is reported once', () => {
         const { problems } = run([
-            entry('A', { from: [day('03-01'), endOf('B')] }),
-            entry('B', { from: [day('03-01'), endOf('A')] }),
-            entry('C', { from: [endOf('X')], until: [day('03-01')] }),
+            entry('A', { start: { earliest: [day('03-01'), endOf('B')] } }),
+            entry('B', { start: { earliest: [day('03-01'), endOf('A')] } }),
+            entry('C', {
+                start: { earliest: [endOf('X')] },
+                end: { latest: [day('03-01')] },
+            }),
             entry('D', {
-                from: [day('03-01')],
+                start: { earliest: [day('03-01')] },
                 effort: 'P2D',
-                until: [day('03-02')],
+                end: { latest: [day('03-02')] },
             }),
         ]);
         expect(problems.map((p) => p.code).sort()).toEqual([
             'cycle',
             'late',
-            'missing-bound',
+            'missing-limit',
             'unknown-ref',
         ]);
     });
 
     describe('PlannedSlots of one entry', () => {
-        test('an entry without from places its PlannedSlots back to back', () => {
+        test('an entry without an earliest start places its PlannedSlots back to back', () => {
             const { state } = run([
                 twoPlanned('X', [
-                    { effort: 'P1D', until: [day('03-10')] },
-                    { effort: 'P1D', until: [day('03-10')] },
+                    { effort: 'P1D', end: { latest: [day('03-10')] } },
+                    { effort: 'P1D', end: { latest: [day('03-10')] } },
                 ]),
             ]);
             expect(
@@ -928,11 +1096,11 @@ describe('schedule latest end and slack', () => {
             ]);
         });
 
-        test('an entry with from starts a PlannedSlot after the previous one', () => {
+        test('an entry with an earliest start starts a PlannedSlot after the previous one', () => {
             const { state } = run([
                 twoPlanned('X', [
-                    { effort: 'P2D', from: [day('03-01')] },
-                    { effort: 'P1D', from: [day('03-02')] },
+                    { effort: 'P2D', start: { earliest: [day('03-01')] } },
+                    { effort: 'P1D', start: { earliest: [day('03-02')] } },
                 ]),
             ]);
             expect(
@@ -966,7 +1134,10 @@ describe('schedule from now', () => {
         const { state } = runAt([
             withProgress(
                 50,
-                entry('A', { from: [day('03-01')], effort: 'P4D' }),
+                entry('A', {
+                    start: { earliest: [day('03-01')] },
+                    effort: 'P4D',
+                }),
             ),
         ]);
         expect(slots(state, 'A')).toEqual(
@@ -979,16 +1150,19 @@ describe('schedule from now', () => {
         state.replaceAll([
             withProgress(
                 50,
-                entry('A', { from: [day('03-01')], effort: 'P4D' }),
+                entry('A', {
+                    start: { earliest: [day('03-01')] },
+                    effort: 'P4D',
+                }),
             ),
         ]);
         schedule(state);
         expect(slots(state, 'A')).toEqual(days(['03-01', '03-05']));
     });
 
-    test('a not-started entry whose from has passed starts at now', () => {
+    test('a not-started entry whose earliest start has passed starts at now', () => {
         const { state } = runAt([
-            entry('A', { from: [day('03-01')], effort: 'P2D' }),
+            entry('A', { start: { earliest: [day('03-01')] }, effort: 'P2D' }),
         ]);
         expect(slots(state, 'A')).toEqual(days(['03-05', '03-07']));
     });
@@ -998,9 +1172,9 @@ describe('schedule from now', () => {
             withProgress(
                 100,
                 entry('A', {
-                    from: [day('03-01')],
+                    start: { earliest: [day('03-01')] },
                     effort: 'P2D',
-                    until: [day('03-04')],
+                    end: { latest: [day('03-04')] },
                 }),
             ),
         ]);
@@ -1009,25 +1183,25 @@ describe('schedule from now', () => {
         expect(problems).toEqual([]);
     });
 
-    test('remaining effort without from starts at now when its latest end is too close', () => {
+    test('remaining effort without an earliest start starts at now when its latest end is too close', () => {
         const { state, problems } = runAt([
             withProgress(
                 50,
-                entry('A', { effort: 'P4D', until: [day('03-06')] }),
+                entry('A', { effort: 'P4D', end: { latest: [day('03-06')] } }),
             ),
         ]);
         // done part 03-03..03-05, remaining effort 03-05..03-07
         expect(slots(state, 'A')).toEqual(days(['03-03', '03-07']));
         expect(problems.map((p) => p.message)).toEqual([
-            'A ends 1d after its until bound 2026-03-06',
+            'A ends 1d after its limit 2026-03-06',
         ]);
     });
 
-    test('remaining effort without from ends at its latest end when it fits', () => {
+    test('remaining effort without an earliest start ends at its latest end when it fits', () => {
         const { state, problems } = runAt([
             withProgress(
                 50,
-                entry('A', { effort: 'P4D', until: [day('03-10')] }),
+                entry('A', { effort: 'P4D', end: { latest: [day('03-10')] } }),
             ),
         ]);
         expect(slots(state, 'A')).toEqual(days(['03-06', '03-10']));
@@ -1046,7 +1220,9 @@ describe('schedule from now', () => {
             timeZone: 'UTC',
             availability: weekdaysAllDay,
         });
-        state.replaceAll([entry('A', { from: [day('03-02')], effort: 'P2D' })]);
+        state.replaceAll([
+            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
+        ]);
         schedule(state);
         expect(slots(state, 'A')).toEqual(days(['03-09', '03-11']));
     });
@@ -1054,9 +1230,9 @@ describe('schedule from now', () => {
     test('slack counts from now for the remaining effort', () => {
         const { state } = runAt([
             entry('A', {
-                from: [day('03-01')],
+                start: { earliest: [day('03-01')] },
                 effort: 'P2D',
-                until: [day('03-10')],
+                end: { latest: [day('03-10')] },
             }),
         ]);
         expect(slackOf(state, 'A')).toBe('P3D');
@@ -1067,9 +1243,9 @@ describe('schedule from now', () => {
             withProgress(
                 50,
                 entry('A', {
-                    from: [day('03-01')],
+                    start: { earliest: [day('03-01')] },
                     effort: 'P4D',
-                    until: [day('03-10')],
+                    end: { latest: [day('03-10')] },
                 }),
             ),
         ]);
@@ -1082,15 +1258,15 @@ describe('schedule from now', () => {
             withProgress(
                 progress,
                 entry('A', {
-                    from: [day('03-01')],
+                    start: { earliest: [day('03-01')] },
                     effort: 'P4D',
-                    until: [day('03-20')],
+                    end: { latest: [day('03-20')] },
                 }),
             ),
             entry('B', {
-                from: [startOf('A', 'P1D')],
+                start: { earliest: [startOf('A', 'P1D')] },
                 effort: 'P1D',
-                until: [day('03-02')],
+                end: { latest: [day('03-02')] },
             }),
         ];
 
@@ -1107,11 +1283,14 @@ describe('schedule from now', () => {
 
     test('milestones and groups ignore now', () => {
         const { state } = runAt([
-            entry('M', { kind: 'milestone', from: [day('03-01')] }),
+            entry('M', {
+                kind: 'milestone',
+                start: { earliest: [day('03-01')] },
+            }),
             entry('G', {
                 kind: 'group',
-                from: [day('03-01')],
-                until: [day('03-03')],
+                start: { earliest: [day('03-01')] },
+                end: { latest: [day('03-03')] },
             }),
         ]);
         expect(slots(state, 'M')).toEqual(days(['03-01', '03-01']));
@@ -1119,18 +1298,18 @@ describe('schedule from now', () => {
     });
 
     describe('PlannedSlots of one entry', () => {
-        test('remaining efforts without from move forward from now one after another', () => {
+        test('remaining efforts without an earliest start move forward from now one after another', () => {
             const { state, problems } = runAt([
                 twoPlanned('X', [
-                    { effort: 'P1D', until: [day('03-06')] },
-                    { effort: 'P1D', until: [day('03-06')] },
+                    { effort: 'P1D', end: { latest: [day('03-06')] } },
+                    { effort: 'P1D', end: { latest: [day('03-06')] } },
                 ]),
             ]);
             expect(slots(state, 'X')).toEqual(
                 days(['03-05', '03-06'], ['03-06', '03-07']),
             );
             expect(problems.map((p) => p.message)).toEqual([
-                'X ends 1d after its until bound 2026-03-06',
+                'X ends 1d after its limit 2026-03-06',
             ]);
         });
 
@@ -1139,8 +1318,8 @@ describe('schedule from now', () => {
                 withProgress(
                     50,
                     twoPlanned('X', [
-                        { effort: 'P2D', from: [day('03-01')] },
-                        { effort: 'P2D', from: [day('03-01')] },
+                        { effort: 'P2D', start: { earliest: [day('03-01')] } },
+                        { effort: 'P2D', start: { earliest: [day('03-01')] } },
                     ]),
                 ),
             ]);
@@ -1149,12 +1328,12 @@ describe('schedule from now', () => {
             );
         });
 
-        test('a PlannedSlot that places nothing keeps the sequence with from', () => {
+        test('a PlannedSlot that places nothing keeps the sequence with an earliest start', () => {
             const { state } = runAt([
                 twoPlanned('X', [
-                    { effort: 'P1D', from: [day('03-06')] },
-                    { effort: 'PT0S', from: [day('03-01')] },
-                    { effort: 'P1D', from: [day('03-01')] },
+                    { effort: 'P1D', start: { earliest: [day('03-06')] } },
+                    { effort: 'PT0S', start: { earliest: [day('03-01')] } },
+                    { effort: 'P1D', start: { earliest: [day('03-01')] } },
                 ]),
             ]);
             expect(slots(state, 'X')).toEqual(
@@ -1162,12 +1341,12 @@ describe('schedule from now', () => {
             );
         });
 
-        test('a PlannedSlot that places nothing keeps the sequence without from', () => {
+        test('a PlannedSlot that places nothing keeps the sequence without an earliest start', () => {
             const { state } = runAt([
                 twoPlanned('X', [
-                    { effort: 'P1D', until: [day('03-20')] },
-                    { effort: 'PT0S', until: [day('03-20')] },
-                    { effort: 'P1D', until: [day('03-20')] },
+                    { effort: 'P1D', end: { latest: [day('03-20')] } },
+                    { effort: 'PT0S', end: { latest: [day('03-20')] } },
+                    { effort: 'P1D', end: { latest: [day('03-20')] } },
                 ]),
             ]);
             expect(slots(state, 'X')).toEqual(
@@ -1175,14 +1354,14 @@ describe('schedule from now', () => {
             );
         });
 
-        test('slack with from counts from the previous PlannedSlot end', () => {
+        test('slack with an earliest start counts from the previous PlannedSlot end', () => {
             const { state } = runAt([
                 twoPlanned('X', [
-                    { effort: 'P1D', from: [day('03-06')] },
+                    { effort: 'P1D', start: { earliest: [day('03-06')] } },
                     {
                         effort: 'P1D',
-                        from: [day('03-01')],
-                        until: [day('03-10')],
+                        start: { earliest: [day('03-01')] },
+                        end: { latest: [day('03-10')] },
                     },
                 ]),
             ]);
@@ -1190,15 +1369,15 @@ describe('schedule from now', () => {
             expect(slackOf(state, 'X')).toBe('P2D');
         });
 
-        test('with from, a PlannedSlot ends by the next one latest start', () => {
+        test('with an earliest start, a PlannedSlot ends by the next one latest start', () => {
             const { state } = runAt([
-                entry('A', { from: [day('03-01')] }),
+                entry('A', { start: { earliest: [day('03-01')] } }),
                 twoPlanned('X', [
-                    { effort: 'P1D', from: [endOf('A')] },
+                    { effort: 'P1D', start: { earliest: [endOf('A')] } },
                     {
                         effort: 'P1D',
-                        from: [day('03-01')],
-                        until: [day('03-10')],
+                        start: { earliest: [day('03-01')] },
+                        end: { latest: [day('03-10')] },
                     },
                 ]),
             ]);
@@ -1208,11 +1387,11 @@ describe('schedule from now', () => {
             expect(slackOf(state, 'A')).toBe('P2D');
         });
 
-        test('slack without from ends by the next PlannedSlot latest start', () => {
+        test('slack without an earliest start ends by the next PlannedSlot latest start', () => {
             const { state } = runAt([
                 twoPlanned('X', [
-                    { effort: 'P1D', until: [day('03-10')] },
-                    { effort: 'P1D', until: [day('03-10')] },
+                    { effort: 'P1D', end: { latest: [day('03-10')] } },
+                    { effort: 'P1D', end: { latest: [day('03-10')] } },
                 ]),
             ]);
             // X#0: from now (03-05) to its latest start 03-08, before X#1's 03-09
@@ -1222,69 +1401,71 @@ describe('schedule from now', () => {
 });
 
 describe('latestEndSetBy', () => {
-    const chainUntil = (untilB) => [
+    const chainWithLatestEnd = (latestEndOfB) => [
         entry('A', {
-            from: [day('03-01')],
+            start: { earliest: [day('03-01')] },
             effort: 'P1D',
-            until: [day('03-10')],
+            end: { latest: [day('03-10')] },
         }),
         entry('B', {
-            from: [endOf('A')],
+            start: { earliest: [endOf('A')] },
             effort: 'P3D',
-            until: [day(untilB)],
+            end: { latest: [day(latestEndOfB)] },
         }),
     ];
 
-    test('an own until bound wins a tie over a dependent', () => {
-        const { state } = run(chainUntil('03-13'));
+    test('an own latest end limit wins a tie over a dependent', () => {
+        const { state } = run(chainWithLatestEnd('03-13'));
         expect(state.entry('A').latestEnd).toEqual(day('03-10'));
         expect(state.entry('A').latestEndSetBy).toEqual({
-            until: day('03-10'),
+            limit: day('03-10'),
         });
     });
 
     test('a dependent sets it when its limit is earlier', () => {
-        const { state } = run(chainUntil('03-12'));
+        const { state } = run(chainWithLatestEnd('03-12'));
         expect(state.entry('A').latestEnd).toEqual(day('03-09'));
         expect(state.entry('A').latestEndSetBy).toEqual({ dependent: 'B' });
     });
 
     test('a group passing a limit on is the cause', () => {
         const { state } = run([
-            entry('A', { from: [day('03-01')], effort: 'P1D' }),
+            entry('A', { start: { earliest: [day('03-01')] }, effort: 'P1D' }),
             entry('G', {
                 kind: 'group',
-                from: [startOf('A')],
-                until: [endOf('A')],
+                start: { earliest: [startOf('A')] },
+                end: { latest: [endOf('A')] },
             }),
             entry('C', {
-                from: [endOf('G')],
+                start: { earliest: [endOf('G')] },
                 effort: 'P1D',
-                until: [day('03-05')],
+                end: { latest: [day('03-05')] },
             }),
         ]);
         expect(state.entry('A').latestEnd).toEqual(day('03-04'));
         expect(state.entry('A').latestEndSetBy).toEqual({ dependent: 'G' });
     });
 
-    test('an own reference until is named by its bound', () => {
-        const bound = startOf('C', 'P1D');
+    test('an own end.latest anchor is named by its limit', () => {
+        const limit = startOf('C', 'P1D');
         const { state } = run([
-            entry('C', { from: [day('03-10')], effort: 'P1D' }),
+            entry('C', { start: { earliest: [day('03-10')] }, effort: 'P1D' }),
             entry('A', {
-                from: [day('03-01')],
+                start: { earliest: [day('03-01')] },
                 effort: 'P1D',
-                until: [day('03-20'), bound],
+                end: { latest: [day('03-20'), limit] },
             }),
         ]);
         expect(state.entry('A').latestEnd).toEqual(day('03-11'));
-        expect(state.entry('A').latestEndSetBy).toEqual({ until: bound });
-        expect(state.entry('A').latestEndSetBy.until).toBe(bound);
+        expect(state.entry('A').latestEndSetBy).toEqual({
+            limit,
+        });
+        expect(state.entry('A').latestEndSetBy.limit).toBe(limit);
     });
 
     test('is null without a latest end', () => {
         const { state } = run([
-            entry('A', { from: [day('03-01')], effort: 'P1D' }),
+            entry('A', { start: { earliest: [day('03-01')] }, effort: 'P1D' }),
         ]);
         expect(state.entry('A').latestEnd).toBe(null);
         expect(state.entry('A').latestEndSetBy).toBe(null);
@@ -1292,12 +1473,12 @@ describe('latestEndSetBy', () => {
 });
 
 describe('A limit that moves with its target', () => {
-    test('a dependent whose until refers to the target does not limit it', () => {
+    test('a dependent whose end.latest anchors the target does not limit it', () => {
         const { state, problems } = run([
-            entry('A', { from: [day('03-02')], effort: 'P2D' }),
+            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
             entry('D', {
-                from: [endOf('A')],
-                until: [endOf('A', 'P2D')],
+                start: { earliest: [endOf('A')] },
+                end: { latest: [endOf('A', 'P2D')] },
                 effort: 'P3D',
             }),
         ]);
@@ -1306,13 +1487,13 @@ describe('A limit that moves with its target', () => {
         expect(problems.flatMap((p) => p.ids)).toEqual(['D']);
     });
 
-    test('nor does one whose until refers to an entry the target pushes', () => {
+    test('nor does one whose end.latest anchors an entry the target pushes', () => {
         const { state } = run([
-            entry('A', { from: [day('03-02')], effort: 'P2D' }),
-            entry('B', { from: [endOf('A')], effort: 'P1D' }),
+            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
+            entry('B', { start: { earliest: [endOf('A')] }, effort: 'P1D' }),
             entry('D', {
-                from: [endOf('A')],
-                until: [endOf('B', 'P1D')],
+                start: { earliest: [endOf('A')] },
+                end: { latest: [endOf('B', 'P1D')] },
                 effort: 'P3D',
             }),
         ]);
@@ -1321,11 +1502,11 @@ describe('A limit that moves with its target', () => {
 
     test('a limit passed on through a chain stops at what it moves with', () => {
         const { state } = run([
-            entry('A', { from: [day('03-02')], effort: 'P2D' }),
-            entry('C', { from: [endOf('A')], effort: 'P1D' }),
+            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
+            entry('C', { start: { earliest: [endOf('A')] }, effort: 'P1D' }),
             entry('D', {
-                from: [endOf('C')],
-                until: [endOf('A', 'P2D')],
+                start: { earliest: [endOf('C')] },
+                end: { latest: [endOf('A', 'P2D')] },
                 effort: 'P3D',
             }),
         ]);
@@ -1333,12 +1514,12 @@ describe('A limit that moves with its target', () => {
         expect(state.entry('A').latestEnd).toBeNull();
     });
 
-    test('a fixed until still limits the target through the dependent', () => {
+    test('a fixed latest end still limits the target through the dependent', () => {
         const { state } = run([
-            entry('A', { from: [day('03-02')], effort: 'P2D' }),
+            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
             entry('D', {
-                from: [endOf('A')],
-                until: [day('03-06')],
+                start: { earliest: [endOf('A')] },
+                end: { latest: [day('03-06')] },
                 effort: 'P3D',
             }),
         ]);

@@ -8,8 +8,8 @@ const entryWith = (progress, efforts) => ({
     planned: efforts.map((effort, i) => ({
         id: `A#${i}`,
         effort: Temporal.Duration.from(effort),
-        from: [],
-        until: [],
+        start: { earliest: [], latest: [] },
+        end: { earliest: [], latest: [] },
     })),
 });
 

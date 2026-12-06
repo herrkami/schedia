@@ -1,14 +1,14 @@
 import { createSVG } from './svg_utils';
 
 /**
- * Arrow - Renders a reference arrow between two bars
+ * Arrow - Renders an anchor arrow between two bars
  *
  * Visual layer only - queries bars for positions.
  */
 export default class Arrow {
     /**
      * @param {Chart} chart - The owning chart
-     * @param {Bar} fromBar - The referenced bar
+     * @param {Bar} fromBar - The bar of the anchor's entry
      * @param {Bar} toBar - The dependent bar
      */
     constructor(chart, fromBar, toBar) {

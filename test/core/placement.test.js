@@ -8,19 +8,19 @@ const P1D = Temporal.Duration.from('P1D');
 const NONE = new Temporal.Duration();
 
 describe('placeSequentially', () => {
-    test('a later PlannedSlot without from starts its remaining effort after the previous one', () => {
+    test('a later PlannedSlot without an earliest start starts its remaining effort after the previous one', () => {
         const now = day('03-05');
         const state = new State({ now, timeZone: 'UTC' });
         const planned = [0, 1].map((i) => ({
             id: `X#${i}`,
             effort: P1D,
-            from: [],
-            until: [day('03-20')],
+            start: { earliest: [], latest: [] },
+            end: { earliest: [], latest: [day('03-20')] },
         }));
         const entry = { id: 'X', kind: 'task', planned, progress: 0 };
         const limits = {
             latestEnd: day('03-20'),
-            until: [],
+            endLatest: [],
             done: NONE,
             remaining: P1D,
         };

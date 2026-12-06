@@ -3,14 +3,13 @@ import { Temporal } from '../../src/time/temporal_utils.js';
 import {
     State,
     plannedSpan,
-    referencesOf,
     scheduledEnd,
     scheduledStart,
 } from '../../src/core/state.js';
 
 const at = (iso) => Temporal.Instant.from(iso);
 
-function entry(id, from = [], scheduled = []) {
+function entry(id, earliest = [], scheduled = []) {
     return {
         id,
         name: id,
@@ -19,8 +18,8 @@ function entry(id, from = [], scheduled = []) {
             {
                 id: `${id}#0`,
                 effort: Temporal.Duration.from('P1D'),
-                from,
-                until: [],
+                start: { earliest, latest: [] },
+                end: { earliest: [], latest: [] },
             },
         ],
         scheduled,
@@ -29,7 +28,14 @@ function entry(id, from = [], scheduled = []) {
     };
 }
 
-const endOf = (ref) => [{ ref, at: 'end' }];
+const anchor = (ref, edge) => ({
+    ref,
+    edge,
+    side: 'after',
+    gap: new Temporal.Duration(),
+    gapIn: null,
+});
+const endOf = (ref) => [anchor(ref, 'end')];
 const ids = (entries) => entries.map((e) => e.id);
 
 function stateOf(...entries) {
@@ -39,7 +45,7 @@ function stateOf(...entries) {
 }
 
 describe('State.order', () => {
-    test('puts a referencing entry after its reference', () => {
+    test('puts an anchored entry after the entry it is anchored to', () => {
         const { order, cyclic } = stateOf(
             entry('B', endOf('A')),
             entry('A'),
@@ -69,25 +75,25 @@ describe('State.order', () => {
         expect(ids(blocked)).toEqual(['C']);
     });
 
-    test('ignores unknown references', () => {
+    test('ignores anchors to unknown entries', () => {
         const state = stateOf(entry('A', endOf('X')));
         expect(ids(state.order().order)).toEqual(['A']);
-        expect(state.referencePairs()).toEqual([]);
+        expect(state.anchorPairs()).toEqual([]);
     });
 });
 
-describe('State.referencePairs', () => {
+describe('State.anchorPairs', () => {
     test('lists each pair once', () => {
         const b = entry('B', endOf('A'));
-        b.planned[0].until = [{ ref: 'A', at: 'start' }];
-        expect(stateOf(entry('A'), b).referencePairs()).toEqual([
+        b.planned[0].end.latest = [anchor('A', 'start')];
+        expect(stateOf(entry('A'), b).anchorPairs()).toEqual([
             { from: 'A', to: 'B' },
         ]);
     });
 
-    test('a self-reference draws no arrow but is a cycle', () => {
+    test('a self-anchor draws no arrow but is a cycle', () => {
         const state = stateOf(entry('A', endOf('A')), entry('B', endOf('A')));
-        expect(state.referencePairs()).toEqual([{ from: 'A', to: 'B' }]);
+        expect(state.anchorPairs()).toEqual([{ from: 'A', to: 'B' }]);
         expect(ids(state.order().members)).toEqual(['A']);
     });
 });
@@ -173,15 +179,6 @@ describe('entry helpers', () => {
         expect(scheduledStart(entry('B'))).toBeUndefined();
         expect(scheduledEnd(entry('B'))).toBeUndefined();
     });
-
-    test('referencesOf skips instants', () => {
-        const e = entry('A', [at('2026-03-01T00:00:00Z'), ...endOf('X')]);
-        e.planned[0].until = [{ ref: 'Y', at: 'start' }];
-        expect(referencesOf(e)).toEqual([
-            { ref: 'X', at: 'end' },
-            { ref: 'Y', at: 'start' },
-        ]);
-    });
 });
 
 describe('plannedSpan', () => {
@@ -214,7 +211,7 @@ describe('State copy', () => {
             timeZone: 'Europe/Berlin',
             now: at('2026-03-01T00:00Z'),
         });
-        state.replaceAll([entry('A'), entry('B', [{ ref: 'A', at: 'end' }])]);
+        state.replaceAll([entry('A'), entry('B', endOf('A'))]);
         state.scheduledAt = at('2026-03-02T00:00Z');
         const copy = state.copy();
         expect(copy.timeZone).toBe('Europe/Berlin');

@@ -16,7 +16,7 @@ import {
 
 const GROUP_BAR_HEIGHT_RATIO = 0.3;
 const SLACK_TICK_HALF_HEIGHT = 4;
-const OVERDUE_BOUND_REACH = 8;
+const OVERDUE_LIMIT_REACH = 8;
 export const LABEL_GAP = 3;
 
 /** Pointer travel beyond which a press is a drag, not a click. */
@@ -377,7 +377,7 @@ export default class Bar {
 
     /**
      * Shades the bar from its latestEnd to its end, the time it is overdue.
-     * The bound stays put while the bar is dragged; the shade follows the end.
+     * The line stays put while the bar is dragged; the shade follows the end.
      */
     drawOverdue() {
         const from = overdueFrom(this.entry);
@@ -397,9 +397,9 @@ export default class Bar {
         createSVG('line', {
             x1: x,
             x2: x,
-            y1: y - OVERDUE_BOUND_REACH,
+            y1: y - OVERDUE_LIMIT_REACH,
             y2: y + height,
-            class: 'overdue-bound',
+            class: 'overdue-limit',
             append_to: this.$overdue,
         });
         const { timeZone } = this.chart;
@@ -419,8 +419,8 @@ export default class Bar {
         if (cause) {
             createSVG('text', {
                 x: x + LABEL_GAP,
-                y: y - OVERDUE_BOUND_REACH,
-                class: 'overdue-bound-label',
+                y: y - OVERDUE_LIMIT_REACH,
+                class: 'overdue-limit-label',
                 append_to: this.$overdue,
             }).textContent = cause;
         }

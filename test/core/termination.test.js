@@ -35,18 +35,20 @@ function randomState(random) {
     const count = 1 + Math.floor(random() * 8);
     const ids = Array.from({ length: count }, (_, i) => `E${i}`);
     const minutes = (range) => Math.round((random() * 2 - 1) * range);
-    const randomBound = () => {
+    const randomLimit = () => {
         if (random() < 0.3) return BASE.add({ minutes: minutes(10 * 24 * 60) });
         const ref = random() < 0.1 ? 'missing' : pick(ids);
-        const bound = { ref, at: pick(['start', 'end']) };
-        if (random() < 0.6)
-            bound.offset = Temporal.Duration.from({
-                minutes: minutes(3 * 24 * 60),
-            });
-        return bound;
+        const gap = random() < 0.6 ? minutes(3 * 24 * 60) : 0;
+        return {
+            ref,
+            edge: pick(['start', 'end']),
+            side: gap < 0 ? 'before' : 'after',
+            gap: Temporal.Duration.from({ minutes: Math.abs(gap) }),
+            gapIn: null,
+        };
     };
-    const bounds = () =>
-        Array.from({ length: Math.floor(random() * 3) }, randomBound);
+    const limits = () =>
+        Array.from({ length: Math.floor(random() * 3) }, randomLimit);
     const entries = ids.map((id) => {
         const kind = pick(['task', 'task', 'group', 'milestone']);
         const plannedCount = kind === 'task' && random() < 0.3 ? 2 : 1;
@@ -58,8 +60,8 @@ function randomState(random) {
                           minutes: 1 + Math.floor(random() * 3 * 24 * 60),
                       })
                     : new Temporal.Duration(),
-            from: bounds(),
-            until: bounds(),
+            start: { earliest: limits(), latest: [] },
+            end: { earliest: [], latest: limits() },
         }));
         return {
             id,
