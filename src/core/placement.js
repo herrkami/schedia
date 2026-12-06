@@ -150,27 +150,22 @@ function placeGroup(entry, planned, limits) {
     return placed(planned, [{ start, end }]);
 }
 
-/** One `late` problem per limit in `limits` that `instant` lies after. */
-function missedLimits(state, entry, verb, instant, limits, resolve) {
-    const problems = [];
-    for (const limit of limits) {
+/** The limits in `limits` that resolve to an instant before `instant`. */
+function missedBy(instant, limits, resolve) {
+    return limits.flatMap((limit) => {
         const limitInstant = resolve(limit);
-        if (
-            !limitInstant ||
-            Temporal.Instant.compare(instant, limitInstant) <= 0
-        )
-            continue;
-        const excess = formatEffort(
-            nanosecondsToDuration(nanosecondsBetween(limitInstant, instant)),
-        );
-        problems.push({
-            code: 'late',
-            message: `${entry.id} ${verb} ${excess} after its limit ${describeLimit(limit, state.timeZone)}`,
-            ids: [entry.id],
-        });
-    }
-    return problems;
+        return limitInstant &&
+            Temporal.Instant.compare(instant, limitInstant) > 0
+            ? [{ limit, instant: limitInstant }]
+            : [];
+    });
 }
+
+const lateProblem = (state, entry, verb, instant, { limit, instant: at }) => ({
+    code: 'late',
+    message: `${entry.id} ${verb} ${formatEffort(nanosecondsToDuration(nanosecondsBetween(at, instant)))} after its limit ${describeLimit(limit, state.timeZone)}`,
+    ids: [entry.id],
+});
 
 /**
  * One `late` problem per own `latest` limit a placed PlannedSlot misses,
@@ -182,24 +177,35 @@ export function lateProblems(state, entry, resolve) {
         const span = plannedSpan(entry, planned.id);
         if (!span) return [];
         return [
-            ...missedLimits(
-                state,
-                entry,
-                'starts',
-                span.start,
-                planned.start.latest,
-                resolve,
+            ...missedBy(span.start, planned.start.latest, resolve).map(
+                (missed) =>
+                    lateProblem(state, entry, 'starts', span.start, missed),
             ),
-            ...missedLimits(
-                state,
-                entry,
-                'ends',
-                span.end,
-                planned.end.latest,
-                resolve,
+            ...missedBy(span.end, planned.end.latest, resolve).map((missed) =>
+                lateProblem(state, entry, 'ends', span.end, missed),
             ),
         ];
     });
+}
+
+/**
+ * The earliest own end `latest` limit a placed PlannedSlot misses, dropped
+ * conflict anchors included.
+ * @param {(limit: object) => Temporal.Instant | undefined} resolve
+ * @returns {{ instant: Temporal.Instant, limit: object } | null}
+ */
+export function missedEndLatest(entry, resolve) {
+    const missed = entry.planned.flatMap((planned) => {
+        const span = plannedSpan(entry, planned.id);
+        return span ? missedBy(span.end, planned.end.latest, resolve) : [];
+    });
+    return missed.reduce(
+        (first, next) =>
+            !first || Temporal.Instant.compare(next.instant, first.instant) < 0
+                ? next
+                : first,
+        null,
+    );
 }
 
 /**

@@ -1,5 +1,5 @@
 export { Core } from './core.js';
-export { overdueEffortOf, slackOf } from './derived.js';
+export { missedLatestOf, overdueEffortOf, slackOf } from './derived.js';
 export { describeLimit } from './limits.js';
 export { schedule } from './scheduler.js';
 export { snap } from './snap.js';

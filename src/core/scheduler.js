@@ -7,7 +7,7 @@ import {
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { overdueEffortOf } from './derived.js';
-import { isFixed, resolveAnchor, shiftByGap } from './limits.js';
+import { isFixed, scheduledInstant, shiftByGap } from './limits.js';
 import { lateProblems, placeEntry } from './placement.js';
 import { earliestOf, latestOf } from './propagators.js';
 import { computeWindows } from './windows.js';
@@ -83,11 +83,6 @@ function entryWindow(entry, windows) {
     return first && last ? { start: first.start, end: last.end } : null;
 }
 
-/** The instant of `limit` against the scheduled edge of its entry. */
-function scheduledInstant(state, limit) {
-    return isFixed(limit) ? limit : resolveAnchor(limit, state);
-}
-
 /** The instant of an anchor against the window's latest of its entry's edge. */
 function windowLatestInstant(state, limit) {
     const latest = state.entry(limit.ref)?.window?.[limit.edge].latest;
@@ -109,7 +104,7 @@ function placeAll(state, sequence, { windows, droppedLimits }, now) {
     const problems = [];
     const resolveEarliest = (limit) =>
         isFixed(limit) || placed.has(state.entry(limit.ref))
-            ? scheduledInstant(state, limit)
+            ? scheduledInstant(limit, state)
             : undefined;
     const resolveLatest = (limit) =>
         resolveEarliest(limit) ?? windowLatestInstant(state, limit);
@@ -163,7 +158,7 @@ function placeAll(state, sequence, { windows, droppedLimits }, now) {
     for (const entry of [...order, ...members, ...blocked])
         problems.push(
             ...lateProblems(state, entry, (limit) =>
-                scheduledInstant(state, limit),
+                scheduledInstant(limit, state),
             ),
         );
     return problems;

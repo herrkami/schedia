@@ -5,6 +5,8 @@ import {
     nanosecondsBetween,
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
+import { scheduledInstant } from './limits.js';
+import { missedEndLatest } from './placement.js';
 import { effortSplit } from './progress.js';
 import { earliestOf } from './propagators.js';
 import { scheduledEnd, scheduledStart } from './scheduled.js';
@@ -42,6 +44,15 @@ export function slackOf(state, entry) {
             ? distance(state, entry, scheduledEnd(entry), end.latest)
             : null,
     };
+}
+
+/**
+ * The earliest own end `latest` limit the scheduled end misses, dropped
+ * conflict anchors included, resolved against the scheduled edges.
+ * @returns {{ instant: Temporal.Instant, limit: object } | null}
+ */
+export function missedLatestOf(state, entry) {
+    return missedEndLatest(entry, (limit) => scheduledInstant(limit, state));
 }
 
 /**

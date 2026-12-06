@@ -74,6 +74,11 @@ export function resolveAnchor(limit, state) {
     return shiftByGap(edge, limit, state, limit.side === 'after' ? 1 : -1);
 }
 
+/** The instant of `limit` against the scheduled edges of the entries. */
+export function scheduledInstant(limit, state) {
+    return isFixed(limit) ? limit : resolveAnchor(limit, state);
+}
+
 /**
  * The anchors among `limits` that resolve, with their instants.
  * @returns {{ instant: Temporal.Instant, limit: object }[]}

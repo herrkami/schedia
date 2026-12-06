@@ -2,7 +2,11 @@ import { describe, expect, test } from 'vitest';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { State } from '../../src/core/state.js';
 import { schedule } from '../../src/core/scheduler.js';
-import { overdueEffortOf, slackOf } from '../../src/core/index.js';
+import {
+    missedLatestOf,
+    overdueEffortOf,
+    slackOf,
+} from '../../src/core/index.js';
 import { TimeSet } from '../../src/time/time_set.js';
 
 // Before every test date.
@@ -1817,6 +1821,60 @@ describe('problems are reported once', () => {
         expect(schedule(state).problems.map(({ message }) => message)).toEqual([
             'A has 1d of remaining effort before now',
         ]);
+    });
+});
+
+describe('missedLatestOf', () => {
+    const missed = (entries, id) => {
+        const { state } = run(entries);
+        return missedLatestOf(state, state.entry(id));
+    };
+    const draft = () =>
+        entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' });
+
+    test('is the dropped conflict anchor the scheduled end exceeds', () => {
+        const limit = endOf('A', 'P2D');
+        const result = missed(
+            [
+                draft(),
+                entry('D', {
+                    start: { earliest: [endOf('A')] },
+                    end: { latest: [limit] },
+                    effort: 'P3D',
+                }),
+            ],
+            'D',
+        );
+        expect(result.limit).toBe(limit);
+        expect(result.instant).toEqual(day('03-06'));
+    });
+
+    test('is the earliest of several missed limits', () => {
+        const result = missed(
+            [
+                entry('B', {
+                    start: { earliest: [day('03-02')] },
+                    end: { latest: [day('03-03'), day('03-04')] },
+                    effort: 'P5D',
+                }),
+            ],
+            'B',
+        );
+        expect(result.instant).toEqual(day('03-03'));
+    });
+
+    test('is null when every latest limit holds', () => {
+        expect(
+            missed(
+                [
+                    entry('B', {
+                        start: { earliest: [day('03-02')] },
+                        end: { latest: [day('03-10')] },
+                    }),
+                ],
+                'B',
+            ),
+        ).toBe(null);
     });
 });
 
