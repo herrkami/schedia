@@ -26,7 +26,6 @@ const GROUP_BAR_HEIGHT_RATIO = 0.3;
 const SLACK_TICK_HALF_HEIGHT = 4;
 const LATE_LIMIT_REACH = 8;
 export const LABEL_GAP = 3;
-export const NO_OFFSET = Object.freeze({ start: 0, end: 0, progress: 0 });
 
 /**
  * Swaps the classes `previous` for those in the space-separated `next`.
@@ -76,7 +75,7 @@ export default class Bar {
         this.entry = entry;
         this.row = row;
         this.arrows = [];
-        this.offset = NO_OFFSET;
+        this.shownOffset = { start: 0, end: 0, progress: 0 };
 
         this.prepareHelpers();
         this.prepareWrappers();
@@ -707,16 +706,22 @@ export default class Bar {
 
     /**
      * Draws the bar with its start edge, end edge and progress end shifted
-     * by the px in `offset` from where they are drawn at rest (a move is
-     * `start = end`); `{}` returns to rest. The rest position stays the entry's.
+     * by the px given from where they are drawn at rest; the progress end
+     * also follows `start`, so a move is `start = end`. `{}` returns to
+     * rest. The rest position stays the entry's.
      */
     showOffset({ start = 0, end = 0, progress = 0 }) {
-        this.offset = { start, end, progress };
+        this.shownOffset = { start, end, progress };
         this.drawShown();
     }
 
+    /** Forgets the shown offset without drawing; the next draw is at rest. */
+    clearOffset() {
+        this.shownOffset = { start: 0, end: 0, progress: 0 };
+    }
+
     drawShown() {
-        const { start, end } = this.offset;
+        const { start, end } = this.shownOffset;
         this.updateBarPosition({
             x: this.getX() + start,
             width: this.getWidth() + end - start,
@@ -765,10 +770,10 @@ export default class Bar {
         if (!this.$bar_progress || this.chart.options.readonly) return;
 
         this.$bar_progress.setAttribute('x', this.$bar.getX());
-        const { start, progress } = this.offset;
+        const { progress } = this.shownOffset;
         this.$bar_progress.setAttribute(
             'width',
-            Math.max(0, this.getProgressWidth() + progress - start),
+            Math.max(0, this.getProgressWidth() + progress),
         );
     }
 

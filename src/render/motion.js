@@ -1,5 +1,3 @@
-import { NO_OFFSET } from './bar.js';
-
 // Damped spring, about 200 ms to settle with ~10% overshoot.
 const SPRING_STIFFNESS = 0.0018; // per ms²
 const SPRING_DAMPING = 0.0509; // per ms
@@ -29,7 +27,7 @@ export function springSettled({ offset, velocity }) {
 }
 
 const FIRST_FRAME_MS = 16;
-const COMPONENTS = ['start', 'end', 'progress'];
+const OFFSET_KEYS = ['start', 'end', 'progress'];
 
 /**
  * Draws bars at offsets from their place: held while dragged, sprung back
@@ -39,7 +37,6 @@ const COMPONENTS = ['start', 'end', 'progress'];
 export class Motion {
     constructor(chart) {
         this.chart = chart;
-        // id -> { springs: spring state per offset component, springing }
         this._moving = new Map();
         this._frame = null;
         this._lastMs = null;
@@ -74,8 +71,7 @@ export class Motion {
     cancel() {
         const ids = [...this._moving.keys()];
         for (const id of ids) {
-            const bar = this.chart.bars?.get(id);
-            if (bar) bar.offset = NO_OFFSET;
+            this.chart.bars?.get(id)?.clearOffset();
         }
         this._moving.clear();
         this._stopLoop();
@@ -84,14 +80,14 @@ export class Motion {
 
     _begin(id, offsets, springing) {
         const springs = Object.fromEntries(
-            COMPONENTS.map((name) => [
+            OFFSET_KEYS.map((name) => [
                 name,
                 { offset: offsets[name] ?? 0, velocity: 0 },
             ]),
         );
         this._moving.set(id, { springs, springing });
         this._draw(id);
-        if (COMPONENTS.every((name) => springs[name].offset === 0))
+        if (OFFSET_KEYS.every((name) => springs[name].offset === 0))
             this._moving.delete(id);
         if (springing && this._moving.has(id)) this._startLoop();
     }
@@ -99,9 +95,12 @@ export class Motion {
     _draw(id) {
         const moving = this._moving.get(id);
         const bar = this.chart.bars.get(id);
-        if (!bar) return this._moving.delete(id);
+        if (!bar) {
+            this._moving.delete(id);
+            return;
+        }
         const offsets = Object.fromEntries(
-            COMPONENTS.map((name) => [name, moving.springs[name].offset]),
+            OFFSET_KEYS.map((name) => [name, moving.springs[name].offset]),
         );
         bar.showOffset(offsets);
     }
@@ -125,13 +124,13 @@ export class Motion {
         for (const [id, moving] of [...this._moving]) {
             if (!moving.springing) continue;
             let settled = true;
-            for (const name of COMPONENTS) {
+            for (const name of OFFSET_KEYS) {
                 const next = springStep(moving.springs[name], frameMs);
                 moving.springs[name] = next;
                 settled &&= springSettled(next);
             }
             if (settled) {
-                for (const name of COMPONENTS)
+                for (const name of OFFSET_KEYS)
                     moving.springs[name] = { offset: 0, velocity: 0 };
                 this._draw(id);
                 this._moving.delete(id);

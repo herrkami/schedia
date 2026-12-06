@@ -5,7 +5,13 @@ import { mountGantt } from './dom.js';
 const stateSpec = {
     timeZone: 'UTC',
     entries: [
-        { id: 'A', name: 'A', start: { earliest: '2026-03-02' }, effort: '3d' },
+        {
+            id: 'A',
+            name: 'A',
+            start: { earliest: '2026-03-02' },
+            effort: '3d',
+            progress: 50,
+        },
         {
             id: 'B',
             name: 'B',
@@ -17,18 +23,24 @@ const stateSpec = {
 
 let frames;
 let nowMs;
+let lastFrameId = 0;
 beforeEach(() => {
     frames = [];
     nowMs = 0;
-    vi.stubGlobal('requestAnimationFrame', (callback) => frames.push(callback));
-    vi.stubGlobal('cancelAnimationFrame', () => frames.splice(0));
+    vi.stubGlobal('requestAnimationFrame', (callback) => {
+        frames.push({ id: ++lastFrameId, callback });
+        return lastFrameId;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (id) => {
+        frames = frames.filter((frame) => frame.id !== id);
+    });
 });
 afterEach(() => vi.unstubAllGlobals());
 
 function runFrames(count) {
     for (let i = 0; i < count && frames.length; i++) {
         nowMs += 16;
-        frames.splice(0).forEach((callback) => callback(nowMs));
+        frames.splice(0).forEach(({ callback }) => callback(nowMs));
     }
 }
 
@@ -38,7 +50,7 @@ function setup() {
     const bar = (id) =>
         wrapper.querySelector(`.bar-wrapper[data-id="${id}"] .bar`);
     const arrow = () => wrapper.querySelector('path[data-from="A"]');
-    return { gantt, bars: gantt.chart.bars, bar, arrow };
+    return { gantt, wrapper, bars: gantt.chart.bars, bar, arrow };
 }
 
 test('a drag offset moves the bar and its arrows, and {} restores them', () => {
@@ -96,6 +108,8 @@ test('a render during a glide drops the motion and draws at rest', () => {
     bars.motion.glide('A', { start: 40, end: 40 });
     gantt.chart.render();
     expect(bars.motion.running).toBe(false);
+    runFrames(100);
+    expect(frames).toHaveLength(0);
     expect(bar('A').getX()).toBe(x);
 });
 
@@ -106,4 +120,26 @@ test('a refresh during motion returns every shifted bar to rest', () => {
     gantt.chart.refresh(['A']);
     expect(bars.motion.running).toBe(false);
     expect(bar('B').getX()).toBe(x);
+});
+
+test('a move carries the progress end; a progress offset moves only it', () => {
+    const { wrapper, bars, bar } = setup();
+    const progress = wrapper.querySelector(
+        '.bar-wrapper[data-id="A"] .bar-progress',
+    );
+    const [x, endX, width] = [
+        progress.getX(),
+        progress.getEndX(),
+        progress.getWidth(),
+    ];
+
+    bars.setDragOffset('A', { start: 30, end: 30 });
+    expect(progress.getX()).toBe(x + 30);
+    expect(progress.getEndX()).toBe(endX + 30);
+    expect(progress.getWidth()).toBe(width);
+
+    bars.setDragOffset('A', { progress: 20 });
+    expect(progress.getX()).toBe(x);
+    expect(progress.getEndX()).toBe(endX + 20);
+    expect(bar('A').getX()).toBe(x);
 });

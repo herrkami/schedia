@@ -50,11 +50,15 @@ export default class Bars {
      * @param {Iterable<string>} ids
      */
     refresh(ids) {
-        const unshifted = this.motion.cancel();
-        for (const id of new Set([...ids, ...unshifted])) {
+        const shifted = this.motion.cancel();
+        for (const id of new Set([...ids, ...shifted])) {
             const bar = this.get(id);
             const entry = this.core.state.entry(id);
-            if (!bar || !entry) continue;
+            if (!bar) continue;
+            if (!entry) {
+                bar.drawShown();
+                continue;
+            }
             bar.entry = entry;
             bar.reposition();
         }
