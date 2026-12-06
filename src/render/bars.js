@@ -2,7 +2,7 @@ import { $, createSVG } from './svg_utils';
 import Bar, { DRAG_THRESHOLD_PX, LABEL_GAP } from './bar';
 import { describeLimit, scheduledEnd, scheduledStart } from '../core/index.js';
 import { progressAt } from './progress.js';
-import { endLatestCause, entryNames, overdueFrom } from './slack.js';
+import { entryNames, lateBoundEdge, lateOf } from './slack.js';
 
 /** Groups follow their children; milestones have no duration or progress to drag. */
 export function canDrag(type, entry) {
@@ -380,22 +380,24 @@ export default class Bars {
     }
 
     /**
-     * Hovering an overdue mark links its latest end to the entry that sets it.
+     * Hovering a late mark links its bound to the entry that sets it.
      * @param {SVGElement} svg
      */
     bindCauseEvents(svg) {
-        $.on(svg, 'mouseover', '.overdue', (e, overdue) => {
+        $.on(svg, 'mouseover', '.late', (e, late) => {
             if (this._dragState) return;
-            const id = $.closest('.bar-wrapper', overdue)?.getAttribute(
-                'data-id',
-            );
+            const id = $.closest('.bar-wrapper', late)?.getAttribute('data-id');
             const bar = id && this.get(id);
-            const cause = bar && endLatestCause(bar.entry);
-            const from = bar && overdueFrom(bar.entry);
-            if (cause && from)
-                this._showCause(bar, this.chart.viewport.dateToX(from), cause);
+            const mark = bar && lateOf(this.core.state, bar.entry);
+            const cause = mark && lateBoundEdge(mark.cause);
+            if (cause)
+                this._showCause(
+                    bar,
+                    this.chart.viewport.dateToX(mark.from),
+                    cause,
+                );
         });
-        $.on(svg, 'mouseout', '.overdue', () => {
+        $.on(svg, 'mouseout', '.late', () => {
             if (!this._dragState) this._hideCause();
         });
     }

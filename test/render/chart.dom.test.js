@@ -171,14 +171,39 @@ describe('now line and labelled marks', () => {
         expect(line.querySelector('.now-label').textContent).toBe('now');
     });
 
-    test('an overdue entry shows its lateness and what sets its latest end', () => {
+    test('a late entry shows its lateness and what sets its latest end', () => {
         const { wrapper } = mountGantt(marks, { now: '2026-03-02' });
         const bar = wrapper.querySelector('.bar-wrapper[data-id="L"]');
-        expect(bar.querySelector('.overdue-label').textContent).toMatch(
-            / late$/,
-        );
-        expect(bar.querySelector('.overdue-limit-label').textContent).toMatch(
+        expect(bar.querySelector('.late-label').textContent).toMatch(/ late$/);
+        expect(bar.querySelector('.late-bound-label').textContent).toMatch(
             /^by /,
+        );
+    });
+
+    test('an entry missing a dropped anchor is late by that limit', () => {
+        const conflict = {
+            timeZone: 'UTC',
+            entries: [
+                {
+                    id: 'A',
+                    name: 'Draft',
+                    start: { earliest: '2026-03-02' },
+                    effort: '2d',
+                },
+                {
+                    id: 'D',
+                    name: 'Translate',
+                    start: { earliest: 'A.end' },
+                    end: { latest: '2d after A.end' },
+                    effort: '3d',
+                },
+            ],
+        };
+        const { wrapper } = mountGantt(conflict, { now: '2026-03-02' });
+        const bar = wrapper.querySelector('.bar-wrapper[data-id="D"]');
+        expect(bar.querySelector('.late-label').textContent).toMatch(/ late$/);
+        expect(bar.querySelector('.late-bound-label').textContent).toBe(
+            'by 2d after end of Draft',
         );
     });
 
@@ -216,10 +241,10 @@ describe('now line and labelled marks', () => {
         const { wrapper } = mountGantt(narrow, { now: '2026-03-02' });
         const late = wrapper.querySelector('.bar-wrapper[data-id="L"]');
         const slack = wrapper.querySelector('.bar-wrapper[data-id="S"]');
-        expect(late.querySelector('.overdue-shade')).not.toBe(null);
-        expect(
-            late.querySelector('.overdue-label').getAttribute('display'),
-        ).toBe('none');
+        expect(late.querySelector('.late-shade')).not.toBe(null);
+        expect(late.querySelector('.late-label').getAttribute('display')).toBe(
+            'none',
+        );
         expect(slack.querySelector('.slack-line')).not.toBe(null);
         expect(slack.querySelector('.slack-label')).toBe(null);
     });
@@ -319,7 +344,7 @@ describe('dragging previews', () => {
         expect(wrapper.querySelector('.bar-wrapper.cause')).toBe(null);
     });
 
-    test('hovering an overdue mark links to the dependent that sets it', () => {
+    test('hovering a late mark links to the dependent that sets it', () => {
         const spec = {
             timeZone: 'UTC',
             entries: [
@@ -339,16 +364,13 @@ describe('dragging previews', () => {
             ],
         };
         const { wrapper, xOf } = mountChain(spec);
-        const overdue = wrapper.querySelector(
-            '.bar-wrapper[data-id="A"] .overdue',
-        );
+        const late = wrapper.querySelector('.bar-wrapper[data-id="A"] .late');
         expect(
-            wrapper.querySelector(
-                '.bar-wrapper[data-id="A"] .overdue-limit-label',
-            ).textContent,
+            wrapper.querySelector('.bar-wrapper[data-id="A"] .late-bound-label')
+                .textContent,
         ).toBe('for Review');
 
-        overdue.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        late.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
         const link = wrapper.querySelector('.cause-link');
         expect(parseFloat(link.getAttribute('x1'))).toBeCloseTo(
             xOf('2026-03-03T00:00'),
@@ -362,7 +384,7 @@ describe('dragging previews', () => {
                 .classList.contains('cause'),
         ).toBe(true);
 
-        overdue.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+        late.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
         expect(wrapper.querySelector('.cause-link')).toBe(null);
     });
 

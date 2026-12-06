@@ -3,12 +3,12 @@ import { scheduledEnd, scheduledStart, slackOf } from '../core/index.js';
 import { progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
 import {
-    endLatestLabel,
     entryNames,
     isCritical,
-    overdueFrom,
-    overdueHint,
-    overdueLabel,
+    lateBoundLabel,
+    lateHint,
+    lateLabel,
+    lateOf,
     slackHint,
     slackLabel,
     slackLine,
@@ -16,7 +16,7 @@ import {
 
 const GROUP_BAR_HEIGHT_RATIO = 0.3;
 const SLACK_TICK_HALF_HEIGHT = 4;
-const OVERDUE_LIMIT_REACH = 8;
+const LATE_BOUND_REACH = 8;
 export const LABEL_GAP = 3;
 
 /** Pointer travel beyond which a press is a drag, not a click. */
@@ -317,15 +317,15 @@ export default class Bar {
     }
 
     /**
-     * Slack line at the bar's rest position, behind the bar, the overdue
+     * Slack line at the bar's rest position, behind the bar, the late
      * shade and the `critical` class.
      */
     drawSchedulingMarks() {
         const { entry } = this;
         const later = slackOf(this.chart.core.state, entry)?.later ?? null;
         this.$marks?.remove();
-        this.$overdue?.remove();
-        this.$overdue = null;
+        this.$late?.remove();
+        this.$late = null;
         this.$marks = createSVG('g', { class: 'scheduling-marks' });
         this.bar_group.prepend(this.$marks);
         this.group.classList.toggle(
@@ -339,7 +339,7 @@ export default class Bar {
             this.chart.viewport.dateToX(instant),
         );
         if (line) this.drawSlack(line, later, bottomY);
-        this.drawOverdue();
+        this.drawLate();
     }
 
     drawSlack({ x1, x2 }, later, y) {
@@ -378,59 +378,65 @@ export default class Bar {
     }
 
     /**
-     * Shades the bar from its latest end to its end, the time it is overdue.
+     * Shades the bar from its latest end to its end, the time it is late.
      * The line stays put while the bar is dragged; the shade follows the end.
      */
-    drawOverdue() {
-        const from = overdueFrom(this.entry);
-        if (!from) return;
+    drawLate() {
+        const { state } = this.chart.core;
+        const late = lateOf(state, this.entry);
+        if (!late) return;
+        const { from, cause } = late;
         const x = this.chart.viewport.dateToX(from);
         const { y, height } = this.barRect();
-        this.$overdue = createSVG('g', { class: 'overdue' });
-        (this.$bar_progress ?? this.$bar).after(this.$overdue);
+        this.$late = createSVG('g', { class: 'late' });
+        (this.$bar_progress ?? this.$bar).after(this.$late);
         createSVG('rect', {
             x,
             y,
             width: 0,
             height,
-            class: 'overdue-shade',
-            append_to: this.$overdue,
+            class: 'late-shade',
+            append_to: this.$late,
         });
         createSVG('line', {
             x1: x,
             x2: x,
-            y1: y - OVERDUE_LIMIT_REACH,
+            y1: y - LATE_BOUND_REACH,
             y2: y + height,
-            class: 'overdue-limit',
-            append_to: this.$overdue,
+            class: 'late-bound',
+            append_to: this.$late,
         });
         const { timeZone } = this.chart;
-        const nameOf = entryNames(this.chart.core.state);
-        createSVG('title', { append_to: this.$overdue }).textContent =
-            overdueHint(this.entry, timeZone, nameOf);
-        const text = overdueLabel(this.entry);
+        const nameOf = entryNames(state);
+        createSVG('title', { append_to: this.$late }).textContent = lateHint(
+            state,
+            this.entry,
+            timeZone,
+            nameOf,
+        );
+        const text = lateLabel(state, this.entry);
         if (text) {
             createSVG('text', {
                 x: 0,
                 y: y + height / 2,
-                class: 'overdue-label',
-                append_to: this.$overdue,
+                class: 'late-label',
+                append_to: this.$late,
             }).textContent = text;
         }
-        const cause = endLatestLabel(this.entry, timeZone, nameOf);
-        if (cause) {
+        const bound = lateBoundLabel(cause, timeZone, nameOf);
+        if (bound) {
             createSVG('text', {
                 x: x + LABEL_GAP,
-                y: y - OVERDUE_LIMIT_REACH,
-                class: 'overdue-limit-label',
-                append_to: this.$overdue,
-            }).textContent = cause;
+                y: y - LATE_BOUND_REACH,
+                class: 'late-bound-label',
+                append_to: this.$late,
+            }).textContent = bound;
         }
-        this.updateOverdue();
+        this.updateLate();
     }
 
-    updateOverdue() {
-        const shade = this.$overdue?.querySelector('.overdue-shade');
+    updateLate() {
+        const shade = this.$late?.querySelector('.late-shade');
         if (!shade) return;
         const box = this.shape();
         const endX =
@@ -439,7 +445,7 @@ export default class Bar {
                 : box.x + box.width;
         const width = Math.max(0, endX - shade.getX());
         shade.setAttribute('width', width);
-        const label = this.$overdue.querySelector('.overdue-label');
+        const label = this.$late.querySelector('.late-label');
         if (!label) return;
         label.setAttribute('x', shade.getX() + width / 2);
         label.setAttribute(
@@ -661,7 +667,7 @@ export default class Bar {
         this.updateLabelPosition();
         this.updateHandlePosition();
         this.updateProgressBarPosition();
-        this.updateOverdue();
+        this.updateLate();
         this.drawGaps();
         const rest = this.barRect();
         this.$gaps?.setAttribute(

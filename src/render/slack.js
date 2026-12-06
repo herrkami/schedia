@@ -1,4 +1,4 @@
-import { describeLimit, scheduledEnd } from '../core/index.js';
+import { describeLimit, missedLatestOf, scheduledEnd } from '../core/index.js';
 import { Temporal, formatDuration } from '../time/temporal_utils.js';
 
 const endLatestOf = (entry) => entry.window?.end.latest ?? null;
@@ -21,12 +21,26 @@ export function isCritical(later) {
     return later != null && later.sign <= 0;
 }
 
-/** The window's latest end when the last ScheduledSlot ends after it, else null. */
-export function overdueFrom(entry) {
+/**
+ * Where the entry becomes late: the earliest of its window's latest end
+ * and the own end `latest` limit it misses, when its last ScheduledSlot ends
+ * after it; `cause` is as in the window's `latestCause`. Null when not late.
+ * @returns {{ from: Temporal.Instant, cause: object | null } | null}
+ */
+export function lateOf(state, entry) {
     const end = scheduledEnd(entry);
+    if (!end) return null;
     const latest = endLatestOf(entry);
-    if (!end || !latest) return null;
-    return Temporal.Instant.compare(end, latest) > 0 ? latest : null;
+    const candidates = [];
+    if (latest && Temporal.Instant.compare(end, latest) > 0)
+        candidates.push({ from: latest, cause: entry.window.end.latestCause });
+    const missed = missedLatestOf(state, entry);
+    if (missed) candidates.push({ from: missed.instant, cause: missed });
+    return (
+        candidates.sort((a, b) =>
+            Temporal.Instant.compare(a.from, b.from),
+        )[0] ?? null
+    );
 }
 
 const shortDuration = (duration) =>
@@ -37,27 +51,22 @@ export function slackLabel(later) {
     return later?.sign > 0 ? `+${shortDuration(later)} slack` : null;
 }
 
-/** How long the entry ends after its latest end, or null when it does not. */
-function overdueBy(entry) {
-    const from = overdueFrom(entry);
-    return from
-        ? scheduledEnd(entry).since(from, { largestUnit: 'hour' })
-        : null;
-}
+/** How long the entry ends after `from`. */
+const lateBy = (entry, from) =>
+    scheduledEnd(entry).since(from, { largestUnit: 'hour' });
 
 /** `1d late` for an entry ending after its latest end, else null. */
-export function overdueLabel(entry) {
-    const late = overdueBy(entry);
-    return late ? `${shortDuration(late)} late` : null;
+export function lateLabel(state, entry) {
+    const late = lateOf(state, entry);
+    return late ? `${shortDuration(lateBy(entry, late.from))} late` : null;
 }
 
 /**
- * What sets the window's latest end, by entry names: `by 2d after end of
- * Draft` or `for Review`, else null.
+ * What sets the late bound, by entry names: `by 2d after end of Draft` or
+ * `for Review`, else null.
  * @param {(id: string) => string} nameOf entry id to name
  */
-export function endLatestLabel(entry, timeZone, nameOf) {
-    const cause = entry.window?.end.latestCause;
+export function lateBoundLabel(cause, timeZone, nameOf) {
     if (cause?.limit)
         return `by ${describeLimit(cause.limit, timeZone, nameOf)}`;
     if (cause?.id) return `for ${nameOf(cause.id)}`;
@@ -65,13 +74,12 @@ export function endLatestLabel(entry, timeZone, nameOf) {
 }
 
 /**
- * The entry edge that sets the window's latest end, for a link to it: the
- * anchored edge of an own anchor, the edge of another entry; null for a
- * fixed limit or none.
+ * The entry edge that sets the late bound, for a link to it: the anchored
+ * edge of an own anchor, the edge of another entry; null for a fixed limit
+ * or none.
  * @returns {{ id: string, edge: 'start' | 'end' } | null}
  */
-export function endLatestCause(entry) {
-    const cause = entry.window?.end.latestCause;
+export function lateBoundEdge(cause) {
     if (cause?.limit?.ref)
         return { id: cause.limit.ref, edge: cause.limit.edge };
     if (cause?.id) return { id: cause.id, edge: cause.edge };
@@ -91,7 +99,8 @@ export function slackHint(entry, later) {
     return `${displayName(entry)} can start up to ${shortDuration(later)} later without missing a latest end.`;
 }
 
-export function overdueHint(entry, timeZone, nameOf) {
-    const cause = endLatestLabel(entry, timeZone, nameOf);
-    return `${displayName(entry)} ends ${shortDuration(overdueBy(entry))} after its latest end${cause ? ` (${cause})` : ''}: shorten it or move it earlier.`;
+export function lateHint(state, entry, timeZone, nameOf) {
+    const { from, cause } = lateOf(state, entry);
+    const bound = lateBoundLabel(cause, timeZone, nameOf);
+    return `${displayName(entry)} ends ${shortDuration(lateBy(entry, from))} after its latest end${bound ? ` (${bound})` : ''}: shorten it or move it earlier.`;
 }

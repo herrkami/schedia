@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import {
-    endLatestCause,
-    endLatestLabel,
     isCritical,
-    overdueHint,
-    overdueLabel,
+    lateBoundEdge,
+    lateBoundLabel,
+    lateHint,
+    lateLabel,
+    lateOf,
     slackHint,
     slackLabel,
-    overdueFrom,
     slackLine,
 } from '../../src/render/slack.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
@@ -33,7 +33,10 @@ const windowWith = (endLatest, latestCause = null) => ({
     },
 });
 
+const state = {};
+
 const entryWith = ({ endLatest = null, latestCause = null } = {}) => ({
+    planned: [],
     scheduled: [
         {
             planned: 0,
@@ -88,21 +91,26 @@ describe('isCritical', () => {
     });
 });
 
-describe('overdueFrom', () => {
+describe('lateOf', () => {
     test('is the latest end when the last ScheduledSlot ends after it', () => {
         const endLatest = at('2026-03-03T01:00Z');
-        expect(overdueFrom(entryWith({ endLatest }))).toBe(endLatest);
+        const latestCause = { id: 'C', edge: 'start' };
+        expect(lateOf(state, entryWith({ endLatest, latestCause }))).toEqual({
+            from: endLatest,
+            cause: latestCause,
+        });
     });
 
     test('is null when the entry ends by the latest end or has none', () => {
         for (const endLatest of [at('2026-03-03T04:00Z'), null])
-            expect(overdueFrom(entryWith({ endLatest }))).toBe(null);
-        expect(overdueFrom({ ...entryWith(), window: null })).toBe(null);
+            expect(lateOf(state, entryWith({ endLatest }))).toBe(null);
+        expect(lateOf(state, { ...entryWith(), window: null })).toBe(null);
     });
 
     test('is null for an entry not placed', () => {
         expect(
-            overdueFrom({
+            lateOf(state, {
+                planned: [],
                 scheduled: [],
                 window: windowWith(at('2026-03-03T01:00Z')),
             }),
@@ -119,6 +127,19 @@ const startOfM = {
     gapIn: null,
 };
 
+describe('late bound label', () => {
+    test('names an own limit by entry name', () => {
+        const limit = {
+            ...startOfM,
+            side: 'before',
+            gap: Temporal.Duration.from('P1D'),
+        };
+        expect(lateBoundLabel({ limit }, 'UTC', nameOf)).toBe(
+            'by 1d before start of Delivery',
+        );
+    });
+});
+
 describe('labels', () => {
     test('slackLabel shows positive slack only', () => {
         expect(slackLabel(days(2))).toBe('+2d slack');
@@ -127,34 +148,34 @@ describe('labels', () => {
         expect(slackLabel(null)).toBe(null);
     });
 
-    test('overdueLabel shows the lateness', () => {
+    test('lateLabel shows the lateness', () => {
         const late = entryWith({ endLatest: at('2026-03-02T04:00Z') });
-        expect(overdueLabel(late)).toBe('1d late');
-        expect(overdueLabel(entryWith())).toBe(null);
+        expect(lateLabel(state, late)).toBe('1d late');
+        expect(lateLabel(state, entryWith())).toBe(null);
     });
 
-    test('overdue text derives from the drawn end', () => {
+    test('late text derives from the drawn end', () => {
         const entry = {
             ...entryWith({ endLatest: at('2026-03-02T04:00Z') }),
             id: 'P',
         };
-        expect(overdueLabel(entry)).toBe('1d late');
-        expect(overdueHint(entry, 'UTC', nameOf)).toContain('P ends 1d after');
+        expect(lateLabel(state, entry)).toBe('1d late');
+        expect(lateHint(state, entry, 'UTC', nameOf)).toContain(
+            'P ends 1d after',
+        );
     });
 
-    test('endLatestLabel names an own limit or another entry by name', () => {
-        const labelFor = (latestCause) =>
-            endLatestLabel(entryWith({ latestCause }), 'UTC', nameOf);
+    test('lateBoundLabel names an own limit or another entry by name', () => {
+        const labelFor = (cause) => lateBoundLabel(cause, 'UTC', nameOf);
         expect(labelFor({ limit: startOfM })).toBe('by start of Delivery');
         expect(labelFor({ id: 'C', edge: 'start' })).toBe('for Cover');
         expect(labelFor(null)).toBe(null);
     });
 });
 
-describe('endLatestCause', () => {
+describe('lateBoundEdge', () => {
     test('is the anchored edge, the edge of another entry, or null', () => {
-        const causeFor = (latestCause) =>
-            endLatestCause(entryWith({ latestCause }));
+        const causeFor = lateBoundEdge;
         expect(causeFor({ limit: startOfM })).toEqual({
             id: 'M',
             edge: 'start',
@@ -176,18 +197,19 @@ describe('hints', () => {
         expect(slackHint({ id: 'R' }, days(2))).toMatch(/^R can start/);
     });
 
-    test('overdueHint names the cause of the latest end', () => {
+    test('lateHint names the cause of the latest end', () => {
         const endLatest = at('2026-03-02T04:00Z');
         const entry = {
             ...entryWith({ endLatest, latestCause: { limit: startOfM } }),
             id: 'P',
             name: 'Polish',
         };
-        expect(overdueHint(entry, 'UTC', nameOf)).toBe(
+        expect(lateHint(state, entry, 'UTC', nameOf)).toBe(
             'Polish ends 1d after its latest end (by start of Delivery): shorten it or move it earlier.',
         );
         expect(
-            overdueHint(
+            lateHint(
+                state,
                 {
                     ...entry,
                     window: windowWith(endLatest, { id: 'C', edge: 'start' }),

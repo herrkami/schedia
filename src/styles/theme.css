@@ -21,10 +21,7 @@
     --g-popup-background: light-dark(#fff, #333);
     --g-popup-actions: #ebeff2;
     --g-critical-color: light-dark(#dc2626, #f87171);
-    --g-overdue-color: light-dark(
-        rgb(220 38 38 / 0.45),
-        rgb(248 113 113 / 0.45)
-    );
+    --g-late-color: light-dark(rgb(220 38 38 / 0.45), rgb(248 113 113 / 0.45));
     --g-slack-line-color: light-dark(#9ca3af, #8b8b8b);
     --g-drag-limit-color: light-dark(#d97706, #fbbf24);
     --g-cause-color: var(--g-drag-limit-color);

@@ -405,25 +405,25 @@
         pointer-events: none;
     }
 
-    & .overdue-shade {
-        fill: var(--g-overdue-color);
+    & .late-shade {
+        fill: var(--g-late-color);
         cursor: help;
     }
 
-    & .overdue-limit {
+    & .late-bound {
         stroke: var(--g-critical-color);
         stroke-width: 2;
         pointer-events: none;
     }
 
-    & .overdue-label,
-    & .overdue-limit-label {
+    & .late-label,
+    & .late-bound-label {
         fill: var(--g-critical-color);
         font-size: 10px;
         pointer-events: none;
     }
 
-    & .overdue-label {
+    & .late-label {
         font-weight: 700;
         text-anchor: middle;
         dominant-baseline: central;
