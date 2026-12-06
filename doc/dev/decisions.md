@@ -417,6 +417,12 @@ An entry with `from` bounds of which none resolves (unknown, cyclic, non-exact o
 - Why: placing a `from`-anchored entry as late as possible would silently change what the user asked for; a missing bar with a problem is honest.
 - Rejected: falling back to the other side's bounds.
 
+### A limit that moves with its target does not limit it
+
+D with `from: A.end`, `until: A.end + 2d` and 3d of effort can never meet its `until`, whatever A does: the limit D would pass back to A moves with A's end. Passing it on anyway marked A late "for D", with a hover text suggesting to move A earlier, which cannot help. So each limit carries the entries it moves with (those its `until` references and, transitively, the entries they follow through `from` references), and phase 2 imposes no limit on an entry it moves with. The miss stays D's own `late` problem. A limit passed along a chain still reaches entries in between that do not move it (C in A → C → D).
+
+Rejected: difference constraints over all bounds (a simple temporal network), which would find such contradictions as negative cycles and blame them exactly. It is the cleaner model, but belongs to the arbitration policies step, which revisits how bounds interact.
+
 ### Only remaining effort is placed from now on
 
 `progress` splits an entry's effort into done effort, consumed in PlannedSlot order, and remaining effort; the Scheduler places the remaining effort no earlier than now (`State#now`, the clock when `null`). This replaces the step 3 decision to leave it to step 4.

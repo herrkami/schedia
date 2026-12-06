@@ -1290,3 +1290,59 @@ describe('latestEndSetBy', () => {
         expect(state.entry('A').latestEndSetBy).toBe(null);
     });
 });
+
+describe('A limit that moves with its target', () => {
+    test('a dependent whose until refers to the target does not limit it', () => {
+        const { state, problems } = run([
+            entry('A', { from: [day('03-02')], effort: 'P2D' }),
+            entry('D', {
+                from: [endOf('A')],
+                until: [endOf('A', 'P2D')],
+                effort: 'P3D',
+            }),
+        ]);
+        expect(state.entry('A').latestEnd).toBeNull();
+        expect(state.entry('A').latestEndSetBy).toBeNull();
+        expect(problems.flatMap((p) => p.ids)).toEqual(['D']);
+    });
+
+    test('nor does one whose until refers to an entry the target pushes', () => {
+        const { state } = run([
+            entry('A', { from: [day('03-02')], effort: 'P2D' }),
+            entry('B', { from: [endOf('A')], effort: 'P1D' }),
+            entry('D', {
+                from: [endOf('A')],
+                until: [endOf('B', 'P1D')],
+                effort: 'P3D',
+            }),
+        ]);
+        expect(state.entry('A').latestEnd).toBeNull();
+    });
+
+    test('a limit passed on through a chain stops at what it moves with', () => {
+        const { state } = run([
+            entry('A', { from: [day('03-02')], effort: 'P2D' }),
+            entry('C', { from: [endOf('A')], effort: 'P1D' }),
+            entry('D', {
+                from: [endOf('C')],
+                until: [endOf('A', 'P2D')],
+                effort: 'P3D',
+            }),
+        ]);
+        expect(state.entry('C').latestEndSetBy).toEqual({ dependent: 'D' });
+        expect(state.entry('A').latestEnd).toBeNull();
+    });
+
+    test('a fixed until still limits the target through the dependent', () => {
+        const { state } = run([
+            entry('A', { from: [day('03-02')], effort: 'P2D' }),
+            entry('D', {
+                from: [endOf('A')],
+                until: [day('03-06')],
+                effort: 'P3D',
+            }),
+        ]);
+        expect(state.entry('A').latestEnd).toEqual(day('03-03'));
+        expect(state.entry('A').latestEndSetBy).toEqual({ dependent: 'D' });
+    });
+});

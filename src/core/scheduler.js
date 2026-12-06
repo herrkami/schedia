@@ -88,6 +88,45 @@ function inReferenceOrder({ order, members, blocked }, resolver, place) {
 }
 
 /**
+ * Per entry id, the ids of the entries whose position it follows through
+ * its `from` references, transitively. Cycle members follow nothing.
+ * @returns {(bound: object) => Set<string>} the entries a bound's instant
+ *   moves with: none for a fixed bound
+ */
+function boundMovement(state, { members }) {
+    const cyclic = new Set(members.map((entry) => entry.id));
+    const followed = new Map();
+    function follows(id) {
+        if (followed.has(id)) return followed.get(id);
+        const ids = new Set();
+        followed.set(id, ids);
+        const entry = state.entry(id);
+        if (!entry || cyclic.has(id)) return ids;
+        for (const planned of entry.planned)
+            for (const bound of references(planned.from)) {
+                ids.add(bound.ref);
+                for (const ref of follows(bound.ref)) ids.add(ref);
+            }
+        return ids;
+    }
+    const none = new Set();
+    return (bound) =>
+        isFixed(bound) ? none : new Set([bound.ref, ...follows(bound.ref)]);
+}
+
+/** The earliest of `{ instant, movesWith }` limits, or undefined. */
+const earliestLimit = (limits) =>
+    limits.reduce(
+        (earliest, limit) =>
+            limit?.instant &&
+            (!earliest ||
+                Temporal.Instant.compare(limit.instant, earliest.instant) < 0)
+                ? limit
+                : earliest,
+        undefined,
+    );
+
+/**
  * Phase 1: per PlannedSlot its earliest start, own latest end and effort
  * split; then places the entry against these alone so that its dependents
  * can resolve their references.
@@ -128,20 +167,24 @@ function scheduleForward(state, sequence, problems, now) {
  * Phase 2, in reverse reference order: each PlannedSlot's latest end
  * including the limits its dependents impose, and the latest start of its
  * remaining effort. A PlannedSlot must also end by the next one's latest
- * start.
+ * start. A limit that moves with an entry is not imposed on it: no move of
+ * that entry can meet it, so the miss stays with the entry that set it.
  */
-function propagateBackward(state, { order, members, blocked }, timing) {
+function propagateBackward(state, sequence, timing) {
+    const { order, members, blocked } = sequence;
     const { availability, timeZone } = state;
     const cyclic = new Set(members);
+    const movesWith = boundMovement(state, sequence);
 
     function impose(bound, mustMeetBy, dependent) {
         const target = state.entry(bound.ref);
         if (!target || cyclic.has(target)) return;
+        if (mustMeetBy.movesWith.has(target.id)) return;
         for (const planned of target.planned) {
             const limit = limitFromDependent(
                 target,
                 planned,
-                mustMeetBy,
+                mustMeetBy.instant,
                 bound,
                 availability,
                 timeZone,
@@ -156,6 +199,7 @@ function propagateBackward(state, { order, members, blocked }, timing) {
                     ) < 0)
             ) {
                 targetTiming.dependentsLimit = limit;
+                targetTiming.dependentsLimitMovesWith = mustMeetBy.movesWith;
                 targetTiming.limitingDependent = dependent;
             }
         }
@@ -165,37 +209,53 @@ function propagateBackward(state, { order, members, blocked }, timing) {
         let nextLatestStart;
         for (const planned of [...entry.planned].reverse()) {
             const plannedTiming = timing.get(planned.id);
-            const { ownLatestEnd, dependentsLimit } = plannedTiming;
+            const { until, dependentsLimit } = plannedTiming;
+            const dependents = {
+                instant: dependentsLimit,
+                movesWith: plannedTiming.dependentsLimitMovesWith,
+            };
+            const ownLimits = until.map(({ bound, instant }) => ({
+                instant,
+                movesWith: movesWith(bound),
+            }));
             plannedTiming.latestEnd = earliestOf([
-                ownLatestEnd,
+                plannedTiming.ownLatestEnd,
                 dependentsLimit,
             ]);
             plannedTiming.latestEndSetBy = latestEndSetBy(
-                plannedTiming.until,
+                until,
                 dependentsLimit,
                 plannedTiming.limitingDependent,
             );
             if (entry.kind === 'group') {
                 // Its resolved until references are its children's own ends.
-                const passed = earliestOf([
-                    ...planned.until.filter(isFixed),
-                    dependentsLimit,
+                const passed = earliestLimit([
+                    ...ownLimits.filter((limit) => !limit.movesWith.size),
+                    dependents,
                 ]);
                 if (!passed) continue;
                 for (const bound of references(planned.until))
                     impose(bound, passed, entry.id);
                 continue;
             }
+            const latestEndLimit = earliestLimit([
+                ...ownLimits,
+                dependents,
+                nextLatestStart,
+            ]);
             plannedTiming.latestStart = latestStart(
                 plannedTiming.remaining,
-                earliestOf([plannedTiming.latestEnd, nextLatestStart]),
+                latestEndLimit?.instant,
                 availability,
                 timeZone,
             );
             if (!plannedTiming.latestStart) continue;
-            nextLatestStart = plannedTiming.latestStart;
+            nextLatestStart = {
+                instant: plannedTiming.latestStart,
+                movesWith: latestEndLimit.movesWith,
+            };
             for (const bound of references(planned.from))
-                impose(bound, plannedTiming.latestStart, entry.id);
+                impose(bound, nextLatestStart, entry.id);
         }
     }
 }
