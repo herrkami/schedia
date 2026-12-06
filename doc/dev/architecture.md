@@ -114,7 +114,7 @@ By kind: a task is a bar with progress; a milestone a square rotated into a diam
 - State: `setState(stateSpec)` (replace everything, returns `{ problems }`), `getState()` (`StateSpec`), `request(edit)` (the Planner's edit shapes, but `add` and `update` carry an `EntrySpec`, a partial `update` is merged onto the current entry, and `from` / `effort` may be spec values; returns `{ granted, ... }`).
 - Chart: `updateOptions`, `changeViewMode`, `scrollToDate`, `scrollToNow`.
 - Events (`on`, `off`): `change` (`{ changed, problems }`), `reject` (`{ edit, rejection }`), `click`, `double_click`, `hover`, `view_change`.
-- Functional configuration: options (including `now`: an Instant or a time string in the State's time zone, passed to `core.setNow` before the first load and by `updateOptions`; `null` is the clock; an unparseable value is the problem `invalid-option` and the clock is used; and `highlights`, `[{ timeSet, color, label? }]` with ids from the State's `timeSets`), view mode, language, date format; view-mode select and today button (`renderControls`).
+- Functional configuration: options (including `now`: an Instant or a time string in the State's time zone, passed to `core.setNow` before the first load and by `updateOptions` (`undefined` keeps now); `null` is the clock; an unparseable value is the problem `invalid-option` and the clock is used; and `highlights`, `[{ timeSet, color, label? }]` with ids from the State's `timeSets`), view mode, language, date format; view-mode select and today button (`renderControls`).
 
 ## Data flow
 

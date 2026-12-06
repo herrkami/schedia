@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, vi } from 'vitest';
-import { mountGantt } from './dom.js';
+import { NOW, mountGantt } from './dom.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
 const stateSpec = {
@@ -94,6 +94,18 @@ describe('option now', () => {
         expect(startOf(gantt)).toBe('2026-03-10T00:00:00Z');
         expect(changes).toHaveLength(1);
         expect([...changes[0].changed]).toEqual(['T']);
+    });
+
+    test('an undefined now in updateOptions keeps now', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { gantt } = mountGantt(task);
+        const changes = [];
+        gantt.on('change', (change) => changes.push(change));
+        gantt.updateOptions({ now: undefined });
+        expect(warn).not.toHaveBeenCalled();
+        expect(changes.flatMap((change) => change.problems)).toEqual([]);
+        expect(gantt.core.state.now.toString()).toBe(NOW);
+        warn.mockRestore();
     });
 
     test('an invalid now in updateOptions returns to the clock', () => {

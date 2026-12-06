@@ -212,7 +212,7 @@ export default class Gantt {
         this.setupOptions({ ...this.original_options, ...options });
         this.chart.options = this.options;
         this.chart.config = this.config;
-        if (options && 'now' in options) this.#setNow(options.now);
+        if (options?.now !== undefined) this.#setNow(options.now);
         this.changeViewMode(undefined, true);
         this.#emitPendingChange();
     }
