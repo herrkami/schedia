@@ -13,19 +13,20 @@ import Grid from './grid';
 import Popup from './popup';
 import Viewport from './viewport';
 
+const NO_LAYOUT_MARGIN_PX = 1000;
+
 /**
  * Chart - Visual layer composition and scroll/rendering policy
  *
  * Owns:
  * - All visual components and rendering orchestration (SVG, layers, visual managers)
  * - dateLimits: { minDate?, maxDate? } - scroll limits (undefined = infinite scrolling)
- * - Viewport: pure coordinate calculator
+ * - Viewport: coordinate calculator; the Chart sizes its scroll range to the
+ *   extent, now and the date limits
  *
  * The Chart decides what to render and manages scroll behavior.
  * The Viewport only handles coordinate conversion.
  */
-const NO_LAYOUT_MARGIN_PX = 1000;
-
 export default class Chart {
     /**
      * @param {Object} deps

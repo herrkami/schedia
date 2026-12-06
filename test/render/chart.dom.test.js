@@ -403,4 +403,18 @@ describe('scroll range', () => {
             viewport.dateToX(Temporal.Instant.from('2030-01-06T00:00:00Z')),
         ).toBeLessThan(viewport.getSvgWidthPx());
     });
+
+    test('re-renders without view_change and keeps the scrolled-to date', () => {
+        const { gantt } = mountGantt(years, { view_mode: 'Hour' });
+        const { $container } = gantt.chart;
+        $container.scrollLeft = 12345;
+        const dateAt = () =>
+            gantt.chart.viewport.xToDate($container.scrollLeft);
+        const before = dateAt();
+        const onViewChange = vi.fn();
+        gantt.on('view_change', onViewChange);
+        gantt.request({ type: 'move', id: 'B', from: '2030-01-05' });
+        expect(onViewChange).not.toHaveBeenCalled();
+        expect(dateAt().epochMilliseconds).toBe(before.epochMilliseconds);
+    });
 });

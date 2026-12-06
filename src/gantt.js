@@ -141,7 +141,7 @@ export default class Gantt {
                 return;
             }
             if (this.chart.scrollRangeOutdated()) {
-                this.changeViewMode(undefined, true);
+                this.#renderKeepingScroll();
             } else {
                 this.chart.refresh(payload.changed);
             }
@@ -289,6 +289,15 @@ export default class Gantt {
             this.#emitPendingChange();
         }
         return result;
+    }
+
+    // Re-renders at the same scroll date; the anchor and range may change.
+    #renderKeepingScroll() {
+        const { viewport, $container } = this.chart;
+        const savedDate = viewport.xToDate($container.scrollLeft);
+        this.configureChart();
+        this.render(true);
+        $container.scrollLeft = this.chart.viewport.dateToX(savedDate);
     }
 
     changeViewMode(
