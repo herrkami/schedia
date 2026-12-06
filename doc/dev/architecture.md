@@ -31,12 +31,12 @@ Converts between the readable, JSON-safe form and parsed entries.
 
 ### Core: `src/core/`
 
-`Core` facades State, Planner and Scheduler and emits `change` / `reject`. No DOM. `setNow(instant | null)` sets `State#now` and reschedules like an edit; `now()` is `state.now` or the clock.
+`Core` facades State, Planner and Scheduler and emits `change` / `reject`. No DOM. `setNow(instant | null)` sets `State#now` and reschedules like an edit; `now()` is `state.now` or the clock. `preview(edit)` clamps the edit, applies and schedules it on `State#copy()` and returns `{ edit, limit, entries }` (entries whose values would change) or the rejection; it changes nothing and emits no event.
 
 - `State`: `timeZone` (default `DEFAULT_TIME_ZONE`, UTC), `timeSets` (`Map` of named TimeSets), `availability` (a TimeSet, default `TimeSet.always`) and `entries`, with `entry(id)`, `replaceAll`, `add`, `replace`, `remove`, `dependents(id)`, `referencePairs()` (`{ from, to }` pairs, the arrows; a self-reference draws none), `extent()`, and `order()`.
     - `order()` returns `{ order, cyclic, members, blocked }`: a topological order of the references; `members` are the entries in or between cycles, `blocked` the entries merely depending on them.
 - `scheduledStart(entry)` / `scheduledEnd(entry)`: module functions (exported from `core/index.js`, not State methods) reading the first and last ScheduledSlot.
-- `Planner`: the only writer of `planned` and `progress`. `apply(edit)` grants or rejects.
+- `Planner`: the only writer of `planned` and `progress`. `apply(edit)` grants or rejects. `clamp(edit, now)` raises a `move` / `resize` start to its limit (latest `from` reference, or now for an entry with no done effort) and keeps a resize one snap step long.
     - Edits:
         - `move { id, from }`: `from` an `Instant`
         - `resize { id, from?, end? }`: at least one, both `Instant`s; `effort` is `invalid-edit`; a missing one defaults to the span of `planned[0]`'s ScheduledSlots

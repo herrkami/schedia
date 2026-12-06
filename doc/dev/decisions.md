@@ -442,3 +442,10 @@ A bar that ends after its `latestEnd` is shaded from `latestEnd` to its end, wit
 
 - Why: the shade shows where the entry should end and how far to shorten or move it; a `!` only said that it was late.
 - Rejected: the `!` marker after the bar (step 3); shading from the earliest missed own `until` (misses lateness caused by a dependent's limit, which `latestEnd` includes).
+
+### Clamped edits snap up to the limit
+
+`Planner#clamp` raises the snapped start of a `move` or `resize` to its limit: the latest `from` reference (offset included) or, for an entry with no done effort, now. The clamped start is the first snap boundary at or after the limit, so `apply` grants it; `limit.instant` stays the limit itself, where the limit line is drawn. A resize is kept one snap step long (the dragged edge stops one step from the other) with `limit: null`, since there is no bound to name. `Core#preview` applies the clamped edit to `State#copy()` and returns the entries the Scheduler reports as changed, which on a shallow copy are those differing from the real State.
+
+- Why: an unsnapped limit (now at 10:00 with a one day snap) would round down before the limit and be rejected again; the Planner stays the only place for edit rules.
+- Rejected: clamping to the limit unsnapped (the release request would be rejected); a limit with a description for the one step minimum (nothing to name on the chart).

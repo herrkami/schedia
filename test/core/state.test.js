@@ -207,3 +207,23 @@ describe('plannedSpan', () => {
         ).toBeUndefined();
     });
 });
+
+describe('State copy', () => {
+    test('keeps the settings and copies the entries shallowly', () => {
+        const state = new State({
+            timeZone: 'Europe/Berlin',
+            now: at('2026-03-01T00:00Z'),
+        });
+        state.replaceAll([entry('A'), entry('B', [{ ref: 'A', at: 'end' }])]);
+        const copy = state.copy();
+        expect(copy.timeZone).toBe('Europe/Berlin');
+        expect(copy.now).toBe(state.now);
+        expect(copy.availability).toBe(state.availability);
+        expect(copy.timeSets).toBe(state.timeSets);
+        expect(copy.entry('A')).not.toBe(state.entry('A'));
+        expect(copy.entry('A')).toEqual(state.entry('A'));
+        expect(copy.dependents('A').map((e) => e.id)).toEqual(['B']);
+        copy.entry('A').scheduled = [{}];
+        expect(state.entry('A').scheduled).toEqual([]);
+    });
+});

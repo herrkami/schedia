@@ -47,6 +47,30 @@ export class Core {
         return { granted: true, changed };
     }
 
+    /**
+     * The edit clamped to its limit and the entries it would reschedule,
+     * with their new values. Changes nothing and emits no event.
+     */
+    preview(edit) {
+        const now = this.now();
+        const clamped = this.#planner.clamp(edit, now);
+        if (clamped.granted === false) return clamped;
+        const copy = this.state.copy();
+        const planner = new Planner(copy);
+        planner.setSnap(this.#planner.snapDuration);
+        const result = planner.apply(clamped.edit);
+        if (!result.granted) return result;
+        const { changed } = schedule(copy, now);
+        const entries = new Map(
+            [...changed].map((id) => {
+                const { scheduled, latestEnd, slack, latestEndSetBy } =
+                    copy.entry(id);
+                return [id, { scheduled, latestEnd, slack, latestEndSetBy }];
+            }),
+        );
+        return { granted: true, ...clamped, entries };
+    }
+
     /** Sets now, or returns to the clock with null, and reschedules. */
     setNow(instant) {
         this.state.now = instant;

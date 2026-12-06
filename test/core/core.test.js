@@ -461,3 +461,79 @@ describe('Core now', () => {
         expect(startOf(core, 'A')).toBe('2026-03-05T00:00:00Z');
     });
 });
+
+describe('Core preview', () => {
+    const at = (iso) => Temporal.Instant.from(iso);
+    const endOf = (scheduled) => scheduled.at(-1).end.toString();
+
+    test('previews an edit with its dependents and leaves the state', () => {
+        const { core, events } = setup();
+        const before = formatState(core.state);
+        const realA = core.state.entry('A');
+        const preview = core.preview({
+            type: 'move',
+            id: 'A',
+            from: at('2026-03-04T00:00Z'),
+        });
+        expect(preview.granted).toBe(true);
+        expect(preview.limit).toBeNull();
+        expect([...preview.entries.keys()].sort()).toEqual(['A', 'B']);
+        expect(preview.entries.get('A').scheduled[0].start.toString()).toBe(
+            '2026-03-04T00:00:00Z',
+        );
+        expect(preview.entries.get('B').scheduled[0].start.toString()).toBe(
+            '2026-03-06T00:00:00Z',
+        );
+        expect(preview.entries.get('B')).toHaveProperty('slack');
+        expect(core.state.entry('A')).toBe(realA);
+        expect(startOf(core, 'A')).toBe('2026-03-02T00:00:00Z');
+        expect(formatState(core.state)).toEqual(before);
+        expect(events).toEqual([]);
+    });
+
+    test('previews the clamped edit', () => {
+        const { core } = setup();
+        const preview = core.preview({
+            type: 'move',
+            id: 'B',
+            from: at('2026-03-01T00:00Z'),
+        });
+        expect(preview.edit.from.toString()).toBe('2026-03-04T00:00:00Z');
+        expect(preview.limit.description).toBe('A.end');
+        expect(preview.entries.size).toBe(0);
+    });
+
+    test('a preview that cannot be granted is a rejection, never a throw', () => {
+        const { core, events } = setup([
+            A,
+            { id: 'G', kind: 'group', from: 'A.start', until: 'A.end' },
+        ]);
+        const edits = [
+            { type: 'move', id: 'G', from: at('2026-03-04T00:00Z') },
+            { type: 'move', id: 'X', from: at('2026-03-04T00:00Z') },
+            { type: 'move', id: 'A', from: '2026-03-04' },
+            null,
+            { type: 'bogus', id: 'A' },
+            { type: 'update', id: 'A', entry: { id: 'A', planned: [{}] } },
+        ];
+        for (const edit of edits) {
+            expect(core.preview(edit).granted).toBe(false);
+        }
+        expect(events).toEqual([]);
+    });
+
+    test('previews a progress edit', () => {
+        const core = new Core({ now: at('2026-03-03T00:00Z') });
+        core.load({ entries: [entry(A)] });
+        const end = endOf(core.state.entry('A').scheduled);
+        const preview = core.preview({
+            type: 'progress',
+            id: 'A',
+            progress: 75,
+        });
+        expect(preview.granted).toBe(true);
+        const previewed = endOf(preview.entries.get('A').scheduled);
+        expect(Temporal.Instant.compare(at(previewed), at(end))).toBe(-1);
+        expect(core.state.entry('A').progress ?? 0).toBe(0);
+    });
+});

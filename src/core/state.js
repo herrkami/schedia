@@ -65,6 +65,13 @@ export class State {
         }
     }
 
+    /** Entries are shallow copies, so scheduling the copy leaves these. */
+    copy() {
+        const copy = new State(this);
+        copy.replaceAll(this.entries.map((entry) => ({ ...entry })));
+        return copy;
+    }
+
     entry(id) {
         return this.#byId.get(id);
     }

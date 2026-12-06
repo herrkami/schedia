@@ -1,9 +1,11 @@
 import {
     Temporal,
+    addDuration,
     addNanoseconds,
     isExactDuration,
     nanosecondsBetween,
 } from '../time/temporal_utils.js';
+import { effortSplit } from './progress.js';
 import { resolveReference } from './propagators.js';
 import { describeBound } from './scheduler.js';
 import { snap } from './snap.js';
@@ -18,7 +20,14 @@ const grant = (...ids) => ({ granted: true, changed: new Set(ids) });
 
 const isFixed = (bound) => bound instanceof Temporal.Instant;
 const isId = (value) => typeof value === 'string' && value !== '';
-const isEntry = (value) => isId(value?.id) && Array.isArray(value.planned);
+const isPlannedSlot = (value) =>
+    Array.isArray(value?.from) &&
+    Array.isArray(value.until) &&
+    value.effort instanceof Temporal.Duration;
+const isEntry = (value) =>
+    isId(value?.id) &&
+    Array.isArray(value.planned) &&
+    value.planned.every(isPlannedSlot);
 
 /** @returns {string|null} why the edit is malformed, null if well-formed */
 function malformation(edit) {
@@ -65,6 +74,9 @@ function withoutRefs(bounds, id) {
     return bounds.filter((bound) => isFixed(bound) || bound.ref !== id);
 }
 
+const hasDoneEffort = (entry) =>
+    [...effortSplit(entry).values()].some(({ done }) => done.sign > 0);
+
 const withFirstPlanned = (entry, planned) => ({
     ...entry,
     planned: [planned, ...entry.planned.slice(1)],
@@ -89,25 +101,9 @@ export class Planner {
     /** Applies the edit without scheduling. */
     apply(edit) {
         const { state } = this;
-        const malformed = malformation(edit);
-        if (malformed) {
-            const ids = isId(edit?.id) ? [edit.id] : [];
-            return reject('invalid-edit', `invalid edit: ${malformed}`, ids);
-        }
+        const invalid = this.#invalid(edit);
+        if (invalid) return invalid;
         const known = state.entry(edit.id);
-        if (edit.type === 'add') {
-            if (state.entry(edit.entry.id)) {
-                return reject(
-                    'duplicate-entry',
-                    `entry ${edit.entry.id} already exists`,
-                    [edit.entry.id],
-                );
-            }
-        } else if (!known) {
-            return reject('unknown-entry', `unknown entry ${edit.id}`, [
-                edit.id,
-            ]);
-        }
         switch (edit.type) {
             case 'add':
                 return this.#write(edit.entry, null);
@@ -125,6 +121,119 @@ export class Planner {
             case 'resize':
                 return this.#resize(known, edit);
         }
+    }
+
+    /**
+     * The edit with the start of a `move` or `resize` raised to its limit and
+     * a resize kept at least one snap step long; instants come snapped. The
+     * limit is the latest `from` reference and, for an entry with no done
+     * effort, now. Rejections that clamping cannot avoid come from `apply`.
+     * @returns {{ edit: object, limit: { instant: Temporal.Instant, description: string } | null } | { granted: false, rejection: object }}
+     */
+    clamp(edit, now) {
+        const invalid = this.#invalid(edit);
+        if (invalid) return invalid;
+        if (edit.type !== 'move' && edit.type !== 'resize') {
+            return { edit, limit: null };
+        }
+        const entry = this.state.entry(edit.id);
+        const span =
+            entry.planned[0] && plannedSpan(entry, entry.planned[0].id);
+        const clamped = { ...edit };
+        if (edit.from) clamped.from = this.snap(edit.from);
+        if (edit.end) clamped.end = this.snap(edit.end);
+        if (edit.type === 'resize' && !edit.end && span) {
+            const latestStart = this.#step(span.end, -1);
+            if (Temporal.Instant.compare(clamped.from, latestStart) > 0)
+                clamped.from = latestStart;
+        }
+        let limit = null;
+        const startLimit = clamped.from && this.#startLimit(entry, now);
+        if (
+            startLimit &&
+            Temporal.Instant.compare(clamped.from, startLimit.instant) < 0
+        ) {
+            limit = startLimit;
+            clamped.from = this.#snapNotBefore(startLimit.instant);
+        }
+        const start = clamped.from ?? span?.start;
+        if (clamped.end && start) {
+            const earliestEnd = this.#step(start, 1);
+            if (Temporal.Instant.compare(clamped.end, earliestEnd) < 0)
+                clamped.end = earliestEnd;
+        }
+        return { edit: clamped, limit };
+    }
+
+    // The latest of the `from` reference limits and, for an entry with no
+    // done effort, now; a reference wins a tie.
+    #startLimit(entry, now) {
+        const limits = this.#referenceLimits(entry).map(
+            ({ bound, instant }) => ({
+                instant,
+                description: describeBound(bound, this.state.timeZone),
+            }),
+        );
+        if (!hasDoneEffort(entry))
+            limits.push({ instant: now, description: 'now' });
+        return limits.reduce(
+            (latest, limit) =>
+                !latest ||
+                Temporal.Instant.compare(limit.instant, latest.instant) > 0
+                    ? limit
+                    : latest,
+            null,
+        );
+    }
+
+    /** @returns {{ bound: object, instant: Temporal.Instant }[]} */
+    #referenceLimits(entry) {
+        const limits = [];
+        for (const bound of entry.planned[0]?.from ?? []) {
+            if (isFixed(bound)) continue;
+            const target = this.state.entry(bound.ref);
+            const instant = target && resolveReference(target, bound);
+            if (instant) limits.push({ bound, instant });
+        }
+        return limits;
+    }
+
+    // One snap step later (direction 1) or earlier (-1).
+    #step(instant, direction) {
+        const duration =
+            direction < 0 ? this.snapDuration.negated() : this.snapDuration;
+        return this.snap(addDuration(instant, duration, this.state.timeZone));
+    }
+
+    #snapNotBefore(instant) {
+        const snapped = this.snap(instant);
+        return Temporal.Instant.compare(snapped, instant) < 0
+            ? this.#step(snapped, 1)
+            : snapped;
+    }
+
+    /** @returns {object|null} the rejection of an edit malformed or about an unknown entry */
+    #invalid(edit) {
+        const { state } = this;
+        const malformed = malformation(edit);
+        if (malformed) {
+            const ids = isId(edit?.id) ? [edit.id] : [];
+            return reject('invalid-edit', `invalid edit: ${malformed}`, ids);
+        }
+        if (edit.type === 'add') {
+            if (state.entry(edit.entry.id)) {
+                return reject(
+                    'duplicate-entry',
+                    `entry ${edit.entry.id} already exists`,
+                    [edit.entry.id],
+                );
+            }
+        } else if (!state.entry(edit.id)) {
+            return reject('unknown-entry', `unknown entry ${edit.id}`, [
+                edit.id,
+            ]);
+        }
+        return null;
     }
 
     // `previous` is the entry being replaced, null for an addition.
@@ -255,12 +364,8 @@ export class Planner {
     #reposition(entry, start, effort) {
         const { id } = entry;
         const [firstPlanned] = entry.planned;
-        for (const bound of firstPlanned.from) {
-            if (isFixed(bound)) continue;
-            const target = this.state.entry(bound.ref);
-            if (!target) continue;
-            const limit = resolveReference(target, bound);
-            if (limit && Temporal.Instant.compare(start, limit) < 0) {
+        for (const { bound, instant } of this.#referenceLimits(entry)) {
+            if (Temporal.Instant.compare(start, instant) < 0) {
                 return reject(
                     'before-reference',
                     `${id} cannot start before ${describeBound(bound, this.state.timeZone)}`,
