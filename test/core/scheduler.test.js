@@ -1267,6 +1267,21 @@ describe('latestEndSetBy', () => {
         expect(state.entry('A').latestEndSetBy).toEqual({ dependent: 'G' });
     });
 
+    test('an own reference until is named by its bound', () => {
+        const bound = startOf('C', 'P1D');
+        const { state } = run([
+            entry('C', { from: [day('03-10')], effort: 'P1D' }),
+            entry('A', {
+                from: [day('03-01')],
+                effort: 'P1D',
+                until: [day('03-20'), bound],
+            }),
+        ]);
+        expect(state.entry('A').latestEnd).toEqual(day('03-11'));
+        expect(state.entry('A').latestEndSetBy).toEqual({ until: bound });
+        expect(state.entry('A').latestEndSetBy.until).toBe(bound);
+    });
+
     test('is null without a latest end', () => {
         const { state } = run([
             entry('A', { from: [day('03-01')], effort: 'P1D' }),

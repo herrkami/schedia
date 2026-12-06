@@ -160,6 +160,8 @@ function placeForward(state, entry, plannedLimits, now) {
  * starting before now or the previous one's end move forward to start there;
  * last, each done part ends where its remaining effort starts, and a fully
  * done PlannedSlot ends by its latest end and the next PlannedSlot's start.
+ * For slack, a remaining effort starts no earlier than now and the end of
+ * the previous one placed from its own earliest start.
  * @param {{ planned: object, limits: object }[]} plannedLimits
  * @returns {Map<object, { scheduled: object[], problems: object[], remainingEarliestStart?: Temporal.Instant }>}
  */
@@ -181,7 +183,13 @@ function placeBackward(state, entry, plannedLimits, now) {
         nextStart = taken?.[0].start ?? nextStart;
     }
     let previousEnd = now;
+    const remainingEarliestStart = new Map();
+    let earliestStart = now;
     for (const { planned, limits } of placeable) {
+        remainingEarliestStart.set(planned, earliestStart);
+        earliestStart =
+            takeAfter(state, earliestStart, limits.remaining)?.at(-1)?.end ??
+            earliestStart;
         let taken = remainingTaken.get(planned);
         if (!taken) continue;
         if (Temporal.Instant.compare(taken[0].start, previousEnd) < 0) {
@@ -205,7 +213,7 @@ function placeBackward(state, entry, plannedLimits, now) {
         const intervals = joined(doneTaken, taken);
         placements.set(planned, {
             ...taskPlacement(state, entry, planned, intervals, limits.until),
-            remainingEarliestStart: now,
+            remainingEarliestStart: remainingEarliestStart.get(planned),
         });
         nextStart = intervals[0].start;
     }
