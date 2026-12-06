@@ -700,32 +700,16 @@ export default class Grid {
         return s.replaceAll(' ', '_').replaceAll(':', '_').replaceAll('.', '_');
     }
 
-    /**
-     * Bind hover events to highlight shades
-     * Shows the highlight's label on hover with a short delay
-     */
-    bindHighlightLabels() {
-        for (const shade of this.$container.querySelectorAll(
-            '.highlight-shade',
-        )) {
-            const label = this._highlightLabels.get(
-                Number(shade.dataset.highlightIndex),
-            );
-            if (!label) continue;
-            let timeout;
-            shade.onmouseenter = (e) => {
-                timeout = setTimeout(() => {
-                    label.classList.add('show');
-                    label.style.left = (e.offsetX || e.layerX) + 'px';
-                    label.style.top = (e.offsetY || e.layerY) + 'px';
-                }, 300);
-            };
-
-            shade.onmouseleave = () => {
-                clearTimeout(timeout);
-                label.classList.remove('show');
-            };
-        }
+    /** Shows the label of highlight `shade` at `x`, `y`; `null` for `x` hides it. */
+    showHighlightLabel(shade, x, y) {
+        const label = this._highlightLabels.get(
+            Number(shade.dataset.highlightIndex),
+        );
+        if (!label) return;
+        label.classList.toggle('show', x !== null);
+        if (x === null) return;
+        label.style.left = x + 'px';
+        label.style.top = y + 'px';
     }
 
     /**

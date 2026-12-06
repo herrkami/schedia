@@ -7,12 +7,13 @@ tempogatchi is a fork of Frappe Gantt: an ES-module Gantt chart library in vanil
 ```
 spec layer  src/spec/     readable StateSpec / EntrySpec  ⇄  parsed entries
 core        src/core/     State, Planner, Scheduler, snap; headless
-render      src/render/   Chart and its components; knows the core, not the facade
+input       src/input/    pointer and scroll input: drags into edits, hovers, clicks, host events
+render      src/render/   Chart and its components; draws only; knows the core, not the facade
 facade      src/gantt.js  Gantt: options, view modes, controls, host events
 time        src/time/     Temporal helpers and TimeSet; the only importer of temporal-polyfill
 ```
 
-Imports point downward only: `core/` imports `time/`; `spec/` imports `time/` and `core/` (only `DEFAULT_TIME_ZONE`); `render/` imports `time/` and `core/`; `gantt.js` imports all of them. The core never sees strings, only parsed entries (`Temporal.Instant`, `Temporal.Duration`, anchors).
+Imports point downward only: `core/` imports `time/`; `spec/` imports `time/` and `core/` (only `DEFAULT_TIME_ZONE`); `render/` imports `time/` and `core/`; `input/` imports `render/` and through it the rest, and nothing imports `input/` but `gantt.js`; `gantt.js` imports all of them. The core never sees strings, only parsed entries (`Temporal.Instant`, `Temporal.Duration`, anchors).
 
 Vocabulary: an **entry** is one chart row. Its `planned` PlannedSlots are what the user asked for (written by the Planner only); its `scheduled` ScheduledSlots are where it ends up (written by the Scheduler only). Problems are `{ code, message, ids }`; invalid input yields problems, never an exception.
 
@@ -101,12 +102,12 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 #### Chart: visual layer
 
-`Chart({ core, options, config, emit })` owns the DOM container, SVG and its layers, graphical configuration and rendering orchestration. Host events (`click`, `double_click`, `hover`) leave through `emit`. Components take the `Chart` and read entries from `chart.core`.
+`Chart({ core, options, config })` owns the DOM container, SVG and its layers, graphical configuration and rendering orchestration. Components take the `Chart` and read entries from `chart.core`. Render binds no events; `input/` calls its draw methods.
 
 - SVG layers, bottom to top: `grid`, `arrow`, `progress`, `bar`.
 - `refresh(changed)` moves the bars of the changed entries after a core `change`; `render()` rebuilds everything.
 - Date limits (`options.bounds` → `dateLimits.minDate/maxDate`): absolute (`'2024-01-01'`) or relative to the entry extent (`'-2d'` before the earliest start, `'+5d'` after the latest end). `null` means no limits. Today they only clamp which grid elements are drawn, not how far the user can scroll.
-- Scroll handling: `bindBufferScroll` (grid element lifecycle) and `bindScrollEvents` (current major label, adjust button, label auto-move).
+- Scroll upkeep, called by `input/`: `updateBuffer` (grid element lifecycle), `updateCurrentMajorLabel`, `updateAdjust` (shows the adjust button and sets `adjustTargetPx`), `moveLabels`.
 
 #### Viewport: coordinate authority
 
@@ -121,13 +122,21 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 #### Bars
 
-`Bars` owns the collection and drag state and binds drag, resize and progress events. During a drag it calls `core.preview` once per change of the snapped instant (or progress) and draws every previewed entry with `Bar#showPreview(values)` (the real entry with the previewed values over it, its late mark from the preview's `missedLatest`; `null` returns to the real entry), so dependents move along and new lateness shows, measured against the previewed anchor targets; while the preview is clamped, a `.drag-limit` line with a `.drag-limit-label` (the cause's limit by entry names via `describeLimit`) and, for an anchor, a `.cause-link` to the referenced edge stands in the dragged row. On release it sends the previewed edit as one request (`move` / `resize` / `progress`), none if the drag ends where it started, and returns every previewed bar the change did not redraw. `Bar` is purely visual: positions come from Viewport and it never mutates entries.
+`Bars` owns the collection and draws previews and cause links. `showPreview(preview, draggedId)` draws every previewed entry with `Bar#showPreview(values)` (the real entry with the previewed values over it, its late mark from the preview's `missedLatest`; `null` returns to the real entry), so dependents move along and new lateness shows, measured against the previewed anchor targets; while the preview is clamped, a `.drag-limit` line with a `.drag-limit-label` (the cause's limit by entry names via `describeLimit`) and, for an anchor, a `.cause-link` to the referenced edge stands in the dragged row. `endPreview(redrawn)` returns every previewed bar the change did not redraw; `showCause` / `hideCause` draw and remove a `.cause-link`. `Bar` is purely visual: positions come from Viewport and it never mutates entries.
 
-By kind: a task is a bar with progress; a milestone a square rotated into a diamond centred on its instant (no resize handles); a group a thin summary bar (`.group-bar`) with end caps, not draggable. Scheduling marks live in the `.scheduling-marks` group (`slack.js` holds the pure geometry, labels and hover texts; the bar reads `slackOf`, `missedLatestOf` and `overdueEffortOf` from the core, `missedLatestOf` once per draw and passed to `lateOf`, the late label and the hint): a `.slack` group when `slackOf(...).later` is positive, with a `.slack-line` from the bar's end to the window's latest end, a `.slack-tick` there and a `.slack-label` (`+2d slack`, removed when it does not fit the line); the class `critical` on the wrapper when `later` ≤ 0 (outline colour `--g-critical-color`); a `.late` group when the bar ends after the earlier of the window's latest end and the own limit it misses (`lateOf`), with a `.late-shade` from there to the bar's end, a `.late-label` inside it (`1d late`, `visibility: hidden` when it does not fit, shown again while a drag makes room) and a `.late-limit` line at that instant reaching above the bar with a `.late-limit-label` naming the cause by entry names (`by 1d after end of Draft` for an own limit via `describeLimit`, `for Review` for another entry's edge); and an `.overdue-effort` group from the end of the done part to now within the bar (`.overdue-effort-shade`, a label `2d overdue` shown only where it fits and clears the name, hover text `<name> has 2d of remaining effort before now: record progress or move it later.`). Hovering the late mark draws a dashed `.cause-link` from the limit line to the edge that sets it and marks that bar `cause` (`--g-cause-color`). Each mark has a one-sentence hover text. Colours `--g-slack-line-color`, `--g-critical-color`, `--g-late-color`, `--g-overdue-effort-color`. While dragging, the limit line stays and the shade follows the bar's end. Windows are not drawn yet.
+By kind: a task is a bar with progress; a milestone a square rotated into a diamond centred on its instant (no resize handles); a group a thin summary bar (`.group-bar`) with end caps, not draggable. Scheduling marks live in the `.scheduling-marks` group (`slack.js` holds the pure geometry, labels and hover texts; the bar reads `slackOf`, `missedLatestOf` and `overdueEffortOf` from the core, `missedLatestOf` once per draw and passed to `lateOf`, the late label and the hint): a `.slack` group when `slackOf(...).later` is positive, with a `.slack-line` from the bar's end to the window's latest end, a `.slack-tick` there and a `.slack-label` (`+2d slack`, removed when it does not fit the line); the class `critical` on the wrapper when `later` ≤ 0 (outline colour `--g-critical-color`); a `.late` group when the bar ends after the earlier of the window's latest end and the own limit it misses (`lateOf`), with a `.late-shade` from there to the bar's end, a `.late-label` inside it (`1d late`, `visibility: hidden` when it does not fit, shown again while a drag makes room) and a `.late-limit` line at that instant reaching above the bar with a `.late-limit-label` naming the cause by entry names (`by 1d after end of Draft` for an own limit via `describeLimit`, `for Review` for another entry's edge); and an `.overdue-effort` group from the end of the done part to now within the bar (`.overdue-effort-shade`, a label `2d overdue` shown only where it fits and clears the name, hover text `<name> has 2d of remaining effort before now: record progress or move it later.`). Hovering the late mark (`input/`) draws a dashed `.cause-link` from the limit line to the edge that sets it and marks that bar `cause` (`--g-cause-color`). Each mark has a one-sentence hover text. Colours `--g-slack-line-color`, `--g-critical-color`, `--g-late-color`, `--g-overdue-effort-color`. While dragging, the limit line stays and the shade follows the bar's end. Windows are not drawn yet.
 
 #### Arrows, Popup
 
 `Arrows` draws one arrow per `core.anchorPairs()` pair. `Popup` shows entry details; the `popup` option and its action callbacks receive the `Chart`.
+
+### Input: `src/input/`
+
+`bindInput(chart, emit)` binds once per chart, by delegation on the container and SVG, so re-rendered elements need no rebinding. Host events (`click`, `double_click`, `hover`) leave through `emit`.
+
+- `drag.js`: `Drag` holds the drag state (by entry id, so it survives a re-render) and turns presses on bars and handles into edits: `dragEdit(type, entry, position)` (`move` / `resize` / `progress`, null for what the kind does not allow), `core.preview` once per change of the snapped instant (or progress), `bars.showPreview`; on release one `core.request`, none if the drag ends where it started, then `bars.endPreview`. A press released within `DRAG_THRESHOLD_PX` is a click (`isClick`); a double click on a bar dropped less than a second ago opens nothing.
+- `pointer.js`: `Pointer` handles bar hovers (host `hover`, the delayed popup with `popup_on: 'hover'`, the date highlight), clicks (popup with `popup_on: 'click'`, host `click`, `double_click` also on a double tap), late-mark hovers (cause link, not while dragging), grid clicks (unselect) and highlight-shade hovers (label).
+- `scroll.js`: `bindScroll` calls the chart's scroll upkeep and the adjust button's scroll.
 
 ### Facade: `src/gantt.js`
 
@@ -142,13 +151,13 @@ By kind: a task is a bar with progress; a milestone a square rotated into a diam
 
 **Load:** spec → `parseState` (validates; invalid entries skipped with a problem) → `Core.load({ timeZone, timeSets, availability, entries })` (trusts them) → `schedule` → core `change` → the facade holds it (no `chart.refresh` while rebuilding) → `changeViewMode()` renders the chart → the facade emits `change`.
 
-**Edit / drag:** `Bars` previews with `core.preview` → on drop `core.request(edit)` → Planner grants or rejects → granted: `schedule` → `change` (`changed` ids) → facade `chart.refresh(changed)` then emits `change`, or after `add` / `remove` / `update` a full render, then `change`; rejected: `reject` event; the previewed bars return to the State.
+**Edit / drag:** `Drag` (`input/`) previews with `core.preview` → on drop `core.request(edit)` → Planner grants or rejects → granted: `schedule` → `change` (`changed` ids) → facade `chart.refresh(changed)` then emits `change`, or after `add` / `remove` / `update` a full render, then `change`; rejected: `reject` event; the previewed bars return to the State.
 
 **Render:** Chart `setup()` (Viewport, Grid, Bars, Arrows) → `render()`: background → bars → arrows → initial buffer → `grid.renderRange` → now line.
 
 **View mode change:** facade updates `config.view_mode`, step and core snap → `configureChart()` (Viewport scale and anchor, Grid step and formats) → full re-render.
 
-**Scroll:** rAF-throttled `_onBufferScroll` → `viewport.needsBufferUpdate` → `viewport.updateBufferRange` → Grid removes elements outside the new range, renders the left/right deltas, clamped to date limits.
+**Scroll:** `input/` rAF-throttles `chart.updateBuffer` → `viewport.needsBufferUpdate` → `viewport.updateBufferRange` → Grid removes elements outside the new range, renders the left/right deltas, clamped to date limits.
 
 ## Utilities
 
@@ -163,4 +172,4 @@ By kind: a task is a bar with progress; a milestone a square rotated into a diam
 
 ## Build
 
-Vite library build from `src/index.js` (exports `Gantt`, `Core` and the spec functions) → `dist/tempogatchi.es.js`, `dist/tempogatchi.umd.js`, `dist/tempogatchi.css`. ESLint and Prettier on `src/` and `test/`. Vitest unit tests in `test/`; renderer tests in `test/render/*.dom.test.js` run in happy-dom (`// @vitest-environment happy-dom`, helpers in `test/render/dom.js` stub the layout calls it lacks, such as `getBBox`). GitHub Actions (`.github/workflows/ci.yml`) runs lint, format check, tests and build on pushes to `master` and on pull requests.
+Vite library build from `src/index.js` (exports `Gantt`, `Core` and the spec functions) → `dist/tempogatchi.es.js`, `dist/tempogatchi.umd.js`, `dist/tempogatchi.css`. ESLint and Prettier on `src/` and `test/`. Vitest unit tests in `test/`; renderer and input tests in `test/render/*.dom.test.js` and `test/input/*.dom.test.js` run in happy-dom (`// @vitest-environment happy-dom`, helpers in `test/render/dom.js` stub the layout calls it lacks, such as `getBBox`). GitHub Actions (`.github/workflows/ci.yml`) runs lint, format check, tests and build on pushes to `master` and on pull requests.

@@ -1,4 +1,4 @@
-import { $, createSVG, animateSVG } from './svg_utils';
+import { createSVG, animateSVG } from './svg_utils';
 import {
     missedLatestOf,
     overdueEffortOf,
@@ -26,19 +26,6 @@ const GROUP_BAR_HEIGHT_RATIO = 0.3;
 const SLACK_TICK_HALF_HEIGHT = 4;
 const LATE_LIMIT_REACH = 8;
 export const LABEL_GAP = 3;
-
-/** Pointer travel beyond which a press is a drag, not a click. */
-export const DRAG_THRESHOLD_PX = 10;
-
-/** Whether `release` stayed within the drag threshold of `press`. */
-export function isClick(press, release) {
-    if (!press) return false;
-    const travel = Math.hypot(
-        release.clientX - press.clientX,
-        release.clientY - press.clientY,
-    );
-    return travel <= DRAG_THRESHOLD_PX;
-}
 
 /**
  * Swaps the classes `previous` for those in the space-separated `next`.
@@ -88,7 +75,6 @@ export default class Bar {
         this.entry = entry;
         this.row = row;
         this.arrows = [];
-        this.action_completed = false;
 
         this.prepareHelpers();
         this.prepareWrappers();
@@ -154,7 +140,6 @@ export default class Bar {
         );
 
         this.draw();
-        this.bind();
     }
 
     draw() {
@@ -296,6 +281,11 @@ export default class Bar {
             left: this.getX(),
         });
         this.chart.$dateLabelsMinor.prepend(this.$date_highlight);
+    }
+
+    /** Shows or hides the bar's span in the date labels. */
+    showDateHighlight(shown) {
+        this.$date_highlight?.classList.toggle('hide', !shown);
     }
 
     /** Shades the gaps between ScheduledSlots inside the bar. */
@@ -658,11 +648,6 @@ export default class Bar {
             });
             this.handles.push(this.$handle_progress);
         }
-
-        for (const handle of this.handles) {
-            $.on(handle, 'mouseenter', () => handle.classList.add('active'));
-            $.on(handle, 'mouseleave', () => handle.classList.remove('active'));
-        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -864,120 +849,5 @@ export default class Bar {
         for (const arrow of this.arrows) {
             arrow.update();
         }
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Event Binding
-    // ─────────────────────────────────────────────────────────────────────────
-
-    bind() {
-        if (this.entry.display.invalid) return;
-        this.setupClickEvent();
-    }
-
-    setupClickEvent() {
-        $.on(this.group, 'mouseover', (event) => {
-            this.chart.emit('hover', {
-                entry: this.entry,
-                x: event.screenX,
-                y: event.screenY,
-                event,
-            });
-        });
-
-        // Click popup
-        if (this.chart.options.popup_on === 'click') {
-            let press = null;
-            $.on(this.group, 'mousedown', (e) => {
-                press = { clientX: e.clientX, clientY: e.clientY };
-            });
-            $.on(this.group, 'mouseup', (e) => {
-                const wasClick = isClick(press, e);
-                press = null;
-                if (!wasClick) return;
-                const posX = e.offsetX || e.layerX;
-                if (this.$handle_progress) {
-                    const cx = +this.$handle_progress.getAttribute('cx');
-                    if (cx > posX - 1 && cx < posX + 1) return;
-                }
-                this.chart.showPopup({
-                    x: e.offsetX || e.layerX,
-                    y: e.offsetY || e.layerY,
-                    entry: this.entry,
-                    target: this.$bar,
-                });
-            });
-        }
-
-        // Hover popup with delay
-        let timeout;
-        $.on(this.group, 'mouseenter', (e) => {
-            timeout = setTimeout(() => {
-                if (this.chart.options.popup_on === 'hover') {
-                    this.chart.showPopup({
-                        x: e.offsetX || e.layerX,
-                        y: e.offsetY || e.layerY,
-                        entry: this.entry,
-                        target: this.$bar,
-                    });
-                }
-                this.$date_highlight?.classList.remove('hide');
-            }, 200);
-        });
-
-        $.on(this.group, 'mouseleave', () => {
-            clearTimeout(timeout);
-            if (this.chart.options.popup_on === 'hover') {
-                this.chart.popup?.hide?.();
-            }
-            this.$date_highlight?.classList.add('hide');
-        });
-
-        // Click event
-        $.on(this.group, 'click', () => {
-            this.chart.emit('click', { entry: this.entry });
-        });
-
-        // Double click event
-        $.on(this.group, 'dblclick', () => {
-            if (this.action_completed) return;
-            this.group.classList.remove('active');
-            if (this.chart.popup) {
-                this.chart.popup.parent.classList.remove('hide');
-            }
-            this.chart.emit('double_click', { entry: this.entry });
-        });
-
-        // Touch double tap
-        let tapedTwice = false;
-        $.on(this.group, 'touchstart', (e) => {
-            if (!tapedTwice) {
-                tapedTwice = true;
-                setTimeout(() => {
-                    tapedTwice = false;
-                }, 300);
-                return false;
-            }
-            e.preventDefault();
-
-            if (this.action_completed) return;
-            this.group.classList.remove('active');
-            if (this.chart.popup) {
-                this.chart.popup.parent.classList.remove('hide');
-            }
-            this.chart.emit('double_click', { entry: this.entry });
-        });
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Interaction helpers (used by Bars during drags)
-    // ─────────────────────────────────────────────────────────────────────────
-
-    /**
-     * Called when drag/resize action is completed
-     */
-    setActionCompleted() {
-        this.action_completed = true;
-        setTimeout(() => (this.action_completed = false), 1000);
     }
 }

@@ -680,3 +680,13 @@ The arbitration-policies design (`specs/2026-12-06-arbitration-policies-design.m
 
 - Why: the options patched the one-directional phases, and the range model decides conflicts by one named rule (policy A) instead; the overdue-effort part and the rename to late carried over.
 - Rejected: building the options on the old phases first (the work would be thrown away by the window model).
+
+### Input is its own layer
+
+Pointer and scroll handling (drag state, gesture to edit, preview and request, hovers, clicks, host events) live in `src/input/`; `src/render/` draws only and exposes draw methods (`Bars#showPreview`, `showCause`, `Bar#showDateHighlight`, `Grid#showHighlightLabel`, `Chart#updateAdjust`, …). Input may import render; nothing but the facade imports input (pinned by a test). Input binds by delegation on the container and SVG, once per chart.
+
+- Why: render and interaction change for different reasons; a renderer without listeners can be driven by other input (keyboard, touch, tests) and redrawn freely.
+- Consequences: a re-render mid-drag no longer ends the drag (the drag holds the entry id, not the bar); handle hover is CSS `:hover` instead of an `active` class; the never-set `.bar-wrapper.active` style is gone.
+- Rejected: per-bar listeners attached by input after each render (render would have to call back into input, or the facade after every redraw); keeping drag in `Bars` and moving only hovers (the drag is the bulk of the input).
+- Left in render: `Popup` binds the `popup` option's action buttons, as part of the widget the host configures.
+

@@ -519,18 +519,19 @@ describe('dragging previews', () => {
         expect(events).toEqual([]);
     });
 
-    test('a render mid-drag drops the drag and its limit line', () => {
+    test('a render mid-drag drops the limit line; the drag goes on', () => {
         const { gantt, wrapper, events, xOf, barOf, drag } = mountChain();
         const grab = xOf('2026-03-04T12:00');
-        const release = drag(
-            barOf('B'),
-            grab,
-            grab + xOf('2026-03-02T00:00') - xOf('2026-03-04T00:00'),
-        );
+        const pastLimit =
+            grab + xOf('2026-03-02T00:00') - xOf('2026-03-04T00:00');
+        const release = drag(barOf('B'), grab, pastLimit);
         expect(wrapper.querySelector('.drag-limit')).not.toBe(null);
 
         gantt.chart.render();
-        expect(gantt.chart.bars._$dragCause).toBe(null);
+        expect(wrapper.querySelector('.drag-limit')).toBe(null);
+        gantt.chart.$svg.dispatchEvent(pointer('mousemove', grab));
+        gantt.chart.$svg.dispatchEvent(pointer('mousemove', pastLimit));
+        expect(wrapper.querySelector('.drag-limit')).not.toBe(null);
         gantt.chart.$svg.dispatchEvent(pointer('mousemove', grab));
         release();
         expect(events).toEqual([]);

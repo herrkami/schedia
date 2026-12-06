@@ -11,6 +11,7 @@ import {
 } from './spec/index.js';
 
 import Chart from './render/chart';
+import { bindInput } from './input/index.js';
 
 import { DEFAULT_OPTIONS, DEFAULT_VIEW_MODES } from './render/view_modes';
 
@@ -149,7 +150,6 @@ export default class Gantt {
             core: this.core,
             options: this.options,
             config: this.config,
-            emit: (name, payload) => this.#emit(name, payload),
         });
         this.chart.setupWrapper(wrapper);
 
@@ -371,20 +371,7 @@ export default class Gantt {
     }
 
     bindEvents() {
-        const chart = this.chart;
-
-        // Grid click to unselect
-        chart.bindGridClick();
-
-        chart.grid.bindHighlightLabels();
-
-        // Bar drag/resize
-        chart.bars.bindDragEvents(chart.$svg);
-        chart.bars.bindCauseEvents(chart.$svg);
-
-        // Scroll behavior — buffer-managed element lifecycle
-        chart.bindBufferScroll();
-        chart.bindScrollEvents();
+        bindInput(this.chart, (name, payload) => this.#emit(name, payload));
     }
 
     render(skipScrollReset = false) {

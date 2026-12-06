@@ -1,45 +1,12 @@
-import { $, createSVG } from './svg_utils';
-import Bar, { DRAG_THRESHOLD_PX, LABEL_GAP } from './bar';
+import { createSVG } from './svg_utils';
+import Bar, { LABEL_GAP } from './bar';
 import { describeLimit, scheduledEnd, scheduledStart } from '../core/index.js';
-import { progressAt } from './progress.js';
-import { entryNames, lateLimitEdge } from './slack.js';
-
-/** Groups follow their children; milestones have no duration or progress to drag. */
-export function canDrag(type, entry) {
-    if (entry.kind === 'group') return false;
-    return entry.kind !== 'milestone' || type === 'move';
-}
-
-/**
- * The request for a drag to `position`, or null for a drag the entry does not
- * allow. `position` is the progress for `progress`, the snapped new end for
- * `resize-right` and the snapped new start otherwise.
- */
-export function dragEdit(type, entry, position) {
-    if (!canDrag(type, entry)) return null;
-    const { id } = entry;
-    if (type === 'progress') return { type, id, progress: position };
-    if (type === 'move') return { type: 'move', id, from: position };
-    if (type === 'resize-left') return { type: 'resize', id, from: position };
-    return { type: 'resize', id, end: position };
-}
-
-/** Where `edit` puts what a drag moves, comparable to the drag's start. */
-function editPosition(edit) {
-    return edit.progress ?? edit.from ?? edit.end;
-}
-
-/** Instants or progress values. */
-function samePosition(a, b) {
-    return typeof a === 'number' ? a === b : a.equals(b);
-}
+import { entryNames } from './slack.js';
 
 /**
  * Bars - Collection manager for Bar objects
  *
- * Manages bar rendering, lookup, and drag/resize interactions.
- * A drag previews each snapped position with `core.preview` and ends in one
- * core request.
+ * Draws and finds bars, and draws drag previews and cause links.
  */
 export default class Bars {
     /**
@@ -53,7 +20,6 @@ export default class Bars {
 
         this._layer = null;
 
-        this._dragState = null;
         // Ids of the bars drawn from the current preview.
         this._previewed = new Set();
         this._$dragCause = null;
@@ -117,8 +83,7 @@ export default class Bars {
         this._previewed.clear();
         this._$dragCause?.remove();
         this._$dragCause = null;
-        this._dragState = null;
-        this._hideCause();
+        this.hideCause();
     }
 
     /**
@@ -146,152 +111,16 @@ export default class Bars {
     }
 
     // =========================================================================
-    // DRAG/RESIZE EVENT HANDLING
+    // PREVIEW AND CAUSE
     // =========================================================================
 
     /**
-     * Bind drag, resize and progress events to the SVG element
-     * @param {SVGElement} svg - The SVG element to bind events to
+     * Draws the previewed entries and the clamp's cause in the row of the
+     * dragged entry `draggedId`; bars no longer in the preview return to the
+     * State. `null` returns every bar.
      */
-    bindDragEvents(svg) {
-        $.on(svg, 'mousedown', '.bar-wrapper, .handle', (e, element) => {
-            // The slack line catches the pointer only for its hover text.
-            if (e.target.closest('.slack')) return;
-            this._startDrag(e, element);
-        });
-
-        $.on(svg, 'mousemove', (e) => {
-            this._onDragMove(e);
-        });
-
-        $.on(svg, 'mouseup', () => {
-            this._endDrag();
-        });
-
-        // Also end drag if mouse leaves the document
-        document.addEventListener('mouseup', () => {
-            if (this._dragState) {
-                this._endDrag();
-            }
-        });
-    }
-
-    /**
-     * Start a drag, resize or progress drag
-     * @private
-     */
-    _startDrag(e, element) {
-        const { options } = this.chart;
-        const barWrapper = $.closest('.bar-wrapper', element);
-        if (!barWrapper) return;
-
-        const bar = this.get(barWrapper.getAttribute('data-id'));
-        if (!bar) return;
-
-        let type = 'move';
-        if (element.classList.contains('left')) {
-            type = 'resize-left';
-            element.classList.add('visible');
-        } else if (element.classList.contains('right')) {
-            type = 'resize-right';
-            element.classList.add('visible');
-        } else if (element.classList.contains('progress')) {
-            type = 'progress';
-        } else if (options.readonly || options.readonly_dates) {
-            return;
-        }
-        if (!canDrag(type, bar.entry)) return;
-
-        this.chart.hidePopup();
-
-        const { entry } = bar;
-        const startX = {
-            move: bar.getX(),
-            'resize-left': bar.getX(),
-            'resize-right': bar.getX() + bar.getWidth(),
-            progress: bar.$bar_progress?.getEndX(),
-        }[type];
-        // Read like the pointer's positions, so a return to the grab point
-        // matches even for a bar off the snap steps.
-        const start = this._positionAt(
-            { type, scheduled: entry.scheduled },
-            startX,
-        );
-        this._dragState = {
-            type,
-            bar,
-            scheduled: entry.scheduled,
-            pointerX: e.offsetX || e.layerX,
-            startX,
-            start,
-            position: start,
-            edit: null,
-            // A progress drag has no click to tell apart.
-            dragging: type === 'progress',
-        };
-    }
-
-    /**
-     * Previews the edit at the pointer's snapped position, once per change.
-     * @private
-     */
-    _onDragMove(e) {
-        const state = this._dragState;
-        if (!state) return;
-
-        const dx = (e.offsetX || e.layerX) - state.pointerX;
-
-        if (!state.dragging && Math.abs(dx) > DRAG_THRESHOLD_PX) {
-            state.dragging = true;
-        }
-        if (!state.dragging) return;
-
-        this.chart.hidePopup();
-
-        const position = this._positionAt(state, state.startX + dx);
-        if (samePosition(position, state.position)) return;
-        state.position = position;
-
-        if (samePosition(position, state.start)) {
-            state.edit = null;
-            this._showPreview(null);
-            return;
-        }
-        const edit = dragEdit(state.type, state.bar.entry, position);
-        const preview = this.core.preview(edit);
-        if (!preview.granted) {
-            // Sent on release, to report the rejection.
-            state.edit = edit;
-            this._showPreview(null);
-            return;
-        }
-        // Clamped back to its start, the edit changes nothing.
-        state.edit = samePosition(editPosition(preview.edit), state.start)
-            ? null
-            : preview.edit;
-        this._showPreview(preview);
-    }
-
-    /**
-     * The snapped instant at `x` or, for progress, the progress at `x`
-     * along the real ScheduledSlots.
-     * @private
-     */
-    _positionAt({ type, scheduled }, x) {
-        const instant = this.chart.viewport.xToDate(x);
-        if (type !== 'progress') return this.core.snap(instant);
-        const progress = Math.round(progressAt(scheduled, instant));
-        return Math.max(0, Math.min(100, progress));
-    }
-
-    /**
-     * Draws the previewed entries and the clamp's cause; bars no longer in the
-     * preview return to the State. `null` returns every bar.
-     * @private
-     */
-    _showPreview(preview) {
+    showPreview(preview, draggedId) {
         const values = new Map(preview?.entries);
-        const { bar } = this._dragState ?? {};
         if (preview?.edit.type === 'progress') {
             const { id, progress } = preview.edit;
             values.set(id, { ...values.get(id), progress });
@@ -303,7 +132,13 @@ export default class Bars {
             this.get(id)?.showPreview(entryValues);
         }
         this._previewed = new Set(values.keys());
-        this._drawDragCause(preview?.cause, bar);
+        this._drawDragCause(preview?.cause, this.get(draggedId));
+    }
+
+    /** Ends a preview; bars of the `redrawn` ids already show the State. */
+    endPreview(redrawn) {
+        for (const id of redrawn) this._previewed.delete(id);
+        this.showPreview(null);
     }
 
     /**
@@ -315,10 +150,10 @@ export default class Bars {
     _drawDragCause(cause, bar) {
         this._$dragCause?.remove();
         this._$dragCause = null;
-        this._hideCause();
-        if (!cause) return;
+        this.hideCause();
+        if (!cause || !bar) return;
         const x = this.chart.viewport.dateToX(cause.instant);
-        this._showCause(bar, x, {
+        this.showCause(bar, x, {
             id: cause.limit.ref,
             edge: cause.limit.edge,
         });
@@ -348,10 +183,9 @@ export default class Bars {
     /**
      * Links `x` in `bar`'s row to the `edge` of entry `id` with a
      * `.cause-link` line and marks that entry's bar with `cause`.
-     * @private
      */
-    _showCause(bar, x, { id, edge }) {
-        this._hideCause();
+    showCause(bar, x, { id, edge }) {
+        this.hideCause();
         const target = this.get(id);
         const entry = this.core.state.entry(id);
         const instant =
@@ -371,56 +205,10 @@ export default class Bars {
         this._causeBar = target;
     }
 
-    /** @private */
-    _hideCause() {
+    hideCause() {
         this._$cause?.remove();
         this._$cause = null;
         this._causeBar?.group.classList.remove('cause');
         this._causeBar = null;
-    }
-
-    /**
-     * Hovering a late mark links its limit to the entry that sets it.
-     * @param {SVGElement} svg
-     */
-    bindCauseEvents(svg) {
-        $.on(svg, 'mouseover', '.late', (e, late) => {
-            if (this._dragState) return;
-            const id = $.closest('.bar-wrapper', late)?.getAttribute('data-id');
-            const bar = id && this.get(id);
-            const mark = bar?.late;
-            const cause = mark && lateLimitEdge(mark.cause);
-            if (cause)
-                this._showCause(
-                    bar,
-                    this.chart.viewport.dateToX(mark.from),
-                    cause,
-                );
-        });
-        $.on(svg, 'mouseout', '.late', () => {
-            if (!this._dragState) this._hideCause();
-        });
-    }
-
-    /**
-     * Ends the drag with one request for the previewed edit, none if the
-     * drag ends where it started.
-     * @private
-     */
-    _endDrag() {
-        const state = this._dragState;
-        if (!state) return;
-
-        this.chart.$container
-            .querySelector('.visible')
-            ?.classList?.remove?.('visible');
-
-        const { bar, edit } = state;
-        const result = edit && this.core.request(edit);
-        this._dragState = null;
-        // Granted changes are already redrawn through the change event.
-        for (const id of result?.changed ?? []) this._previewed.delete(id);
-        this._showPreview(null);
-        if (result?.granted) bar.setActionCompleted();
     }
 }

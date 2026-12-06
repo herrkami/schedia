@@ -1,4 +1,4 @@
-import { $, createSVG } from './svg_utils';
+import { createSVG } from './svg_utils';
 import {
     parseInstant,
     ensureInstant,
@@ -33,13 +33,11 @@ export default class Chart {
      * @param {Core} deps.core - Source of entries and edits
      * @param {Object} deps.options - Resolved display options
      * @param {Object} deps.config - View mode and step config
-     * @param {Function} deps.emit - (name, payload) forwards host events
      */
-    constructor({ core, options, config, emit }) {
+    constructor({ core, options, config }) {
         this.core = core;
         this.options = options;
         this.config = config;
-        this.emit = emit;
 
         // DOM elements (set up in setupWrapper, the grid and the facade)
         this.$container = null;
@@ -578,6 +576,11 @@ export default class Chart {
         this.popup?.hide();
     }
 
+    /** Shows the last popup again, where it was. */
+    revealPopup() {
+        this.popup?.parent.classList.remove('hide');
+    }
+
     /**
      * Unselect all elements
      */
@@ -590,44 +593,8 @@ export default class Chart {
             .forEach((k) => k.classList.add('hide'));
     }
 
-    /**
-     * Bind click events to grid elements (unselect on click)
-     */
-    bindGridClick() {
-        $.on(
-            this.$container,
-            'click',
-            '.grid-row, .date-labels, .unavailable-shade, .highlight-shade',
-            () => {
-                this.unselectAll();
-                this.hidePopup();
-            },
-        );
-    }
-
-    /**
-     * Bind buffer-aware scroll behavior.
-     * On scroll, checks if the viewport buffer needs updating and tells
-     * Grid to create/remove elements accordingly.
-     * Replaces bindInfiniteScroll().
-     */
-    bindBufferScroll() {
-        let rafId = null;
-
-        $.on(this.$container, 'scroll', () => {
-            if (rafId) return;
-            rafId = requestAnimationFrame(() => {
-                rafId = null;
-                this._onBufferScroll();
-            });
-        });
-    }
-
-    /**
-     * Handle buffer update on scroll.
-     * @private
-     */
-    _onBufferScroll() {
+    /** Draws the grid a scroll moved into the buffer; removes what left it. */
+    updateBuffer() {
         if (!this.viewport.needsBufferUpdate(this.$container)) return;
 
         const { oldRange, newRange } = this.viewport.updateBufferRange(
@@ -676,8 +643,6 @@ export default class Chart {
             }
         }
 
-        this.grid.bindHighlightLabels();
-
         // Update major labels reference (labels may have changed)
         this.majorLabels = Array.from(
             this.$container.querySelectorAll('.label-major'),
@@ -685,91 +650,30 @@ export default class Chart {
     }
 
     /**
-     * Bind scroll event handling (header tracking, adjust button, label movement)
+     * Shows the adjust button towards the bars when they are out of view and
+     * sets `adjustTargetPx`, where the button scrolls to.
      */
-    bindScrollEvents() {
-        let lastScrollLeftPx = 0;
+    updateAdjust() {
+        const { scrollLeft, offsetWidth } = this.$container;
+        const { minBarStartPx, maxBarStartPx, maxBarEndPx } =
+            this.bars.getExtentsPx();
+        this.adjustTargetPx = null;
+        if (scrollLeft > maxBarEndPx + 100) {
+            this.$adjust.innerHTML = '&larr;';
+            this.adjustTargetPx = maxBarStartPx;
+        } else if (scrollLeft + offsetWidth < minBarStartPx - 100) {
+            this.$adjust.innerHTML = '&rarr;';
+            this.adjustTargetPx = minBarStartPx;
+        }
+        this.$adjust.classList.toggle('hide', this.adjustTargetPx === null);
+    }
 
-        $.on(this.$container, 'scroll', (e) => {
-            const scrollLeftPx = e.currentTarget.scrollLeft;
-            const dPx = scrollLeftPx - lastScrollLeftPx;
-
-            // Update current major label highlight
-            const currentDate = this.viewport.xToDate(scrollLeftPx);
-            let currentLabel = this.config.view_mode.major_label(
-                currentDate,
-                null,
-                this.options.language,
-                this.timeZone,
-            );
-            let $el = this.majorLabels.find(
-                (el) => el.textContent === currentLabel,
-            );
-
-            if ($el) {
-                const nextDate = this.viewport.xToDate(
-                    scrollLeftPx + $el.clientWidth,
-                );
-                currentLabel = this.config.view_mode.major_label(
-                    nextDate,
-                    null,
-                    this.options.language,
-                    this.timeZone,
-                );
-                $el = this.majorLabels.find(
-                    (el) => el.textContent === currentLabel,
-                );
-            }
-
-            if ($el && $el !== this.$current) {
-                if (this.$current) {
-                    this.$current.classList.remove('current-major');
-                }
-                $el.classList.add('current-major');
-                this.$current = $el;
-            }
-
-            lastScrollLeftPx = scrollLeftPx;
-
-            // Update adjust button visibility
-            const { minBarStartPx, maxBarStartPx, maxBarEndPx } =
-                this.bars.getExtentsPx();
-
-            if (scrollLeftPx > maxBarEndPx + 100) {
-                this.$adjust.innerHTML = '&larr;';
-                this.$adjust.classList.remove('hide');
-                this.$adjust.onclick = () => {
-                    this.$container.scrollTo({
-                        left: maxBarStartPx,
-                        behavior: 'smooth',
-                    });
-                };
-            } else if (
-                scrollLeftPx + e.currentTarget.offsetWidth <
-                minBarStartPx - 100
-            ) {
-                this.$adjust.innerHTML = '&rarr;';
-                this.$adjust.classList.remove('hide');
-                this.$adjust.onclick = () => {
-                    this.$container.scrollTo({
-                        left: minBarStartPx,
-                        behavior: 'smooth',
-                    });
-                };
-            } else {
-                this.$adjust.classList.add('hide');
-            }
-
-            // Auto-move labels on scroll
-            if (dPx && this.options.auto_move_label) {
-                for (const bar of this.bars.getAll()) {
-                    bar.updateLabelPositionOnHorizontalScroll({
-                        x: dPx,
-                        sx: scrollLeftPx,
-                    });
-                }
-            }
-        });
+    /** Keeps bar labels in view after a horizontal scroll by `dPx`. */
+    moveLabels(dPx) {
+        if (!dPx || !this.options.auto_move_label) return;
+        const sx = this.$container.scrollLeft;
+        for (const bar of this.bars.getAll())
+            bar.updateLabelPositionOnHorizontalScroll({ x: dPx, sx });
     }
 
     /**

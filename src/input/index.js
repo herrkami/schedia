@@ -1,0 +1,15 @@
+import Drag from './drag.js';
+import Pointer from './pointer.js';
+import { bindScroll } from './scroll.js';
+
+/**
+ * Binds all pointer and scroll input of `chart`, once per chart.
+ * @param {Chart} chart
+ * @param {Function} emit - (name, payload) forwards host events
+ */
+export function bindInput(chart, emit) {
+    const drag = new Drag(chart);
+    drag.bind(chart.$svg);
+    new Pointer(chart, drag, emit).bind(chart.$container);
+    bindScroll(chart);
+}

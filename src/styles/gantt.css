@@ -328,7 +328,7 @@
         fill: var(--g-handle-color);
         opacity: 0;
         transition: opacity 0.3s ease;
-        &.active,
+        &:hover,
         &.visible {
             cursor: ew-resize;
             opacity: 1;
@@ -357,8 +357,7 @@
             }
         }
 
-        &:hover,
-        &.active {
+        &:hover {
             .bar {
                 fill: color-mix(in srgb, var(--g-bar-color) 95%, white);
             }
