@@ -2,8 +2,11 @@ import {
     Temporal,
     addDuration,
     addNanoseconds,
+    durationNanoseconds,
+    exactDuration,
     isExactDuration,
     nanosecondsBetween,
+    nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { effortSplit } from './progress.js';
 import { resolveReference } from './propagators.js';
@@ -19,6 +22,8 @@ const reject = (code, message, ids) => ({
 const grant = (...ids) => ({ granted: true, changed: new Set(ids) });
 
 const isFixed = (bound) => bound instanceof Temporal.Instant;
+const exactNanoseconds = (duration) =>
+    durationNanoseconds(exactDuration(duration));
 const isId = (value) => typeof value === 'string' && value !== '';
 const isPlannedSlot = (value) =>
     Array.isArray(value?.from) &&
@@ -295,6 +300,14 @@ export class Planner {
         return grant(entry.id);
     }
 
+    /** @returns {bigint} available nanoseconds from `from` to `to`, negative when reversed */
+    #availableBetween(from, to) {
+        const { availability } = this.state;
+        return Temporal.Instant.compare(from, to) <= 0
+            ? exactNanoseconds(availability.measure(from, to))
+            : -exactNanoseconds(availability.measure(to, from));
+    }
+
     #nonPositive(id) {
         return reject('non-positive-effort', `${id} needs a positive effort`, [
             id,
@@ -383,10 +396,11 @@ export class Planner {
         return grant(id);
     }
 
-    // Sets planned[0] to the available time between the new start and end;
-    // the given instants are snapped. The dragged edge moves: an entry placed
-    // as late as possible keeps no `from` and takes a new end as its fixed
-    // `until`.
+    // Changes planned[0]'s effort by the available time each dragged edge
+    // travels, not by the span: a started task's span may hold a gap before
+    // now. Without a span, the effort is the available time between the
+    // edges. The given instants are snapped. An entry placed as late as
+    // possible keeps no `from` and takes a new end as its fixed `until`.
     #resize(entry, { id, from, end }) {
         if (entry.kind !== 'task') {
             return reject(
@@ -408,7 +422,13 @@ export class Planner {
         // Defaults come from the schedule and stay as they are.
         const newStart = from ? this.snap(from) : span.start;
         const newEnd = end ? this.snap(end) : span.end;
-        const effort = this.state.availability.measure(newStart, newEnd);
+        const effort = span
+            ? nanosecondsToDuration(
+                  exactNanoseconds(firstPlanned.effort) +
+                      this.#availableBetween(newStart, span.start) +
+                      this.#availableBetween(span.end, newEnd),
+              )
+            : this.state.availability.measure(newStart, newEnd);
         if (effort.sign <= 0) return this.#nonPositive(id);
         if (firstPlanned.from.length === 0) {
             const until = end

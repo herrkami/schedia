@@ -381,6 +381,48 @@ describe('Core resize snap', () => {
         expect(formatState(core.state).entries[0].effort).toBe('1d');
     });
 
+    describe('a started task with a gap before now', () => {
+        // Done 03-01..03-03, remaining 03-11..03-13.
+        function startedSetup() {
+            const core = new Core({
+                now: Temporal.Instant.from('2026-03-11T00:00Z'),
+            });
+            core.load({
+                entries: [
+                    entry({
+                        id: 'T',
+                        from: '2026-03-01',
+                        effort: '4d',
+                        progress: 50,
+                    }),
+                ],
+            });
+            return core;
+        }
+        const effortOf = (core) => formatState(core.state).entries[0].effort;
+
+        test('a resize of the end adds only its travel to the effort', () => {
+            const core = startedSetup();
+            core.request({
+                type: 'resize',
+                id: 'T',
+                end: Temporal.Instant.from('2026-03-14T00:00:00Z'),
+            });
+            expect(effortOf(core)).toBe('5d');
+        });
+
+        test('a resize of the start adds only its travel to the effort', () => {
+            const core = startedSetup();
+            core.request({
+                type: 'resize',
+                id: 'T',
+                from: Temporal.Instant.from('2026-02-28T00:00:00Z'),
+            });
+            expect(effortOf(core)).toBe('5d');
+            expect(startOf(core, 'T')).toBe('2026-02-28T00:00:00Z');
+        });
+    });
+
     test('a resize that snaps to zero effort is rejected', () => {
         const { core } = setup();
         const result = core.request({

@@ -258,6 +258,34 @@ describe('dragging previews', () => {
         expect(events).toEqual([]);
     });
 
+    test('a started task resized at its start keeps its gap out of the effort', () => {
+        // Done 03-01..03-03, remaining 03-11..03-13.
+        const started = {
+            timeZone: 'UTC',
+            entries: [
+                { id: 'T', from: '2026-03-01', effort: '4d', progress: 50 },
+            ],
+        };
+        const { wrapper, gantt, xOf, barOf, drag } = mountChain(started, {
+            now: '2026-03-11',
+        });
+        const handle = wrapper.querySelector(
+            '.bar-wrapper[data-id="T"] .handle.left',
+        );
+        const release = drag(
+            handle,
+            xOf('2026-03-01T00:00'),
+            xOf('2026-02-28T00:00'),
+        );
+
+        expect(barOf('T').getX()).toBeCloseTo(xOf('2026-02-28T00:00'));
+        // 5d at 50 %: the remaining effort grows by half the travel.
+        expect(barOf('T').getEndX()).toBeCloseTo(xOf('2026-03-13T12:00'));
+        release();
+
+        expect(gantt.getState().entries[0].effort).toBe('5d');
+    });
+
     test('dependents move along before release', () => {
         const { wrapper, events, xOf, barOf, startOf, drag } = mountChain();
         const handle = wrapper.querySelector(

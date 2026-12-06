@@ -43,7 +43,7 @@ Converts between the readable, JSON-safe form and parsed entries.
         - `progress { id, progress }`: a finite number, clamped to 0-100
         - `add { entry }`, `update { id, entry }`: parsed entries; `update` cannot change the id
         - `remove { id }`: also drops the references to the removed entry from its dependents
-    - `move` and `resize` snap `from`; `resize` also snaps `end` and sets `planned[0].effort` to `availability.measure(from, to)`.
+    - `move` and `resize` snap `from`; `resize` also snaps `end` and changes `planned[0].effort` by the available time each given edge travels from the scheduled span (`availability.measure(from, end)` without a span).
     - By kind: `move` rewrites the fixed `from`; an entry without `from` (placed as late as possible) gets a fixed `until` at the new start plus its current scheduled span instead, a milestone without `from` one at the new instant. Milestones cannot be resized; groups can be neither moved nor resized (`invalid-edit`).
     - `snap(instant)` rounds to `snapDuration` (`setSnap`).
 

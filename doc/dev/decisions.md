@@ -432,10 +432,11 @@ An entry with `from` bounds of which none resolves (unknown, cyclic, non-exact o
 
 `move` rewrites the fixed `from` of an entry with `from`. An entry without `from` is moved through a fixed `until` at the new start plus its current elapsed scheduled span (start to end of `planned[0]`'s ScheduledSlots), added if none exists; a milestone without `from` gets its fixed `until` at the new instant. Milestones cannot be resized; groups can be neither moved nor resized (`invalid-edit`). `before-reference` compares with the resolved reference including its offset and names it so (`B cannot start before A.end + 1d`).
 
-`resize` of an entry without `from` keeps it without `from`: a new end becomes its fixed `until` (at the snapped end) and the effort the available time from the start (given or current) to that end; a new start alone changes only the effort (available time from it to the current end), the `until` stays.
+`resize` changes `planned[0]`'s effort by the available time each dragged edge travels from its scheduled position (negative when it shrinks the bar); without a scheduled span, the effort is the available time between the given edges. An entry without `from` stays without `from`: a new end becomes its fixed `until` (at the snapped end); a new start alone changes only the effort, the `until` stays.
 
-- Why: an entry placed as late as possible is positioned by its `until`, so that is what a drag must change; keeping the elapsed span makes the bar land where it was dropped. In a resize, the dragged edge moves and the other stays. A group follows its children.
-- Rejected: none discussed.
+- Why: an entry placed as late as possible is positioned by its `until`, so that is what a drag must change; keeping the elapsed span makes the bar land where it was dropped. In a resize, the dragged edge moves and the other stays. A group follows its children. Measuring the travel, not the span, keeps the gap between a started task's done part and now out of its effort.
+- Ruling: progress stays a percentage, so a resize rescales the done effort with the total: at 50 %, one more day of effort adds half a day of done and half a day of remaining effort, and the right edge of a started task moves by the remaining share of the drag.
+- Rejected: measuring the span from start to end (counted the gap before now as effort); keeping the done effort fixed by rewriting progress (progress is a value set by hand, spec section 1).
 
 ### Milestones are rotated rects, groups thin bars with caps
 
