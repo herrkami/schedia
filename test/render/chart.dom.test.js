@@ -63,13 +63,52 @@ describe('option now', () => {
         expect(startOf(gantt)).toBe('2026-03-10T00:00:00Z');
     });
 
-    test('an invalid value is a problem, not an exception', () => {
+    // Without entries, nothing depends on the clock that these fall back to.
+    const empty = { timeZone: 'UTC', entries: [] };
+
+    test('an invalid value is a problem and the clock, not an exception', () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        mountGantt(task, { now: 'soon' });
+        const { gantt } = mountGantt(empty, { now: 'soon' });
         expect(warn).toHaveBeenCalledWith(
             'now: invalid value soon',
             expect.objectContaining({ code: 'invalid-option' }),
         );
+        expect(gantt.core.state.now).toBe(null);
+        warn.mockRestore();
+    });
+
+    test('null is the clock, without a problem', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { gantt } = mountGantt(empty, { now: null });
+        expect(warn).not.toHaveBeenCalled();
+        expect(gantt.core.state.now).toBe(null);
+        warn.mockRestore();
+    });
+
+    test('updateOptions applies now and reports the change', () => {
+        const { gantt } = mountGantt(task);
+        const changes = [];
+        gantt.on('change', (change) => changes.push(change));
+        gantt.updateOptions({ now: '2026-03-10' });
+        expect(startOf(gantt)).toBe('2026-03-10T00:00:00Z');
+        expect(changes).toHaveLength(1);
+        expect([...changes[0].changed]).toEqual(['T']);
+    });
+
+    test('an invalid now in updateOptions returns to the clock', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { gantt } = mountGantt(empty);
+        const changes = [];
+        gantt.on('change', (change) => changes.push(change));
+        gantt.updateOptions({ now: 'soon' });
+        expect(gantt.core.state.now).toBe(null);
+        expect(changes[0].problems).toEqual([
+            {
+                code: 'invalid-option',
+                message: 'now: invalid value soon',
+                ids: [],
+            },
+        ]);
         warn.mockRestore();
     });
 });

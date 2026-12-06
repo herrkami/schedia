@@ -423,8 +423,8 @@ function scheduleForward(state, sequence, problems, now) {
 /**
  * Phase 2, in reverse reference order: each PlannedSlot's latest end
  * including the limits its dependents impose, and the latest start of its
- * remaining effort. Without `from`, a PlannedSlot must also end by the next
- * one's latest start.
+ * remaining effort. A PlannedSlot must also end by the next one's latest
+ * start.
  */
 function propagateBackward(state, { order, members, blocked }, timing) {
     const { availability, timeZone } = state;
@@ -468,25 +468,18 @@ function propagateBackward(state, { order, members, blocked }, timing) {
                 if (!passed) continue;
                 for (const bound of references(planned.until))
                     impose(bound, passed);
-            } else if (planned.from.length > 0) {
-                plannedTiming.latestStart = latestStart(
-                    plannedTiming.remaining,
-                    plannedTiming.latestEnd,
-                    availability,
-                    timeZone,
-                );
-                if (!plannedTiming.latestStart) continue;
-                for (const bound of references(planned.from))
-                    impose(bound, plannedTiming.latestStart);
-            } else {
-                plannedTiming.latestStart = latestStart(
-                    plannedTiming.remaining,
-                    earliestOf([plannedTiming.latestEnd, nextLatestStart]),
-                    availability,
-                    timeZone,
-                );
-                nextLatestStart = plannedTiming.latestStart ?? nextLatestStart;
+                continue;
             }
+            plannedTiming.latestStart = latestStart(
+                plannedTiming.remaining,
+                earliestOf([plannedTiming.latestEnd, nextLatestStart]),
+                availability,
+                timeZone,
+            );
+            if (!plannedTiming.latestStart) continue;
+            nextLatestStart = plannedTiming.latestStart;
+            for (const bound of references(planned.from))
+                impose(bound, plannedTiming.latestStart);
         }
     }
 }

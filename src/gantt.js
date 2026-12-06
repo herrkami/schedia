@@ -101,6 +101,25 @@ function parseEditValues(edit, timeZone) {
     return { edit: { ...edit, ...parsed } };
 }
 
+/**
+ * The option `now`: an Instant or a time string in `timeZone`; null, or a
+ * value that does not parse (with a problem), means the clock.
+ * @returns {{ instant: Temporal.Instant | null, problem?: object }}
+ */
+function parseNow(now, timeZone) {
+    if (now === null) return { instant: null };
+    const instant = parseTime(now, timeZone);
+    if (instant) return { instant };
+    return {
+        instant: null,
+        problem: {
+            code: 'invalid-option',
+            message: `now: invalid value ${now}`,
+            ids: [],
+        },
+    };
+}
+
 /** Provisional facade: owns the core, the chart, options and view modes. */
 export default class Gantt {
     #events = new Emitter();
@@ -189,26 +208,37 @@ export default class Gantt {
         this.setupOptions({ ...this.original_options, ...options });
         this.chart.options = this.options;
         this.chart.config = this.config;
+        if (options && 'now' in options) this.#setNow(options.now);
         this.changeViewMode(undefined, true);
+        this.#emitPendingChange();
     }
 
-    /** @param now an Instant or a time string in the State's time zone */
+    // Holds the change for the full render that follows.
+    #setNow(now) {
+        const { instant, problem } = parseNow(now, this.core.state.timeZone);
+        if (problem) console.warn(problem.message, problem);
+        this.#rebuilding = true;
+        try {
+            this.#loadProblems = problem ? [problem] : [];
+            this.core.setNow(instant);
+        } finally {
+            this.#rebuilding = false;
+        }
+    }
+
+    /** @param now the option `now`, see `parseNow`; undefined keeps now */
     #load(stateSpec, now) {
         const { timeZone, timeSets, availability, entries, problems } =
             parseState(stateSpec);
-        const nowInstant = now === undefined ? null : parseTime(now, timeZone);
-        if (now !== undefined && !nowInstant) {
-            problems.push({
-                code: 'invalid-option',
-                message: `now: invalid value ${now}`,
-                ids: [],
-            });
-        }
+        const parsedNow = now === undefined ? null : parseNow(now, timeZone);
+        if (parsedNow?.problem) problems.push(parsedNow.problem);
         for (const problem of problems) console.warn(problem.message, problem);
         this.#rebuilding = true;
         let scheduled;
         try {
-            if (nowInstant) this.core.setNow(nowInstant);
+            // Before the load problems are set, so that setNow's change does
+            // not take them.
+            if (parsedNow) this.core.setNow(parsedNow.instant);
             this.#loadProblems = problems;
             scheduled = this.core.load({
                 timeZone,

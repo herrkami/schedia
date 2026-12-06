@@ -1190,6 +1190,24 @@ describe('schedule from now', () => {
             expect(slackOf(state, 'X')).toBe('P2D');
         });
 
+        test('with from, a PlannedSlot ends by the next one latest start', () => {
+            const { state } = runAt([
+                entry('A', { from: [day('03-01')] }),
+                twoPlanned('X', [
+                    { effort: 'P1D', from: [endOf('A')] },
+                    {
+                        effort: 'P1D',
+                        from: [day('03-01')],
+                        until: [day('03-10')],
+                    },
+                ]),
+            ]);
+            // X#1 starts by 03-09, so X#0 by 03-08 and A ends by 03-08
+            expect(state.entry('A').latestEnd).toEqual(day('03-08'));
+            // A: from now (03-05) to its latest start 03-07
+            expect(slackOf(state, 'A')).toBe('P2D');
+        });
+
         test('slack without from ends by the next PlannedSlot latest start', () => {
             const { state } = runAt([
                 twoPlanned('X', [

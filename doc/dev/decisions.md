@@ -414,7 +414,7 @@ An entry with `from` bounds of which none resolves (unknown, cyclic, non-exact o
 
 - A done part and the remaining effort that touch form one ScheduledSlot, as one `take` would give; a gap between them is an ordinary gap.
 - Without `from`, remaining efforts are placed backwards from the latest end, last to first; those starting before now or the previous PlannedSlot's end then move forward to start there, so the PlannedSlots stay in order and do not overlap. Each is `late` against its own `until` bounds.
-- In the backward pass a PlannedSlot without `from` ends by the next one's latest start; for slack, a PlannedSlot with `from` starts no earlier than the previous one's end.
+- In the backward pass a PlannedSlot ends by the next one's latest start; for slack, a PlannedSlot with `from` starts no earlier than the previous one's end.
 - The facade option `now` that does not parse is the load problem `invalid-option`; the chart then uses the clock.
 - Why: the chart should say what is left to do and whether it still fits; the refinement step brings now forward without step 4's preferences.
 - Rejected: placing each remaining effort without `from` at now on its own (PlannedSlots of one entry would overlap); keeping the done part as its own ScheduledSlot when it touches the remaining effort (no visible difference, and it would change every started bar).
