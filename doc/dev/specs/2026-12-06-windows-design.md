@@ -30,7 +30,8 @@ Terms (replace the old ones in `architecture.md`):
 - **window**: per edge, the earliest and latest instant all limits allow.
 - **cause**: what sets one side of a window: an own limit or another entry's edge.
 - **conflict**: limits that leave a window empty; named by the limits involved.
-- Unchanged: entry, PlannedSlot, ScheduledSlot, effort, done effort, remaining effort, slack, critical, now, preview, availability, TimeSet. New from the dropped arbitration step: **overdue effort** (remaining effort scheduled before now).
+- **slack**: `earlier` / `later`, the distance from the scheduled edges to the window's earliest start and latest end.
+- Unchanged: entry, PlannedSlot, ScheduledSlot, effort, done effort, remaining effort, critical, now, preview, availability, TimeSet. New from the dropped arbitration step: **overdue effort** (remaining effort scheduled before now).
 - Retired: bound, reference (as a term for a limit), offset, `from`, `until`, `latestEndSetBy`, `movesWith`, limit as the Planner's name for a drag stop (becomes the drag's **cause**).
 
 ## Plan data
@@ -111,11 +112,16 @@ Placement problems:
 
 ## Entry outputs (written by the scheduler, not in the spec)
 
+Only two: everything else derives from them.
+
 - `scheduled` as today.
 - `window`: `{ start: { earliest, latest, earliestCause, latestCause }, end: { … } }` for the entry (its first PlannedSlot's start, its last one's end). Instants or `null`.
-- `slack`: available time from the scheduled end to `window.end.latest`; negative when reversed; elapsed time for milestones; `null` without a latest, for groups, for cycle members, and for unplaced entries.
-- `overdueEffort`: Duration or `null`.
-- `latestEnd`, `latestEndSetBy` are removed; render reads `window.end.latest` and `window.end.latestCause`.
+- `latestEnd`, `latestEndSetBy`, `slack` (as a stored field) are removed.
+
+Derived by core helpers (exported from `core/index.js`):
+
+- `slackOf(state, entry) → { earlier, later }`, Durations or `null`, measured in available time (elapsed time for milestones): `earlier` from `window.start.earliest` to the scheduled start, `later` from the scheduled end to `window.end.latest`; negative when reversed. `null` for a missing window side, groups, cycle members and unplaced entries. **Critical** means `later` ≤ 0. Slack in the broad sense is the window itself.
+- `overdueEffortOf(state, entry) → Duration | null`: remaining effort scheduled before now (`Core#now()`), from `scheduled`, `progress` and now.
 
 ## Problems
 
@@ -138,7 +144,7 @@ Placement problems:
 
 ## Render
 
-- Reads `window.end.latest`, `window.end.latestCause`, `slack`, `overdueEffort`.
+- Reads `window` and the helpers `slackOf` and `overdueEffortOf`. The slack label stays `+2d slack` (from `slack.later`).
 - Labels by entry names via `describeLimit(limit, timeZone, nameOf)`: `1d after end of Draft`, `1d before start of Launch`, `end of Draft`, a date. The late bound label reads `by 1d before start of Launch` for an own limit and `for Review` for another entry's edge.
 - Render's "overdue" mark (ends after its latest end) is renamed **late**: classes, helpers and theme variables. The overdue-effort mark is new: from the end of the done part to now, label `2d overdue`, hint `<name> has 2d of remaining effort before now: record progress or move it later.`
 - No window drawing yet (project 2).
