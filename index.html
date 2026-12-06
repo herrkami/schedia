@@ -2,797 +2,257 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
-        <title>Simple Gantt</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>tempogatchi</title>
         <link rel="icon" href="data:," />
         <link rel="stylesheet" href="dist/tempogatchi.css" />
-        <link
-            href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css"
-            rel="stylesheet"
-            integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN"
-            crossorigin="anonymous"
-        />
         <style>
-            .container {
-                width: 90%;
+            :root {
+                color-scheme: light dark;
+            }
+
+            body {
+                font-family: system-ui, sans-serif;
+                margin: 0;
+                padding: 0 1rem;
+            }
+
+            main {
+                max-width: 1100px;
                 margin: 0 auto;
             }
 
+            h1 {
+                text-align: center;
+                padding-top: 1.5rem;
+            }
+
+            section {
+                margin: 3rem 0;
+            }
+
+            section p {
+                margin: 0.25rem 0 1rem;
+                max-width: 70ch;
+            }
+
             .chart {
-                border: 1px dotted black;
+                border: 1px dotted currentColor;
                 border-radius: 4px;
                 height: fit-content;
-            }
-
-            .chart.active {
-                filter: drop-shadow(1px 1px 4px rgba(0, 0, 0, 0.6));
-                border: unset;
-            }
-
-            small {
-                font-size: 0.775em;
             }
         </style>
     </head>
     <body>
-        <div class="container">
-            <h1 class="text-center pt-3 pb-2 font-serif">Frappe Gantt</h1>
-            <hr />
-            <div class="row my-5">
-                <div class="col-md-3 px-5 py-1">
-                    <h3 class="text-center">Set edit access</h3>
-                    <p>
-                        Easy make sure your employees change <em>only</em> what
-                        they need to.
-                    </p>
-                    <div class="form-check form-switch">
-                        <input
-                            class="form-check-input"
-                            type="checkbox"
-                            role="switch"
-                            id="mutable-general"
-                            checked
-                        />
-                        <label class="form-check-label" for="mutable-general"
-                            >Editable</label
-                        >
-                    </div>
-                    <div class="form-check form-switch">
-                        <input
-                            class="form-check-input"
-                            type="checkbox"
-                            role="switch"
-                            id="mutable-progress"
-                            checked
-                        />
-                        <label class="form-check-label" for="mutable-general"
-                            >Progress editable</label
-                        >
-                    </div>
-                    <div class="form-check form-switch">
-                        <input
-                            class="form-check-input"
-                            type="checkbox"
-                            role="switch"
-                            id="mutable-dates"
-                            checked
-                        />
-                        <label class="form-check-label" for="mutable-general"
-                            >Dates editable</label
-                        >
-                    </div>
-                </div>
-
-                <div class="chart col-md-9" id="mutability"></div>
-            </div>
-            <div class="row my-5">
-                <div class="chart col-md-9" id="sideheader"></div>
-                <div class="col-md-3 px-5 py-1">
-                    <h3 class="text-center">Versatile Actions</h3>
-                    <p>
-                        Change the view mode, or scroll to today, or add
-                        anything you like <sup>β</sup>.
-                    </p>
-                    <div class="form-check form-switch">
-                        <input
-                            class="form-check-input"
-                            type="checkbox"
-                            role="switch"
-                            id="toggle-today"
-                            checked
-                        />
-                        <label class="form-check-label" for="mutable-general"
-                            >Scroll to Today</label
-                        >
-                    </div>
-                    <div class="form-check form-switch">
-                        <input
-                            class="form-check-input"
-                            type="checkbox"
-                            role="switch"
-                            id="toggle-view-mode"
-                            checked
-                        />
-                        <label class="form-check-label" for="mutable-general"
-                            >Change View Mode</label
-                        >
-                    </div>
-                </div>
-            </div>
-
-            <div class="row my-5">
-                <div class="col-md-3 px-5 py-1">
-                    <h3 class="text-center">Mark Holidays</h3>
-                    <p>
-                        Be it public holidays, company milestones, or just
-                        weekends, you can see it all.
-                    </p>
-                    <div class="form-check form-switch">
-                        <input
-                            class="form-check-input"
-                            type="checkbox"
-                            role="switch"
-                            id="toggle-weekends"
-                        />
-                        <label class="form-check-label" for="toggle-weekends"
-                            >Show weekends</label
-                        >
-                    </div>
-                    <div class="form-check form-switch">
-                        <input
-                            class="form-check-input"
-                            type="checkbox"
-                            role="switch"
-                            id="custom-weekends"
-                        />
-                        <label class="form-check-label" for="custom-weekends"
-                            >Custom weekends</label
-                        >
-                    </div>
-                </div>
-                <div class="chart col-md-9" id="holidays"></div>
-            </div>
-
-            <div class="row my-5">
-                <div class="col-md-3 px-5 py-1">
-                    <h3 class="text-center">
-                        ...or count only <em>available</em> time
-                    </h3>
-                    <p>
-                        Weekends and holidays are unavailable: bars skip them
-                        and their shaded gaps stay visible.
-                    </p>
-                    <div class="form-check form-switch">
-                        <input
-                            class="form-check-input"
-                            type="checkbox"
-                            role="switch"
-                            id="exclude-weekends"
-                            checked
-                        />
-                        <label class="form-check-label" for="exclude-weekends"
-                            >Exclude weekends</label
-                        >
-                    </div>
-                </div>
-                <div class="chart col-md-9" id="availability"></div>
-            </div>
-            <div class="row my-5">
-                <div class="chart col-md-9" id="propagation"></div>
-                <div class="col-md-3 px-5 py-1">
-                    <h3 class="text-center">See what pushes delivery late</h3>
-                    <p>
-                        <code>from</code> is the earliest start,
-                        <code>until</code> the latest end, fixed or a reference
-                        with an offset (<code>'M.start - 1d'</code>). A line
-                        after a bar shows its slack; critical bars are outlined,
-                        late ones marked <strong>!</strong>.
-                    </p>
-                </div>
-            </div>
-            <div class="row my-4">
-                <div class="col-md-9 chart" id="styling"></div>
-                <div class="col-md-3 px-4">
-                    <h3 class="text-center">Control the styles completely.</h3>
-                    <strong>Modify Grid</strong>
-                    <div class="input-group row">
-                        <label
-                            for="grid-height"
-                            class="form-label col-sm-5 col-form-label"
-                            ><small>Grid Height:</small></label
-                        >
-                        <div class="col-sm-7">
-                            <input
-                                id="grid-height"
-                                class="form-range align-items-end"
-                                type="range"
-                                min="150"
-                                max="600"
-                                value="300"
-                            />
-                        </div>
-                    </div>
-                    <div class="input-group row">
-                        <label
-                            for="padding"
-                            class="form-label col-sm-5 col-form-label"
-                            ><small>Padding:</small></label
-                        >
-                        <div class="col-sm-7">
-                            <input
-                                id="padding"
-                                class="form-range align-items-end"
-                                type="range"
-                                min="3"
-                                max="50"
-                                value="18"
-                            />
-                        </div>
-                    </div>
-                    <div class="input-group row">
-                        <label
-                            for="column-width"
-                            class="form-label col-sm-5 col-form-label"
-                            ><small>Column Width:</small></label
-                        >
-                        <div class="col-sm-7">
-                            <input
-                                id="column-width"
-                                class="form-range align-items-end"
-                                type="range"
-                                min="30"
-                                max="70"
-                                value="30"
-                            />
-                        </div>
-                    </div>
-                    <div class="pt-3">
-                        <strong>Modify Bar</strong>
-                    </div>
-                    <div class="input-group row">
-                        <label
-                            for="bar-height"
-                            class="form-label col-sm-5 col-form-label"
-                            ><small>Height:</small></label
-                        >
-                        <div class="col-sm-7">
-                            <input
-                                id="bar-height"
-                                class="form-range align-items-end"
-                                type="range"
-                                min="10"
-                                max="100"
-                                value="30"
-                            />
-                        </div>
-                    </div>
-                    <div class="input-group row">
-                        <label
-                            for="bar-radius"
-                            class="form-label col-sm-5 col-form-label"
-                            ><small>Radius:</small></label
-                        >
-                        <div class="col-sm-7">
-                            <input
-                                id="bar-radius"
-                                class="form-range align-items-end"
-                                type="range"
-                                min="1"
-                                max="50"
-                                value="3"
-                            />
-                        </div>
-                    </div>
-                    <div class="input-group row">
-                        <label
-                            for="arrow-curve"
-                            class="form-label col-sm-5 col-form-label"
-                            ><small>Arrow curving:</small></label
-                        >
-                        <div class="col-sm-7">
-                            <input
-                                id="arrow-curve"
-                                class="form-range align-items-end"
-                                type="range"
-                                min="1"
-                                max="50"
-                                value="3"
-                            />
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="row my-4">
-                <div class="col-md-3">
-                    <h2>Frappe Gantt - <em>for you</em>.</h2>
-                    <p>
-                        Insane levels of customizability - change anything,
-                        everything.
-                    </p>
-                    <div class="input-group">
-                        <label class="input-group-text">Snap By: </label>
-                        <input
-                            class="form-control"
-                            id="snap-at-qty"
-                            type="number"
-                            value="1"
-                        />
-                        <select class="form-select" id="snap-at-scale">
-                            <option value="s">Second</option>
-                            <option value="min">Minute</option>
-                            <option value="h">Hour</option>
-                            <option value="d" selected>Day</option>
-                            <option value="m">Month</option>
-                            <option value="y">Year</option>
-                        </select>
-                    </div>
-                    <div class="form-check form-switch my-2">
-                        <label class="form-check-label" for="auto-move-label"
-                            >Toggle auto-moving label</label
-                        >
-                        <input
-                            class="form-check-input"
-                            type="checkbox"
-                            role="switch"
-                            id="auto-move-label"
-                        />
-                    </div>
-                </div>
-                <div class="col-md-9 chart" id="advanced"></div>
-            </div>
-        </div>
-        <script>
-            (function () {
-                const mq = window.matchMedia('(prefers-color-scheme: dark)');
-                function applyTheme(dark) {
-                    document.documentElement.setAttribute(
-                        'data-bs-theme',
-                        dark ? 'dark' : 'light',
-                    );
-                    document
-                        .querySelectorAll('.chart')
-                        .forEach((el) => el.classList.toggle('dark', dark));
-                }
-                applyTheme(mq.matches);
-                mq.addEventListener('change', (e) => applyTheme(e.matches));
-            })();
-        </script>
+        <main>
+            <h1>tempogatchi</h1>
+            <div id="sections"></div>
+        </main>
         <script type="module">
             import Gantt from './src/index.js';
             import { Temporal } from './src/time/temporal_utils.js';
 
-            function random(begin = 10, end = 90, multiple = 10) {
-                let k;
-                do {
-                    k = Math.floor(Math.random() * 100);
-                } while (k < begin || k > end || k % multiple !== 0);
-                return k;
-            }
+            // Dates are relative to the current day, so that now (the clock;
+            // the option `now` stays unset) falls inside every chart.
+            const day = (n) =>
+                Temporal.Now.plainDateISO('UTC').add({ days: n }).toString();
 
-            const daysSince = (dx) =>
-                Temporal.Now.plainDateISO().add({ days: dx }).toString();
-
-            const entries = [
+            const sections = [
                 {
-                    id: 'task-0',
-                    name: 'Redesign website',
-                    from: daysSince(-2),
-                    effort: '5d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-1',
-                    name: 'Write new content',
-                    from: [daysSince(3), 'task-0'],
-                    effort: '6d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-2',
-                    name: 'Apply new styles',
-                    from: daysSince(4),
-                    effort: '2d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-3',
-                    name: 'Review',
-                    from: daysSince(-4),
-                    effort: '5d',
-                    progress: random(),
-                },
-            ];
-
-            const entriesSpread = [
-                {
-                    id: 'task-0',
-                    name: 'Redesign website',
-                    from: daysSince(-2),
-                    effort: '7d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-1',
-                    name: 'Write new content',
-                    from: daysSince(-1),
-                    effort: '3h',
-                    progress: random(),
-                },
-                {
-                    id: 'task-3',
-                    name: 'Review',
-                    from: daysSince(2),
-                    effort: '3h',
-                    progress: random(),
-                },
-                {
-                    id: 'task-4',
-                    name: 'Publish',
-                    from: daysSince(3),
-                    effort: '1d',
-                    progress: random(),
-                },
-            ];
-
-            const entriesDependencies = [
-                {
-                    id: 'task-0',
-                    name: 'Redesign website',
-                    from: daysSince(-2),
-                    effort: '5d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-1',
-                    name: 'Write new content',
-                    from: [daysSince(3), 'task-0'],
-                    effort: '6d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-2',
-                    name: 'Apply new styles',
-                    from: daysSince(4),
-                    effort: '2d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-3',
-                    name: 'Review',
-                    from: daysSince(-4),
-                    effort: '5d',
-                    progress: random(),
-                    display: { custom_class: 'readonly' },
-                },
-            ];
-            const entriesMany = [
-                {
-                    id: 'task-0',
-                    name: 'Initial brainstorming',
-                    from: daysSince(-7),
-                    effort: '3d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-1',
-                    name: 'Develop wireframe',
-                    from: [daysSince(-3), 'task-0'],
-                    effort: '5d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-2',
-                    name: 'Client meeting',
-                    from: daysSince(-1),
-                    effort: '4d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-3',
-                    name: 'Create prototype',
-                    from: [daysSince(1), 'task-2'],
-                    effort: '7d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-4',
-                    name: 'Test design with users',
-                    from: [daysSince(3), 'task-2'],
-                    effort: '5d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-5',
-                    name: 'Write technical documentation',
-                    from: daysSince(5),
-                    effort: '6d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-6',
-                    name: 'Prepare demo',
-                    from: daysSince(8),
-                    effort: '3d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-7',
-                    name: 'Final client review',
-                    from: daysSince(10),
-                    effort: '3d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-8',
-                    name: 'Implement feedback',
-                    from: daysSince(14),
-                    effort: '6d',
-                    progress: random(),
-                },
-                {
-                    id: 'task-9',
-                    name: 'Launch website',
-                    from: daysSince(16),
-                    effort: '4d',
-                    progress: random(),
-                },
-            ];
-
-            const HOLIDAYS = [
-                { name: 'Founders Day', date: daysSince(1) },
-                { name: 'Spring Fair', date: daysSince(6) },
-                { name: 'Open Source Day', date: daysSince(10) },
-                { name: 'Midsummer', date: daysSince(16) },
-                { name: 'Harvest Day', date: daysSince(23) },
-            ];
-
-            const mutablity = new Gantt('#mutability', { entries });
-            const sideheader = new Gantt(
-                '#sideheader',
-                { entries: entriesSpread },
-                {
-                    today_button: true,
-                    view_mode_select: true,
-                },
-            );
-
-            // Experimental
-            globalThis.gantt = mutablity;
-
-            const DAY = ['00:00', '24:00'];
-            const TIME_SETS = {
-                weekend: { weekly: { sat: [DAY], sun: [DAY] } },
-                'fri-sat': { weekly: { fri: [DAY], sat: [DAY] } },
-                holidays: {
-                    intervals: HOLIDAYS.map(({ date }) => [
-                        date,
-                        Temporal.PlainDate.from(date)
-                            .add({ days: 1 })
-                            .toString(),
-                    ]),
-                },
-                off: { union: ['weekend', 'holidays'] },
-            };
-            const HOLIDAY_HIGHLIGHT = {
-                timeSet: 'holidays',
-                color: '#a3e635',
-                label: 'Holiday',
-            };
-            const weekendHighlights = ({ show, custom }) => [
-                ...(show
-                    ? [
-                          {
-                              timeSet: custom ? 'fri-sat' : 'weekend',
-                              color: '#bfdbfe',
-                          },
-                      ]
-                    : []),
-                HOLIDAY_HIGHLIGHT,
-            ];
-
-            const holidays = new Gantt(
-                '#holidays',
-                { entries: entriesSpread, timeSets: TIME_SETS },
-                { highlights: weekendHighlights({}) },
-            );
-
-            const availabilityState = (excludeWeekends) => ({
-                entries: entriesSpread,
-                timeSets: TIME_SETS,
-                ...(excludeWeekends && {
-                    availability: { difference: ['always', 'off'] },
-                }),
-            });
-            const availabilityChart = new Gantt(
-                '#availability',
-                availabilityState(true),
-                {
-                    snap_at: '15min',
-                    scroll_to: 'today',
-                    view_mode_select: true,
-                    infinite_padding: true,
-                },
-            );
-
-            const entriesPropagation = [
-                { id: 'A', name: 'Draft', from: daysSince(0), effort: '2d' },
-                {
-                    id: 'B',
-                    name: 'Review',
-                    from: ['A.end', daysSince(1)],
-                    until: 'M.start - 1d',
-                    effort: '1d',
-                },
-                {
-                    id: 'D',
-                    name: 'Translate',
-                    from: 'A.end + 1d',
-                    until: daysSince(6),
-                    effort: '3d',
-                },
-                { id: 'C', name: 'Print', until: 'M.start', effort: '1d' },
-                {
-                    id: 'M',
-                    name: 'Delivery',
-                    kind: 'milestone',
-                    until: daysSince(14),
-                },
-                {
-                    id: 'P',
-                    name: 'Release',
-                    kind: 'group',
-                    from: 'A.start',
-                    until: 'C.end',
-                },
-            ];
-            new Gantt(
-                '#propagation',
-                {
-                    entries: entriesPropagation,
-                    timeSets: TIME_SETS,
-                    availability: { difference: ['always', 'weekend'] },
-                },
-                { scroll_to: daysSince(-2) },
-            );
-
-            const styling = new Gantt(
-                '#styling',
-                { entries: entriesMany },
-                {
-                    scroll_to: daysSince(-10),
-                },
-            );
-
-            const advanced = new Gantt(
-                '#advanced',
-                { entries: entriesSpread },
-                {
-                    view_mode_select: true,
-                    snap_at: '1d',
-                    auto_move_label: false,
-                    scroll_to: 'today',
-                },
-            );
-
-            const UPDATES = [
-                [
-                    mutablity,
-                    {
-                        'mutable-general': 'opp__readonly',
-                        'mutable-dates': 'opp__readonly_dates',
-                        'mutable-progress': 'opp__readonly_progress',
+                    id: 'entries',
+                    title: 'Entries and kinds',
+                    text: 'A task has an effort, a milestone sits at one point in time, and a group spans from one time to another, here from its first child to its last. Arrows follow the references between entries.',
+                    stateSpec: {
+                        entries: [
+                            {
+                                id: 'design',
+                                name: 'Redesign website',
+                                from: day(-1),
+                                effort: '3d',
+                            },
+                            {
+                                id: 'content',
+                                name: 'Write content',
+                                from: 'design.end + 1d',
+                                effort: '2d',
+                            },
+                            {
+                                id: 'launch',
+                                name: 'Launch',
+                                kind: 'milestone',
+                                from: 'content.end + 1d',
+                            },
+                            {
+                                id: 'site',
+                                name: 'New website',
+                                kind: 'group',
+                                from: 'design.start',
+                                until: 'launch.end',
+                            },
+                        ],
                     },
-                    (id, val) => {
-                        if (id === 'mutable-general') {
-                            document.getElementById('mutable-dates').checked =
-                                !val;
-                            document.getElementById(
-                                'mutable-progress',
-                            ).checked = !val;
-                        }
+                    options: {},
+                },
+                {
+                    id: 'availability',
+                    title: 'Availability',
+                    text: 'Effort is placed in office hours only (Monday to Friday, 09:00 to 17:00). A task crosses nights and weekends in several parts, drawn with shaded gaps; unavailable time is shaded in the grid.',
+                    stateSpec: {
+                        timeSets: {
+                            office: {
+                                weekly: Object.fromEntries(
+                                    ['mon', 'tue', 'wed', 'thu', 'fri'].map(
+                                        (weekday) => [
+                                            weekday,
+                                            [['09:00', '17:00']],
+                                        ],
+                                    ),
+                                ),
+                            },
+                        },
+                        availability: 'office',
+                        entries: [
+                            {
+                                id: 'build',
+                                name: 'Build (20h)',
+                                from: day(-2),
+                                effort: '20h',
+                            },
+                            {
+                                id: 'test',
+                                name: 'Test (16h)',
+                                from: 'build.end',
+                                effort: '16h',
+                            },
+                            {
+                                id: 'ship',
+                                name: 'Ship (6h)',
+                                from: 'test.end',
+                                effort: '6h',
+                            },
+                        ],
                     },
-                ],
-                [
-                    sideheader,
-                    {
-                        'toggle-today': 'today_button',
-                        'toggle-view-mode': 'view_mode_select',
+                    options: { snap_at: '1h' },
+                },
+                {
+                    id: 'slack',
+                    title: 'References, slack and overdue',
+                    text: 'A bound is a time or a reference with an offset. The line after a bar is its slack ("+2d slack"), the shade is the part after its latest end (overdue), and an entry without slack is outlined as critical.',
+                    stateSpec: {
+                        entries: [
+                            {
+                                id: 'A',
+                                name: 'Draft',
+                                from: day(1),
+                                effort: '2d',
+                            },
+                            {
+                                id: 'B',
+                                name: 'Review (has slack)',
+                                from: 'A.end',
+                                until: 'M.start',
+                                effort: '3d',
+                            },
+                            {
+                                id: 'C',
+                                name: 'Print (critical)',
+                                from: 'A.end',
+                                until: 'M.start',
+                                effort: '5d',
+                            },
+                            {
+                                id: 'D',
+                                name: 'Translate (late)',
+                                from: 'A.end',
+                                until: 'A.end + 2d',
+                                effort: '3d',
+                            },
+                            {
+                                id: 'M',
+                                name: 'Delivery',
+                                kind: 'milestone',
+                                until: day(8),
+                            },
+                        ],
                     },
-                ],
-                [
-                    styling,
-                    {
-                        'bar-radius': 'bar_corner_radius',
-                        'bar-height': 'bar_height',
-                        'arrow-curve': 'arrow_curve',
-                        'column-width': 'column_width',
-                        'grid-height': 'container_height',
-                        padding: 'padding',
+                    options: {},
+                },
+                {
+                    id: 'progress',
+                    title: 'Progress and now',
+                    text: 'The now line splits the effort: the done effort stays where it was, the remaining effort lies after now. A task that has not started, although its "from" has passed, starts at now.',
+                    stateSpec: {
+                        entries: [
+                            {
+                                id: 'half',
+                                name: 'Half done',
+                                from: day(-2),
+                                effort: '4d',
+                                progress: 50,
+                            },
+                            {
+                                id: 'late-start',
+                                name: 'Not started',
+                                from: day(-2),
+                                effort: '2d',
+                            },
+                            {
+                                id: 'next',
+                                name: 'Follows both',
+                                from: ['half.end', 'late-start.end'],
+                                effort: '1d',
+                            },
+                        ],
                     },
-                ],
-                [
-                    advanced,
-                    {
-                        'auto-move-label': 'auto_move_label',
-                        'snap-at-qty': (val) => ({
-                            snap_at:
-                                val +
-                                document.getElementById('snap-at-scale').value,
-                        }),
-                        'snap-at-scale': (val) => ({
-                            snap_at:
-                                document.getElementById('snap-at-qty').value +
-                                val,
-                        }),
+                    options: {},
+                },
+                {
+                    id: 'dragging',
+                    title: 'Dragging',
+                    text: 'Drag Review to the left: it stops at the end of Draft and a label names the limit. Drag the right edge of Draft to make it longer: Review and Publish are pushed along while you drag, and the edit is sent when you let go.',
+                    stateSpec: {
+                        entries: [
+                            {
+                                id: 'draft',
+                                name: 'Draft',
+                                from: day(1),
+                                effort: '2d',
+                            },
+                            {
+                                id: 'review',
+                                name: 'Review',
+                                from: 'draft.end',
+                                effort: '2d',
+                            },
+                            {
+                                id: 'publish',
+                                name: 'Publish',
+                                from: 'review.end',
+                                effort: '1d',
+                            },
+                        ],
                     },
-                ],
+                    options: { snap_at: '1d' },
+                },
             ];
 
-            const holidayToggles = ['toggle-weekends', 'custom-weekends'];
-            for (const id of holidayToggles) {
-                document.getElementById(id).onchange = () => {
-                    const [show, custom] = holidayToggles.map(
-                        (toggle) => document.getElementById(toggle).checked,
-                    );
-                    holidays.updateOptions({
-                        highlights: weekendHighlights({ show, custom }),
-                        scroll_to: null,
-                    });
-                };
-            }
-            document.getElementById('exclude-weekends').onchange = (e) => {
-                availabilityChart.setState(
-                    availabilityState(e.currentTarget.checked),
+            // render
+            const container = document.getElementById('sections');
+            for (const { id, title, text, stateSpec, options } of sections) {
+                const section = document.createElement('section');
+                section.innerHTML = `<h2></h2><p></p><div class="chart" id="${id}"></div>`;
+                section.querySelector('h2').textContent = title;
+                section.querySelector('p').textContent = text;
+                container.append(section);
+                const gantt = new Gantt(
+                    section.querySelector('.chart'),
+                    stateSpec,
+                    options,
                 );
-            };
-
-            for (let [chart, details, after] of UPDATES) {
-                for (let id in details) {
-                    let el = document.getElementById(id);
-                    el.onchange = (e) => {
-                        let label = details[id];
-                        let val;
-
-                        if (e.currentTarget.type === 'checkbox') {
-                            if (typeof label === 'string') {
-                                let opposite = label.slice(0, 5) === 'opp__';
-                                if (opposite) label = label.slice(5);
-                                val = opposite
-                                    ? !e.currentTarget.checked
-                                    : e.currentTarget.checked;
-                            } else {
-                                val = label[e.currentTarget.checked ? 1 : 2];
-                                label = label[0];
-                            }
-                        } else {
-                            val = +e.currentTarget.value;
-                        }
-
-                        let store = chart.options.scroll_to;
-                        let scroll = chart.chart.$container.scrollLeft;
-                        if (typeof label === 'function') {
-                            chart.updateOptions({
-                                ...label(val),
-                                scroll_to: null,
-                            });
-                        } else {
-                            chart.updateOptions({
-                                [label]: val,
-                                scroll_to: null,
-                            });
-                        }
-
-                        chart.options.scroll_to = store;
-                        chart.chart.$container.scrollLeft = scroll;
-                        after && after(id, val, chart);
-                    };
-                }
+                gantt.on('reject', ({ rejection }) =>
+                    console.warn(rejection.message),
+                );
             }
         </script>
-        <script
-            src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"
-            integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL"
-            crossorigin="anonymous"
-        ></script>
     </body>
 </html>
