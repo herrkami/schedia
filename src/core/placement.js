@@ -6,7 +6,7 @@ import {
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { takeAfter, takeBefore } from './availability.js';
-import { describeLimit, hasEarliestLimit } from './limits.js';
+import { describeLimit } from './limits.js';
 import { SEARCH_LIMIT_YEARS, earliestOf, latestOf } from './propagators.js';
 import { plannedSpan } from './scheduled.js';
 
@@ -224,7 +224,10 @@ export function placeEntry(state, entry, limitsOf) {
         placements = plannedLimits.map(({ planned, limits }) =>
             placeGroup(entry, planned, limits),
         );
-    else if (hasEarliestLimit(entry))
+    else if (
+        entry.planned[0].start.earliest.length > 0 ||
+        entry.planned.at(-1).end.earliest.length > 0
+    )
         placements = placeForward(state, entry, plannedLimits);
     else placements = placeBackward(state, entry, plannedLimits);
     return {

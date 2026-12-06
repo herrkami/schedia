@@ -7,6 +7,7 @@ import {
     describeLimit,
     isFixed,
     resolveAnchor,
+    resolvedAnchors,
     shiftByGap,
 } from '../../src/core/limits.js';
 
@@ -20,7 +21,11 @@ const anchor = (overrides = {}) => ({
     gapIn: null,
     ...overrides,
 });
-const placed = (id, start, end) => ({ id, scheduled: [{ start, end }] });
+const placed = (id, start, end) => ({
+    id,
+    planned: [],
+    scheduled: [{ start, end }],
+});
 
 describe('describeLimit', () => {
     test('writes an anchor as a spec does, or as a label given names', () => {
@@ -89,6 +94,10 @@ describe('anchorsOf', () => {
 
 describe('resolveAnchor', () => {
     const state = new State({ timeZone: 'UTC' });
+    const resolveIn = (target, limit, targetState) => {
+        targetState.replaceAll([target]);
+        return resolveAnchor(limit, targetState);
+    };
 
     test('adds a calendar gap to the scheduled edge', () => {
         const target = placed(
@@ -96,7 +105,7 @@ describe('resolveAnchor', () => {
             at('2026-03-01T00:00:00Z'),
             at('2026-03-02T00:00:00Z'),
         );
-        expect(resolveAnchor(target, anchor(), state)).toEqual(
+        expect(resolveIn(target, anchor(), state)).toEqual(
             at('2026-03-03T00:00:00Z'),
         );
     });
@@ -108,7 +117,7 @@ describe('resolveAnchor', () => {
             at('2026-03-06T00:00:00Z'),
         );
         const limit = anchor({ edge: 'start', side: 'before' });
-        expect(resolveAnchor(target, limit, state)).toEqual(
+        expect(resolveIn(target, limit, state)).toEqual(
             at('2026-03-04T00:00:00Z'),
         );
     });
@@ -131,7 +140,7 @@ describe('resolveAnchor', () => {
         const target = placed('design', at('2026-03-06T09:00:00Z'), friday);
         const limit = anchor({ gap: duration('PT8H'), gapIn: 'office' });
 
-        expect(resolveAnchor(target, limit, officeState)).toEqual(
+        expect(resolveIn(target, limit, officeState)).toEqual(
             at('2026-03-09T17:00:00Z'),
         );
         expect(
@@ -141,8 +150,38 @@ describe('resolveAnchor', () => {
 
     test('is undefined for an unplaced target', () => {
         expect(
-            resolveAnchor({ id: 'design', scheduled: [] }, anchor(), state),
+            resolveIn(
+                { id: 'design', planned: [], scheduled: [] },
+                anchor(),
+                state,
+            ),
         ).toBeUndefined();
+    });
+
+    test('is undefined for an unknown entry', () => {
+        state.replaceAll([]);
+        expect(resolveAnchor(anchor(), state)).toBeUndefined();
+    });
+});
+
+describe('resolvedAnchors', () => {
+    test('pairs the resolving anchors with their instants', () => {
+        const state = new State({ timeZone: 'UTC' });
+        state.replaceAll([
+            placed(
+                'design',
+                at('2026-03-01T00:00:00Z'),
+                at('2026-03-02T00:00:00Z'),
+            ),
+        ]);
+        const resolving = anchor();
+        const resolved = resolvedAnchors(
+            [at('2026-03-10T00:00:00Z'), resolving, anchor({ ref: 'x' })],
+            state,
+        );
+        expect(resolved).toHaveLength(1);
+        expect(resolved[0].limit).toBe(resolving);
+        expect(resolved[0].instant.toString()).toBe('2026-03-03T00:00:00Z');
     });
 });
 

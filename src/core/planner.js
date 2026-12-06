@@ -11,13 +11,11 @@ import {
 import {
     anchorsOf,
     describeLimit,
-    hasEarliestLimit,
     isFixed,
-    isUsableGap,
-    resolveAnchor,
+    resolvedAnchors,
 } from './limits.js';
 import { snap } from './snap.js';
-import { plannedSpan } from './scheduled.js';
+import { plannedSpan, scheduledEnd, scheduledStart } from './scheduled.js';
 import { State } from './state.js';
 
 const reject = (code, message, ids) => ({
@@ -94,12 +92,33 @@ function isFixedLock({ earliest, latest }) {
     );
 }
 
-// `edge` with its fixed earliest limits replaced by `instant`, and its fixed
-// latest ones too if the edge is a lock.
-function withFixedEarliest(edge, instant) {
-    const moved = { ...edge, earliest: withFixed(edge.earliest, instant) };
-    if (isFixedLock(edge)) moved.latest = withFixed(edge.latest, instant);
-    return moved;
+// `edge` with the fixed limits of its `list` replaced by `instant`, and those
+// of both lists if the edge is a lock.
+function withFixedLimit(edge, list, instant) {
+    if (isFixedLock(edge)) {
+        return {
+            earliest: withFixed(edge.earliest, instant),
+            latest: withFixed(edge.latest, instant),
+        };
+    }
+    return { ...edge, [list]: withFixed(edge[list], instant) };
+}
+
+/** Placed from its first start's `earliest` list, else from its last end. */
+const isPlacedFromStart = (entry) => entry.planned[0].start.earliest.length > 0;
+
+// The last end's fixed limit that places an entry placed from its end moved
+// to `instant`: in `earliest` if that list places it, else in `latest`.
+function withPlacingEnd(entry, instant) {
+    const last = entry.planned.at(-1);
+    const list = last.end.earliest.length > 0 ? 'earliest' : 'latest';
+    return {
+        ...entry,
+        planned: [
+            ...entry.planned.slice(0, -1),
+            { ...last, end: withFixedLimit(last.end, list, instant) },
+        ],
+    };
 }
 
 const withoutAnchorsTo = (edge, id) => {
@@ -107,11 +126,6 @@ const withoutAnchorsTo = (edge, id) => {
         limits.filter((limit) => isFixed(limit) || limit.ref !== id);
     return { earliest: kept(edge.earliest), latest: kept(edge.latest) };
 };
-
-const withLatestEnd = (planned, instant) => ({
-    ...planned,
-    end: { ...planned.end, latest: withFixed(planned.end.latest, instant) },
-});
 
 const withFirstPlanned = (entry, planned) => ({
     ...entry,
@@ -213,20 +227,11 @@ export class Planner {
         );
     }
 
-    /**
-     * The anchors in the first start's `earliest` list with the instants
-     * they resolve to; unresolved ones are left out.
-     * @returns {{ instant: Temporal.Instant, limit: object }[]}
-     */
     #resolvedAnchors(entry) {
-        const anchors = [];
-        for (const limit of entry.planned[0]?.start.earliest ?? []) {
-            if (isFixed(limit) || !isUsableGap(limit, this.state)) continue;
-            const target = this.state.entry(limit.ref);
-            const instant = target && resolveAnchor(target, limit, this.state);
-            if (instant) anchors.push({ instant, limit });
-        }
-        return anchors;
+        return resolvedAnchors(
+            entry.planned[0]?.start.earliest ?? [],
+            this.state,
+        );
     }
 
     // One snap step later (direction 1) or earlier (-1).
@@ -364,9 +369,9 @@ export class Planner {
         return { granted: true, changed };
     }
 
-    // `start` is snapped. A group follows its children; an entry without
-    // earliest limits, placed as late as possible, is moved through its
-    // fixed `end.latest`.
+    // `start` is snapped. A group follows its children. An entry placed
+    // from its end moves through the fixed limit of its last end that
+    // places it, keeping its scheduled length.
     #move(entry, start) {
         const { id } = entry;
         if (entry.kind === 'group') {
@@ -374,12 +379,11 @@ export class Planner {
                 id,
             ]);
         }
-        if (hasEarliestLimit(entry)) return this.#reposition(entry, start);
-        const [firstPlanned] = entry.planned;
+        if (isPlacedFromStart(entry)) return this.#reposition(entry, start);
         let end = start;
         if (entry.kind === 'task') {
-            const span = plannedSpan(entry, firstPlanned.id);
-            if (!span) {
+            const scheduledFrom = scheduledStart(entry);
+            if (!scheduledFrom) {
                 return reject(
                     'invalid-edit',
                     `invalid edit: ${id} has no scheduled span to keep`,
@@ -388,12 +392,10 @@ export class Planner {
             }
             end = addNanoseconds(
                 start,
-                nanosecondsBetween(span.start, span.end),
+                nanosecondsBetween(scheduledFrom, scheduledEnd(entry)),
             );
         }
-        this.state.replace(
-            withFirstPlanned(entry, withLatestEnd(firstPlanned, end)),
-        );
+        this.state.replace(withPlacingEnd(entry, end));
         return grant(id);
     }
 
@@ -413,7 +415,7 @@ export class Planner {
         this.state.replace(
             withFirstPlanned(entry, {
                 ...firstPlanned,
-                start: withFixedEarliest(firstPlanned.start, start),
+                start: withFixedLimit(firstPlanned.start, 'earliest', start),
                 effort: effort ?? firstPlanned.effort,
             }),
         );
@@ -423,9 +425,9 @@ export class Planner {
     // Changes planned[0]'s effort by the available time each dragged edge
     // travels, not by the span: a started task's span may hold a gap before
     // now. Without a span, the effort is the available time between the
-    // edges. The given instants are snapped. An entry without earliest
-    // limits, placed as late as possible, gets none and takes a new end as
-    // its fixed `end.latest`.
+    // edges. The given instants are snapped. An entry placed from its end
+    // takes a new end through `withPlacingEnd`; a new start changes only its
+    // effort.
     #resize(entry, { id, from, end }) {
         if (entry.kind !== 'task') {
             return reject(
@@ -455,14 +457,12 @@ export class Planner {
               )
             : this.state.availability.measure(newStart, newEnd);
         if (effort.sign <= 0) return this.#nonPositive(id);
-        if (!hasEarliestLimit(entry)) {
-            const resized = { ...firstPlanned, effort };
-            this.state.replace(
-                withFirstPlanned(
-                    entry,
-                    end ? withLatestEnd(resized, newEnd) : resized,
-                ),
-            );
+        if (!isPlacedFromStart(entry)) {
+            const resized = withFirstPlanned(entry, {
+                ...firstPlanned,
+                effort,
+            });
+            this.state.replace(end ? withPlacingEnd(resized, newEnd) : resized);
             return grant(id);
         }
         if (from === undefined) {

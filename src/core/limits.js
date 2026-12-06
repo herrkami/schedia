@@ -15,14 +15,6 @@ import { scheduledEnd, scheduledStart } from './scheduled.js';
 export const isFixed = (limit) => limit instanceof Temporal.Instant;
 
 /**
- * An entry with an earliest limit on its first start or its last end; a
- * task or milestone with one is placed as early as possible.
- */
-export const hasEarliestLimit = (entry) =>
-    entry.planned[0].start.earliest.length > 0 ||
-    entry.planned.at(-1).end.earliest.length > 0;
-
-/**
  * The anchors in the `lists` of every edge of every PlannedSlot of an
  * entry.
  * @param {('earliest' | 'latest')[]} lists
@@ -70,13 +62,27 @@ export function shiftByGap(instant, limit, state, direction) {
 /**
  * The instant an anchor limit stands for: the scheduled edge of its entry,
  * moved by the gap.
- * @returns {Temporal.Instant | undefined} undefined if the entry is not placed
+ * @returns {Temporal.Instant | undefined} undefined for an unknown or
+ *   unplaced entry or an unusable gap
  */
-export function resolveAnchor(target, limit, state) {
+export function resolveAnchor(limit, state) {
+    const target = state.entry(limit.ref);
+    if (!target) return undefined;
     const edge =
         limit.edge === 'start' ? scheduledStart(target) : scheduledEnd(target);
     if (!edge) return undefined;
     return shiftByGap(edge, limit, state, limit.side === 'after' ? 1 : -1);
+}
+
+/**
+ * The anchors among `limits` that resolve, with their instants.
+ * @returns {{ instant: Temporal.Instant, limit: object }[]}
+ */
+export function resolvedAnchors(limits, state) {
+    return limits
+        .filter((limit) => !isFixed(limit))
+        .map((limit) => ({ instant: resolveAnchor(limit, state), limit }))
+        .filter(({ instant }) => instant);
 }
 
 /**

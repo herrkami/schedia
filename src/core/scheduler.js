@@ -85,9 +85,7 @@ function entryWindow(entry, windows) {
 
 /** The instant of `limit` against the scheduled edge of its entry. */
 function scheduledInstant(state, limit) {
-    if (isFixed(limit)) return limit;
-    const target = state.entry(limit.ref);
-    return target && resolveAnchor(target, limit, state);
+    return isFixed(limit) ? limit : resolveAnchor(limit, state);
 }
 
 /** The instant of an anchor against the window's latest of its entry's edge. */

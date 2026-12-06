@@ -483,19 +483,76 @@ describe('Planner kinds and gaps', () => {
         });
     });
 
-    test('move of an entry with only an earliest end writes its earliest start', () => {
+    describe('an entry placed from its earliest end', () => {
+        const E = { id: 'E', end: { earliest: '2026-03-04' }, effort: '2d' };
+        const formatted = (state) => formatEntry(state.entry('E'), 'UTC');
+
+        test('move rewrites its earliest end', () => {
+            const { state, planner } = kindSetup(E);
+            expect(planner.apply(move('E', '2026-03-10T00:00Z')).granted).toBe(
+                true,
+            );
+            expect(formatted(state).start).toBeUndefined();
+            expect(formatted(state).end).toEqual({ earliest: '2026-03-12' });
+        });
+
+        test('an end resize moves its earliest end and the end', () => {
+            const { state, planner } = kindSetup(E);
+            planner.apply({
+                type: 'resize',
+                id: 'E',
+                end: at('2026-03-06T00:00Z'),
+            });
+            expect(formatted(state)).toMatchObject({
+                effort: '4d',
+                end: { earliest: '2026-03-06' },
+            });
+            schedule(state);
+            expect(String(state.entry('E').scheduled[0].end)).toBe(
+                '2026-03-06T00:00:00Z',
+            );
+        });
+
+        test('a start resize changes only the effort', () => {
+            const { state, planner } = kindSetup(E);
+            planner.apply({
+                type: 'resize',
+                id: 'E',
+                from: at('2026-03-01T00:00Z'),
+            });
+            expect(formatted(state).start).toBeUndefined();
+            expect(formatted(state)).toMatchObject({
+                effort: '3d',
+                end: { earliest: '2026-03-04' },
+            });
+            schedule(state);
+            expect(String(state.entry('E').scheduled[0].start)).toBe(
+                '2026-03-01T00:00:00Z',
+            );
+        });
+
+        test('move keeps a locked end', () => {
+            const { state, planner } = kindSetup({
+                ...E,
+                end: { at: '2026-03-04' },
+            });
+            planner.apply(move('E', '2026-03-10T00:00Z'));
+            expect(formatted(state).end).toEqual({ at: '2026-03-12' });
+        });
+    });
+
+    test('move of an entry placed from its latest end rewrites the last PlannedSlot', () => {
         const { state, planner } = kindSetup({
-            id: 'E',
-            end: { earliest: '2026-03-04' },
-            effort: '2d',
+            id: 'P',
+            planned: [
+                { effort: '1d', end: { latest: '2026-03-20' } },
+                { effort: '1d', end: { latest: '2026-03-10' } },
+            ],
         });
-        expect(planner.apply(move('E', '2026-03-10T00:00Z')).granted).toBe(
-            true,
-        );
-        expect(formatEntry(state.entry('E'), 'UTC')).toMatchObject({
-            start: { earliest: '2026-03-10' },
-            end: { earliest: '2026-03-04' },
-        });
+        planner.apply(move('P', '2026-03-02T00:00Z'));
+        const [first, last] = formatEntry(state.entry('P'), 'UTC').planned;
+        expect(first.end).toEqual({ latest: '2026-03-20' });
+        expect(last.end).toEqual({ latest: '2026-03-04' });
     });
 
     test('move and resize keep a locked start', () => {
