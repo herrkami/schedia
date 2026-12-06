@@ -26,6 +26,8 @@ const references = (bounds) => bounds.filter((bound) => !isFixed(bound));
 const sameInstant = (a, b) => (a && b ? a.equals(b) : a === b);
 const exactNanoseconds = (duration) =>
     durationNanoseconds(exactDuration(duration));
+const sameSetBy = (a, b) =>
+    a && b ? a.until === b.until && a.dependent === b.dependent : a === b;
 const sameDuration = (a, b) =>
     a && b ? exactNanoseconds(a) === exactNanoseconds(b) : a === b;
 const sameScheduled = (a, b) =>
@@ -44,6 +46,30 @@ export function describeBound(bound, timeZone) {
     if (!bound.offset || bound.offset.sign === 0) return text;
     const sign = bound.offset.sign < 0 ? '-' : '+';
     return `${text} ${sign} ${formatEffort(bound.offset.abs())}`;
+}
+
+/**
+ * What sets a latest end: the earliest resolved `until` bound, else the
+ * dependent behind `dependentsLimit`. An own bound wins a tie, then the first
+ * in list order.
+ * @returns {{ until: object } | { dependent: string } | null}
+ */
+function latestEndSetBy(until, dependentsLimit, dependent) {
+    let own;
+    for (const candidate of until)
+        if (
+            candidate.instant &&
+            (!own ||
+                Temporal.Instant.compare(candidate.instant, own.instant) < 0)
+        )
+            own = candidate;
+    if (
+        own &&
+        (!dependentsLimit ||
+            Temporal.Instant.compare(own.instant, dependentsLimit) <= 0)
+    )
+        return { until: own.bound };
+    return dependentsLimit && dependent ? { dependent } : null;
 }
 
 /** One `late` problem per resolved `until` bound that `end` misses. */
@@ -430,7 +456,7 @@ function propagateBackward(state, { order, members, blocked }, timing) {
     const { availability, timeZone } = state;
     const cyclic = new Set(members);
 
-    function impose(bound, mustMeetBy) {
+    function impose(bound, mustMeetBy, dependent) {
         const target = state.entry(bound.ref);
         if (!target || cyclic.has(target)) return;
         for (const planned of target.planned) {
@@ -443,10 +469,17 @@ function propagateBackward(state, { order, members, blocked }, timing) {
                 timeZone,
             );
             const targetTiming = timing.get(planned.id);
-            targetTiming.dependentsLimit = earliestOf([
-                targetTiming.dependentsLimit,
-                limit,
-            ]);
+            if (
+                limit &&
+                (!targetTiming.dependentsLimit ||
+                    Temporal.Instant.compare(
+                        limit,
+                        targetTiming.dependentsLimit,
+                    ) < 0)
+            ) {
+                targetTiming.dependentsLimit = limit;
+                targetTiming.limitingDependent = dependent;
+            }
         }
     }
 
@@ -459,6 +492,11 @@ function propagateBackward(state, { order, members, blocked }, timing) {
                 ownLatestEnd,
                 dependentsLimit,
             ]);
+            plannedTiming.latestEndSetBy = latestEndSetBy(
+                plannedTiming.until,
+                dependentsLimit,
+                plannedTiming.limitingDependent,
+            );
             if (entry.kind === 'group') {
                 // Its resolved until references are its children's own ends.
                 const passed = earliestOf([
@@ -467,7 +505,7 @@ function propagateBackward(state, { order, members, blocked }, timing) {
                 ]);
                 if (!passed) continue;
                 for (const bound of references(planned.until))
-                    impose(bound, passed);
+                    impose(bound, passed, entry.id);
                 continue;
             }
             plannedTiming.latestStart = latestStart(
@@ -479,7 +517,7 @@ function propagateBackward(state, { order, members, blocked }, timing) {
             if (!plannedTiming.latestStart) continue;
             nextLatestStart = plannedTiming.latestStart;
             for (const bound of references(planned.from))
-                impose(bound, plannedTiming.latestStart);
+                impose(bound, plannedTiming.latestStart, entry.id);
         }
     }
 }
@@ -499,11 +537,20 @@ function placeFinal(state, sequence, timing, problems, now) {
             plannedTiming.earliestStart = latestOf(resolveAll(planned.from));
             let latestEnd;
             if (entry.kind === 'group') {
-                latestEnd = earliestOf(resolveAll(planned.until));
+                const until = planned.until.map((bound) => ({
+                    bound,
+                    instant: resolver.resolve(entry, bound),
+                }));
+                latestEnd = earliestOf(until.map((u) => u.instant));
                 plannedTiming.latestEnd = earliestOf([
                     latestEnd,
                     plannedTiming.dependentsLimit,
                 ]);
+                plannedTiming.latestEndSetBy = latestEndSetBy(
+                    until,
+                    plannedTiming.dependentsLimit,
+                    plannedTiming.limitingDependent,
+                );
             } else if (plannedTiming.ownLatestEnd) {
                 latestEnd = plannedTiming.latestEnd;
             }
@@ -564,7 +611,7 @@ function slackOf(state, entry, timing) {
 }
 
 /**
- * Recomputes `scheduled`, `latestEnd` and `slack` of every entry from
+ * Recomputes `scheduled`, `latestEnd`, `latestEndSetBy` and `slack` of every entry from
  * `planned` and `progress`, placing remaining effort no earlier than `now`.
  * @param {import('./state.js').State} state
  * @param {Temporal.Instant} now one instant for the whole run
@@ -575,6 +622,7 @@ export function schedule(state, now = state.now ?? Temporal.Now.instant()) {
         entry,
         scheduled: entry.scheduled,
         latestEnd: entry.latestEnd ?? null,
+        latestEndSetBy: entry.latestEndSetBy ?? null,
         slack: entry.slack ?? null,
     }));
     const sequence = state.order();
@@ -597,14 +645,18 @@ export function schedule(state, now = state.now ?? Temporal.Now.instant()) {
         entry.latestEnd = isPlaced
             ? (timing.get(entry.planned.at(-1).id).latestEnd ?? null)
             : null;
+        entry.latestEndSetBy = entry.latestEnd
+            ? (timing.get(entry.planned.at(-1).id).latestEndSetBy ?? null)
+            : null;
         entry.slack = isPlaced ? slackOf(state, entry, timing) : null;
     }
     const changed = new Set(
         before
             .filter(
-                ({ entry, scheduled, latestEnd, slack }) =>
+                ({ entry, scheduled, latestEnd, latestEndSetBy, slack }) =>
                     !sameScheduled(entry.scheduled, scheduled) ||
                     !sameInstant(entry.latestEnd, latestEnd) ||
+                    !sameSetBy(entry.latestEndSetBy, latestEndSetBy) ||
                     !sameDuration(entry.slack, slack),
             )
             .map(({ entry }) => entry.id),

@@ -1220,3 +1220,58 @@ describe('schedule from now', () => {
         });
     });
 });
+
+describe('latestEndSetBy', () => {
+    const chainUntil = (untilB) => [
+        entry('A', {
+            from: [day('03-01')],
+            effort: 'P1D',
+            until: [day('03-10')],
+        }),
+        entry('B', {
+            from: [endOf('A')],
+            effort: 'P3D',
+            until: [day(untilB)],
+        }),
+    ];
+
+    test('an own until bound wins a tie over a dependent', () => {
+        const { state } = run(chainUntil('03-13'));
+        expect(state.entry('A').latestEnd).toEqual(day('03-10'));
+        expect(state.entry('A').latestEndSetBy).toEqual({
+            until: day('03-10'),
+        });
+    });
+
+    test('a dependent sets it when its limit is earlier', () => {
+        const { state } = run(chainUntil('03-12'));
+        expect(state.entry('A').latestEnd).toEqual(day('03-09'));
+        expect(state.entry('A').latestEndSetBy).toEqual({ dependent: 'B' });
+    });
+
+    test('a group passing a limit on is the cause', () => {
+        const { state } = run([
+            entry('A', { from: [day('03-01')], effort: 'P1D' }),
+            entry('G', {
+                kind: 'group',
+                from: [startOf('A')],
+                until: [endOf('A')],
+            }),
+            entry('C', {
+                from: [endOf('G')],
+                effort: 'P1D',
+                until: [day('03-05')],
+            }),
+        ]);
+        expect(state.entry('A').latestEnd).toEqual(day('03-04'));
+        expect(state.entry('A').latestEndSetBy).toEqual({ dependent: 'G' });
+    });
+
+    test('is null without a latest end', () => {
+        const { state } = run([
+            entry('A', { from: [day('03-01')], effort: 'P1D' }),
+        ]);
+        expect(state.entry('A').latestEnd).toBe(null);
+        expect(state.entry('A').latestEndSetBy).toBe(null);
+    });
+});

@@ -1,5 +1,5 @@
 export { Core } from './core.js';
-export { schedule } from './scheduler.js';
+export { describeBound, schedule } from './scheduler.js';
 export { snap } from './snap.js';
 export {
     DEFAULT_TIME_ZONE,
