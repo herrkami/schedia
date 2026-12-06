@@ -215,9 +215,11 @@ describe('State copy', () => {
             now: at('2026-03-01T00:00Z'),
         });
         state.replaceAll([entry('A'), entry('B', [{ ref: 'A', at: 'end' }])]);
+        state.scheduledAt = at('2026-03-02T00:00Z');
         const copy = state.copy();
         expect(copy.timeZone).toBe('Europe/Berlin');
         expect(copy.now).toBe(state.now);
+        expect(copy.scheduledAt).toBe(state.scheduledAt);
         expect(copy.availability).toBe(state.availability);
         expect(copy.timeSets).toBe(state.timeSets);
         expect(copy.entry('A')).not.toBe(state.entry('A'));

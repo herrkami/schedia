@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { Core } from '../../src/core/index.js';
 import { formatState, parseEntry, parseState } from '../../src/spec/index.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
@@ -535,5 +535,29 @@ describe('Core preview', () => {
         const previewed = endOf(preview.entries.get('A').scheduled);
         expect(Temporal.Instant.compare(at(previewed), at(end))).toBe(-1);
         expect(core.state.entry('A').progress ?? 0).toBe(0);
+    });
+
+    test('previews at the now of the last schedule run', () => {
+        const clock = vi
+            .spyOn(Temporal.Now, 'instant')
+            .mockReturnValue(at('2026-03-03T10:00Z'));
+        try {
+            const core = new Core();
+            core.load({
+                entries: [
+                    entry({ ...A, progress: 50 }),
+                    entry({ id: 'C', from: '2026-04-01', effort: '1d' }),
+                ],
+            });
+            clock.mockReturnValue(at('2026-03-03T11:00Z'));
+            const preview = core.preview({
+                type: 'move',
+                id: 'C',
+                from: at('2026-04-02T00:00Z'),
+            });
+            expect([...preview.entries.keys()]).toEqual(['C']);
+        } finally {
+            clock.mockRestore();
+        }
     });
 });

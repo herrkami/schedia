@@ -52,7 +52,8 @@ export class Core {
      * with their new values. Changes nothing and emits no event.
      */
     preview(edit) {
-        const now = this.now();
+        // The real State's now, so entries differ only by the edit.
+        const now = this.state.scheduledAt ?? this.now();
         const clamped = this.#planner.clamp(edit, now);
         if (clamped.granted === false) return clamped;
         const copy = this.state.copy();

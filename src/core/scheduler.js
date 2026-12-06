@@ -612,7 +612,8 @@ function slackOf(state, entry, timing) {
 
 /**
  * Recomputes `scheduled`, `latestEnd`, `latestEndSetBy` and `slack` of every entry from
- * `planned` and `progress`, placing remaining effort no earlier than `now`.
+ * `planned` and `progress`, placing remaining effort no earlier than `now`,
+ * which it records as `state.scheduledAt`.
  * @param {import('./state.js').State} state
  * @param {Temporal.Instant} now one instant for the whole run
  * @returns {{ changed: Set<string>, problems: object[] }}
@@ -625,6 +626,7 @@ export function schedule(state, now = state.now ?? Temporal.Now.instant()) {
         latestEndSetBy: entry.latestEndSetBy ?? null,
         slack: entry.slack ?? null,
     }));
+    state.scheduledAt = now;
     const sequence = state.order();
     const problems = [];
     const timing = scheduleForward(state, sequence, problems, now);

@@ -42,6 +42,8 @@ export class State {
         this.timeZone = timeZone;
         /** @type {Temporal.Instant | null} null: the clock at each schedule run */
         this.now = now;
+        /** @type {Temporal.Instant | null} the now of the last schedule run */
+        this.scheduledAt = null;
         this.timeSets = timeSets;
         this.availability = availability;
         this.entries = [];
@@ -68,6 +70,7 @@ export class State {
     /** Entries are shallow copies, so scheduling the copy leaves these. */
     copy() {
         const copy = new State(this);
+        copy.scheduledAt = this.scheduledAt;
         copy.replaceAll(this.entries.map((entry) => ({ ...entry })));
         return copy;
     }
