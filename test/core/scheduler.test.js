@@ -192,17 +192,29 @@ describe('schedule', () => {
         ]);
     });
 
-    test('a task without a placing limit names what it needs', () => {
+    test('a task with only a start latest limit ends its effort after it', () => {
         const { state, problems } = run([
             entry('A', { start: { latest: [day('03-20')] } }),
         ]);
-        expect(state.entry('A').scheduled).toEqual([]);
-        expect(problems).toEqual([
-            {
-                code: 'missing-limit',
-                message: 'A needs an earliest start or a latest end',
-                ids: ['A'],
-            },
+        expect(problems).toEqual([]);
+        expect(state.entry('A').window.end.latest).toEqual(day('03-21'));
+        expect(span(state, 'A')).toEqual([
+            '2026-03-20T00:00:00Z',
+            '2026-03-21T00:00:00Z',
+        ]);
+    });
+
+    test('a milestone with only a start latest limit sits at it', () => {
+        const { state, problems } = run([
+            entry('M', {
+                kind: 'milestone',
+                start: { latest: [day('03-20')] },
+            }),
+        ]);
+        expect(problems).toEqual([]);
+        expect(span(state, 'M')).toEqual([
+            '2026-03-20T00:00:00Z',
+            '2026-03-20T00:00:00Z',
         ]);
     });
 
@@ -333,6 +345,34 @@ describe('schedule with availability', () => {
             },
         ]);
     });
+    test('a task with only a start latest limit ends its effort of availability after it', () => {
+        const { state, problems } = scheduled(
+            [
+                entry('A', {
+                    effort: 'PT8H',
+                    start: { latest: [at('2026-12-09T12:00Z')] },
+                }),
+            ],
+            weekdays,
+        );
+        expect(problems).toEqual([]);
+        expect(state.entry('A').window.end.latest).toEqual(
+            at('2026-12-10T12:00Z'),
+        );
+        expect(state.entry('A').scheduled).toEqual([
+            {
+                planned: 'A#0',
+                start: at('2026-12-09T12:00Z'),
+                end: at('2026-12-09T17:00Z'),
+            },
+            {
+                planned: 'A#0',
+                start: at('2026-12-10T09:00Z'),
+                end: at('2026-12-10T12:00Z'),
+            },
+        ]);
+    });
+
     test('start in unavailable time moves to the next available instant', () => {
         const { state } = scheduled(
             [
@@ -987,7 +1027,8 @@ describe('schedule windows and slack', () => {
         expect(state.entry('X').window.start.latest).toEqual(
             at('2026-12-08T09:00Z'),
         );
-        expect(endLatestOf(state, 'X')).toBe(null);
+        // and ends by Tue 17:00, 8h of availability later
+        expect(endLatestOf(state, 'X')).toEqual(at('2026-12-08T17:00Z'));
     });
 
     test('a latest end anchor never moves its target', () => {
@@ -1071,8 +1112,9 @@ describe('schedule windows and slack', () => {
             expect(laterOf(state, 'C')).toBe('PT0S');
             expect(endLatestOf(state, 'P')).toEqual(day('12-04'));
             expect(laterOf(state, 'P')).toBe(null);
-            expect(endLatestOf(state, 'A')).toBe(null);
-            expect(laterOf(state, 'A')).toBe(null);
+            // The group's start pulls A's start, and A's end with it.
+            expect(endLatestOf(state, 'A')).toEqual(day('12-05'));
+            expect(laterOf(state, 'A')).toBe('P3D');
         });
 
         test('with room', () => {

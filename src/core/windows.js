@@ -102,13 +102,28 @@ function edgeGraph(state, order) {
                     effortStart(state, latest, node.planned.effort),
                 cause: carriedCause,
             });
-        else if (node.nextStart)
-            node.latestRules.push({
-                source: node.nextStart,
-                timeSet: null,
-                resolve: (latest) => latest,
-                cause: carriedCause,
-            });
+        else {
+            // A task's or milestone's end is its start plus the effort. A
+            // start latest this end set only rounds the end into
+            // availability: skipped, so the two never form a cycle that hides
+            // a conflict.
+            if (node.entry.kind !== 'group')
+                node.latestRules.push({
+                    source: node.start,
+                    timeSet: state.availability,
+                    resolve: (latest) =>
+                        effortEnd(state, latest, node.planned.effort),
+                    applies: () => node.start.latestRule?.source !== node,
+                    cause: carriedCause,
+                });
+            if (node.nextStart)
+                node.latestRules.push({
+                    source: node.nextStart,
+                    timeSet: null,
+                    resolve: (latest) => latest,
+                    cause: carriedCause,
+                });
+        }
     }
     for (const node of nodes) {
         for (const limit of node.planned[node.name].earliest) {
@@ -186,11 +201,19 @@ function horizonOf(state, nodes) {
     return base && add(base, SEARCH_LIMIT_YEARS, 'year', state.timeZone);
 }
 
+/** `rule.resolve` of `input`, computed again only for a new input. */
+function resolved(rule, input) {
+    if (!rule.resolved || rule.resolved.input !== input)
+        rule.resolved = { input, output: rule.resolve(input) };
+    return rule.resolved.output;
+}
+
 function bestLatest(node, droppedLimits) {
     let best;
     for (const rule of node.latestRules) {
         if (rule.list === 'latest' && droppedLimits.has(rule.limit)) continue;
-        const value = rule.resolve(rule.source?.latest);
+        if (rule.applies && !rule.applies()) continue;
+        const value = resolved(rule, rule.source?.latest);
         if (value && (!best || Temporal.Instant.compare(value, best.value) < 0))
             best = { value, rule };
     }
