@@ -1074,6 +1074,40 @@ describe('schedule windows and slack', () => {
         ]);
     });
 
+    test('a soft-order loop is a conflict and leaves both entries late', () => {
+        const { state, problems } = run([
+            entry('a', {
+                end: { latest: [day('03-10'), startOf('b', 'P1D', 'before')] },
+            }),
+            entry('b', {
+                end: { latest: [day('03-10'), startOf('a', 'P1D', 'before')] },
+            }),
+        ]);
+        expect(problems).toEqual([
+            {
+                code: 'conflict',
+                message:
+                    'limits conflict: a.end.latest 1d before b.start, b.end.latest 1d before a.start',
+                ids: ['b', 'a'],
+            },
+            {
+                code: 'late',
+                message: 'a ends 2d after its limit 1d before b.start',
+                ids: ['a'],
+            },
+            {
+                code: 'late',
+                message: 'b ends 2d after its limit 1d before a.start',
+                ids: ['b'],
+            },
+        ]);
+        for (const id of ['a', 'b'])
+            expect(span(state, id)).toEqual([
+                '2026-03-09T00:00:00Z',
+                '2026-03-10T00:00:00Z',
+            ]);
+    });
+
     test('an entry without an earliest start moves earlier for a dependent', () => {
         const { state, problems } = run([
             entry('C', { end: { latest: [startOf('M')] } }),
@@ -1096,13 +1130,13 @@ describe('schedule windows and slack', () => {
     });
 
     describe("a group passes its dependents' limits to its end anchors", () => {
-        const entries = (dependentUntil) => [
+        const entries = (dependentLatestEnd) => [
             entry('A', { start: { earliest: [day('12-01')] } }),
             entry('C', { start: { earliest: [day('12-02')] }, effort: 'P2D' }),
             group('P', startOf('A'), endOf('C')),
             entry('D', {
                 start: { earliest: [endOf('P')] },
-                end: { latest: [dependentUntil] },
+                end: { latest: [dependentLatestEnd] },
             }),
         ];
 

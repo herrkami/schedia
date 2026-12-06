@@ -99,7 +99,7 @@ describe('parseEntry', () => {
         expect(planned.end.latest[0].toString()).toBe('2026-03-06T00:00:00Z');
     });
 
-    test('until with time is exact', () => {
+    test('a latest end with a time is exact', () => {
         const planned = parse({
             id: 't',
             start: { earliest: '2026-03-02' },

@@ -769,6 +769,22 @@ describe('overdue effort mark', () => {
         );
     });
 
+    test('updateOptions with now redraws the mark and the now line', () => {
+        const { gantt, wrapper } = mountGantt(spec, { now: '2026-03-01' });
+        expect(markOf(wrapper, 'T')).toBe(null);
+        gantt.updateOptions({ now: '2026-03-04' });
+        const x = (iso) =>
+            gantt.chart.viewport.dateToX(Temporal.Instant.from(iso));
+        const rect = markOf(wrapper, 'T').querySelector('rect');
+        expect(rect.getX() + rect.getWidth()).toBeCloseTo(
+            x('2026-03-04T00:00:00Z'),
+        );
+        const line = wrapper.querySelector('.current-highlight');
+        expect(parseFloat(line.style.left)).toBeCloseTo(
+            x('2026-03-04T00:00:00Z'),
+        );
+    });
+
     test('is absent without overdue effort', () => {
         const { wrapper } = mountGantt(spec, { now: '2026-03-01' });
         expect(markOf(wrapper, 'T')).toBe(null);
