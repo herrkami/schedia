@@ -6,7 +6,6 @@ import {
     overdueLabel,
     slackHint,
     slackLabel,
-    lateness,
     overdueFrom,
     slackLine,
 } from '../../src/render/slack.js';
@@ -78,15 +77,6 @@ describe('isCritical', () => {
         expect(isCritical({ slack: hours(-1) })).toBe(true);
         expect(isCritical({ slack: hours(1) })).toBe(false);
         expect(isCritical({ slack: null })).toBe(false);
-    });
-});
-
-describe('lateness', () => {
-    test('is the negated slack when negative', () => {
-        expect(lateness({ slack: hours(-3) })).toEqual(hours(3));
-        expect(lateness({ slack: hours(0) })).toBe(null);
-        expect(lateness({ slack: hours(3) })).toBe(null);
-        expect(lateness({ slack: null })).toBe(null);
     });
 });
 

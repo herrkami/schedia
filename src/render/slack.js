@@ -14,11 +14,6 @@ export function isCritical(entry) {
     return entry.slack != null && entry.slack.sign <= 0;
 }
 
-/** How far the entry ends after its latestEnd, or null when it is not late. */
-export function lateness(entry) {
-    return entry.slack?.sign < 0 ? entry.slack.negated() : null;
-}
-
 /** The entry's latestEnd when its last ScheduledSlot ends after it, else null. */
 export function overdueFrom(entry) {
     const end = scheduledEnd(entry);
