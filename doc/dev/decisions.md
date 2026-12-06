@@ -550,3 +550,10 @@ Rejected: only names (still a search in a large chart), only the link (no text t
 - The `overdue-effort` message rounds the duration down to whole minutes and is left out under a minute; `overdueEffortOf` stays exact.
 - `changed` compares `scheduled` and `window`; causes compare by limit identity, so an edit that replaces a limit with an equal one reports the entry. `setNow` changes neither and reports no entry, though overdue effort changes with now.
 - Rejected: `slackOf` returning `{ earlier: null, later: null }` for groups (callers then cannot tell "no slack concept" from "unlimited").
+
+### The late mark
+
+The late mark starts at the earlier of the window's `end.latest` (when the last scheduled end exceeds it) and the earliest own `end.latest` limit the scheduled end misses (`missedLatestOf`, dropped conflict anchors included); its cause is that of the chosen side.
+
+- Why: the window's `end.latest` is null or loose when a conflict anchor was dropped, so the mark would be missing while a `late` problem is reported; the earlier instant is where the entry first misses a limit and shows the largest lateness. Render calls the core helper, which shares `missedBy` with `lateProblems`, so the mark and the problems agree and render holds no scheduler rule.
+- Rejected: the later of the two (hides the first miss); computing the miss in render (duplicates the scheduler's `late` rule).

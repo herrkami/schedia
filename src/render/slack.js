@@ -100,7 +100,9 @@ export function slackHint(entry, later) {
 }
 
 export function lateHint(state, entry, timeZone, nameOf) {
-    const { from, cause } = lateOf(state, entry);
+    const late = lateOf(state, entry);
+    if (!late) return null;
+    const { from, cause } = late;
     const bound = lateBoundLabel(cause, timeZone, nameOf);
     return `${displayName(entry)} ends ${shortDuration(lateBy(entry, from))} after its latest end${bound ? ` (${bound})` : ''}: shorten it or move it earlier.`;
 }

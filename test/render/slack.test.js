@@ -107,6 +107,40 @@ describe('lateOf', () => {
         expect(lateOf(state, { ...entryWith(), window: null })).toBe(null);
     });
 
+    const withOwnLatest = (limits, window) => ({
+        ...window,
+        planned: [{ id: 0, start: { latest: [] }, end: { latest: limits } }],
+    });
+
+    test('is the missed own limit when the window has no latest end', () => {
+        const limit = at('2026-03-03T01:00Z');
+        expect(lateOf(state, withOwnLatest([limit], entryWith()))).toEqual({
+            from: limit,
+            cause: { instant: limit, limit },
+        });
+    });
+
+    test('is the earlier of the window latest end and a missed own limit', () => {
+        const latestCause = { id: 'C', edge: 'start' };
+        const own = at('2026-03-03T01:00Z');
+        const earlierWindow = entryWith({
+            endLatest: at('2026-03-02T22:00Z'),
+            latestCause,
+        });
+        expect(lateOf(state, withOwnLatest([own], earlierWindow))).toEqual({
+            from: at('2026-03-02T22:00Z'),
+            cause: latestCause,
+        });
+        const laterWindow = entryWith({
+            endLatest: at('2026-03-03T02:00Z'),
+            latestCause,
+        });
+        expect(lateOf(state, withOwnLatest([own], laterWindow))).toEqual({
+            from: own,
+            cause: { instant: own, limit: own },
+        });
+    });
+
     test('is null for an entry not placed', () => {
         expect(
             lateOf(state, {
