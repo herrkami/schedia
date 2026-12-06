@@ -1,5 +1,6 @@
 import { $, createSVG, animateSVG } from './svg_utils';
 import {
+    missedLatestOf,
     overdueEffortOf,
     scheduledEnd,
     scheduledStart,
@@ -325,11 +326,15 @@ export default class Bar {
 
     /**
      * Slack line at the bar's rest position, behind the bar, the late
-     * shade and the `critical` class.
+     * shade and the `critical` class. `missedLatest` is the entry's
+     * `missedLatestOf`, the preview's while one is shown.
      */
-    drawSchedulingMarks() {
+    drawSchedulingMarks(
+        missedLatest = missedLatestOf(this.chart.core.state, this.entry),
+    ) {
         const { entry } = this;
         const later = slackOf(this.chart.core.state, entry)?.later ?? null;
+        this.late = entry.display.invalid ? null : lateOf(entry, missedLatest);
         this.$marks?.remove();
         this.$late?.remove();
         this.$late = null;
@@ -348,7 +353,7 @@ export default class Bar {
             this.chart.viewport.dateToX(instant),
         );
         if (line) this.drawSlack(line, later, bottomY);
-        this.drawLate();
+        this.drawLate(this.late);
         this.drawOverdueEffort();
     }
 
@@ -391,10 +396,9 @@ export default class Bar {
      * Shades the bar from its latest end to its end, the time it is late.
      * The line stays put while the bar is dragged; the shade follows the end.
      */
-    drawLate() {
-        const { state } = this.chart.core;
-        const late = lateOf(state, this.entry);
+    drawLate(late) {
         if (!late) return;
+        const { state } = this.chart.core;
         const { from, cause } = late;
         const x = this.chart.viewport.dateToX(from);
         const { y, height } = this.barRect();
@@ -419,12 +423,12 @@ export default class Bar {
         const { timeZone } = this.chart;
         const nameOf = entryNames(state);
         createSVG('title', { append_to: this.$late }).textContent = lateHint(
-            state,
             this.entry,
+            late,
             timeZone,
             nameOf,
         );
-        const text = lateLabel(state, this.entry);
+        const text = lateLabel(this.entry, late);
         if (text) {
             createSVG('text', {
                 x: 0,
@@ -700,13 +704,17 @@ export default class Bar {
      */
     showPreview(values) {
         const entry = this.chart.core.state.entry(this.entry.id);
-        this.entry = values ? { ...entry, ...values } : entry;
-        this.reposition();
+        const { missedLatest, ...entryValues } = values ?? {};
+        this.entry = values ? { ...entry, ...entryValues } : entry;
+        this.reposition(missedLatest);
     }
 
-    /** Moves the drawn bar to its entry's ScheduledSlots, progress and slack. */
-    reposition() {
-        this.drawSchedulingMarks();
+    /**
+     * Moves the drawn bar to its entry's ScheduledSlots, progress and slack.
+     * @param missedLatest as in `drawSchedulingMarks`
+     */
+    reposition(missedLatest) {
+        this.drawSchedulingMarks(missedLatest);
         this.updateBarPosition({ x: this.getX(), width: this.getWidth() });
     }
 

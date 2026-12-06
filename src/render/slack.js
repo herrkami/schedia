@@ -1,4 +1,4 @@
-import { describeLimit, missedLatestOf, scheduledEnd } from '../core/index.js';
+import { describeLimit, scheduledEnd } from '../core/index.js';
 import { Temporal, formatDuration } from '../time/temporal_utils.js';
 
 const endLatestOf = (entry) => entry.window?.end.latest ?? null;
@@ -25,16 +25,17 @@ export function isCritical(later) {
  * Where the entry becomes late: the earliest of its window's latest end
  * and the own end `latest` limit it misses, when its last ScheduledSlot ends
  * after it; `cause` is as in the window's `latestCause`. Null when not late.
+ * @param {{ instant: Temporal.Instant, limit: object } | null} missed the
+ *   entry's `missedLatestOf`
  * @returns {{ from: Temporal.Instant, cause: object | null } | null}
  */
-export function lateOf(state, entry) {
+export function lateOf(entry, missed) {
     const end = scheduledEnd(entry);
     if (!end) return null;
     const latest = endLatestOf(entry);
     const candidates = [];
     if (latest && Temporal.Instant.compare(end, latest) > 0)
         candidates.push({ from: latest, cause: entry.window.end.latestCause });
-    const missed = missedLatestOf(state, entry);
     if (missed) candidates.push({ from: missed.instant, cause: missed });
     return (
         candidates.sort((a, b) =>
@@ -55,9 +56,11 @@ export function slackLabel(later) {
 const lateBy = (entry, from) =>
     scheduledEnd(entry).since(from, { largestUnit: 'hour' });
 
-/** `1d late` for an entry ending after its latest end, else null. */
-export function lateLabel(state, entry) {
-    const late = lateOf(state, entry);
+/**
+ * `1d late` for an entry ending after its latest end, else null.
+ * @param late the entry's `lateOf`
+ */
+export function lateLabel(entry, late) {
     return late ? `${shortDuration(lateBy(entry, late.from))} late` : null;
 }
 
@@ -99,8 +102,8 @@ export function slackHint(entry, later) {
     return `${displayName(entry)} can start up to ${shortDuration(later)} later without missing a latest end.`;
 }
 
-export function lateHint(state, entry, timeZone, nameOf) {
-    const late = lateOf(state, entry);
+/** @param late the entry's `lateOf` */
+export function lateHint(entry, late, timeZone, nameOf) {
     if (!late) return null;
     const { from, cause } = late;
     const limit = lateLimitLabel(cause, timeZone, nameOf);

@@ -6,7 +6,7 @@ import {
     isExactDuration,
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
-import { overdueEffortOf } from './derived.js';
+import { missedLatestOf, overdueEffortOf } from './derived.js';
 import { isFixed, scheduledInstant, shiftByGap } from './limits.js';
 import { lateProblems, placeEntry } from './placement.js';
 import { earliestOf, latestOf } from './propagators.js';
@@ -26,6 +26,8 @@ const sameSide = (a, b) =>
     sameCause(a.latestCause, b.latestCause);
 const sameWindow = (a, b) =>
     a && b ? sameSide(a.start, b.start) && sameSide(a.end, b.end) : a === b;
+const sameMissed = (a, b) =>
+    a && b ? a.limit === b.limit && a.instant.equals(b.instant) : a === b;
 const sameScheduled = (a, b) =>
     a.length === b.length &&
     a.every(
@@ -175,7 +177,9 @@ function wholeMinutes(duration) {
  * Recomputes `scheduled` and `window` of every entry from `planned` and
  * `progress`: the windows from all limits, then each entry inside its
  * window. `now` only marks overdue effort; it is recorded as
- * `state.scheduledAt`.
+ * `state.scheduledAt`. `changed` holds the entries whose `scheduled`,
+ * `window` or `missedLatestOf` changed: everything a chart draws from the
+ * schedule.
  * @param {import('./state.js').State} state
  * @param {Temporal.Instant} now one instant for the whole run
  * @returns {{ changed: Set<string>, problems: object[] }}
@@ -185,6 +189,7 @@ export function schedule(state, now = state.now ?? Temporal.Now.instant()) {
         entry,
         scheduled: entry.scheduled,
         window: entry.window ?? null,
+        missed: missedLatestOf(state, entry),
     }));
     state.scheduledAt = now;
     const sequence = state.order();
@@ -206,9 +211,10 @@ export function schedule(state, now = state.now ?? Temporal.Now.instant()) {
     const changed = new Set(
         before
             .filter(
-                ({ entry, scheduled, window }) =>
+                ({ entry, scheduled, window, missed }) =>
                     !sameScheduled(entry.scheduled, scheduled) ||
-                    !sameWindow(entry.window, window),
+                    !sameWindow(entry.window, window) ||
+                    !sameMissed(missedLatestOf(state, entry), missed),
             )
             .map(({ entry }) => entry.id),
     );

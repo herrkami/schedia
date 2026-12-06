@@ -35,8 +35,6 @@ const windowWith = (endLatest, latestCause = null) => ({
     },
 });
 
-const state = {};
-
 const entryWith = ({ endLatest = null, latestCause = null } = {}) => ({
     planned: [],
     scheduled: [
@@ -97,7 +95,7 @@ describe('lateOf', () => {
     test('is the latest end when the last ScheduledSlot ends after it', () => {
         const endLatest = at('2026-03-03T01:00Z');
         const latestCause = { id: 'C', edge: 'start' };
-        expect(lateOf(state, entryWith({ endLatest, latestCause }))).toEqual({
+        expect(lateOf(entryWith({ endLatest, latestCause }), null)).toEqual({
             from: endLatest,
             cause: latestCause,
         });
@@ -105,20 +103,17 @@ describe('lateOf', () => {
 
     test('is null when the entry ends by the latest end or has none', () => {
         for (const endLatest of [at('2026-03-03T04:00Z'), null])
-            expect(lateOf(state, entryWith({ endLatest }))).toBe(null);
-        expect(lateOf(state, { ...entryWith(), window: null })).toBe(null);
+            expect(lateOf(entryWith({ endLatest }), null)).toBe(null);
+        expect(lateOf({ ...entryWith(), window: null }, null)).toBe(null);
     });
 
-    const withOwnLatest = (limits, window) => ({
-        ...window,
-        planned: [{ id: 0, start: { latest: [] }, end: { latest: limits } }],
-    });
+    const missedAt = (limit) => ({ instant: limit, limit });
 
     test('is the missed own limit when the window has no latest end', () => {
         const limit = at('2026-03-03T01:00Z');
-        expect(lateOf(state, withOwnLatest([limit], entryWith()))).toEqual({
+        expect(lateOf(entryWith(), missedAt(limit))).toEqual({
             from: limit,
-            cause: { instant: limit, limit },
+            cause: missedAt(limit),
         });
     });
 
@@ -129,7 +124,7 @@ describe('lateOf', () => {
             endLatest: at('2026-03-02T22:00Z'),
             latestCause,
         });
-        expect(lateOf(state, withOwnLatest([own], earlierWindow))).toEqual({
+        expect(lateOf(earlierWindow, missedAt(own))).toEqual({
             from: at('2026-03-02T22:00Z'),
             cause: latestCause,
         });
@@ -137,19 +132,22 @@ describe('lateOf', () => {
             endLatest: at('2026-03-03T02:00Z'),
             latestCause,
         });
-        expect(lateOf(state, withOwnLatest([own], laterWindow))).toEqual({
+        expect(lateOf(laterWindow, missedAt(own))).toEqual({
             from: own,
-            cause: { instant: own, limit: own },
+            cause: missedAt(own),
         });
     });
 
     test('is null for an entry not placed', () => {
         expect(
-            lateOf(state, {
-                planned: [],
-                scheduled: [],
-                window: windowWith(at('2026-03-03T01:00Z')),
-            }),
+            lateOf(
+                {
+                    planned: [],
+                    scheduled: [],
+                    window: windowWith(at('2026-03-03T01:00Z')),
+                },
+                null,
+            ),
         ).toBe(null);
     });
 });
@@ -185,9 +183,9 @@ describe('labels', () => {
     });
 
     test('lateLabel shows the lateness', () => {
-        const late = entryWith({ endLatest: at('2026-03-02T04:00Z') });
-        expect(lateLabel(state, late)).toBe('1d late');
-        expect(lateLabel(state, entryWith())).toBe(null);
+        const entry = entryWith({ endLatest: at('2026-03-02T04:00Z') });
+        expect(lateLabel(entry, lateOf(entry, null))).toBe('1d late');
+        expect(lateLabel(entryWith(), null)).toBe(null);
     });
 
     test('late text derives from the drawn end', () => {
@@ -195,8 +193,9 @@ describe('labels', () => {
             ...entryWith({ endLatest: at('2026-03-02T04:00Z') }),
             id: 'P',
         };
-        expect(lateLabel(state, entry)).toBe('1d late');
-        expect(lateHint(state, entry, 'UTC', nameOf)).toContain(
+        const late = lateOf(entry, null);
+        expect(lateLabel(entry, late)).toBe('1d late');
+        expect(lateHint(entry, late, 'UTC', nameOf)).toContain(
             'P ends 1d after',
         );
     });
@@ -240,19 +239,15 @@ describe('hints', () => {
             id: 'P',
             name: 'Polish',
         };
-        expect(lateHint(state, entry, 'UTC', nameOf)).toBe(
+        expect(lateHint(entry, lateOf(entry, null), 'UTC', nameOf)).toBe(
             'Polish ends 1d after its latest end (by start of Delivery): shorten it or move it earlier.',
         );
+        const forCover = {
+            ...entry,
+            window: windowWith(endLatest, { id: 'C', edge: 'start' }),
+        };
         expect(
-            lateHint(
-                state,
-                {
-                    ...entry,
-                    window: windowWith(endLatest, { id: 'C', edge: 'start' }),
-                },
-                'UTC',
-                nameOf,
-            ),
+            lateHint(forCover, lateOf(forCover, null), 'UTC', nameOf),
         ).toContain('(for Cover)');
     });
 });

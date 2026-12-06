@@ -2,7 +2,7 @@ import { $, createSVG } from './svg_utils';
 import Bar, { DRAG_THRESHOLD_PX, LABEL_GAP } from './bar';
 import { describeLimit, scheduledEnd, scheduledStart } from '../core/index.js';
 import { progressAt } from './progress.js';
-import { entryNames, lateLimitEdge, lateOf } from './slack.js';
+import { entryNames, lateLimitEdge } from './slack.js';
 
 /** Groups follow their children; milestones have no duration or progress to drag. */
 export function canDrag(type, entry) {
@@ -388,7 +388,7 @@ export default class Bars {
             if (this._dragState) return;
             const id = $.closest('.bar-wrapper', late)?.getAttribute('data-id');
             const bar = id && this.get(id);
-            const mark = bar && lateOf(this.core.state, bar.entry);
+            const mark = bar?.late;
             const cause = mark && lateLimitEdge(mark.cause);
             if (cause)
                 this._showCause(

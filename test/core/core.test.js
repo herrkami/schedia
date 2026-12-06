@@ -711,3 +711,58 @@ describe('Core preview', () => {
         }
     });
 });
+
+describe('Core late marks follow the anchor target', () => {
+    const at = (iso) => Temporal.Instant.from(iso);
+    // x is late only once y starts before 12-08.
+    const xBeforeY = [
+        { id: 'y', start: { earliest: '2026-12-10' }, effort: '1d' },
+        {
+            id: 'x',
+            start: { earliest: '2026-12-05' },
+            end: { latest: '1d before y.start' },
+            effort: '2d',
+        },
+    ];
+    const moveY = { type: 'move', id: 'y', from: at('2026-12-07T00:00Z') };
+
+    test('a request lists an entry whose missed latest changed', () => {
+        const { core, events } = setup(xBeforeY);
+        const result = core.request(moveY);
+        expect([...result.changed].sort()).toEqual(['x', 'y']);
+        const [, change] = events[0];
+        expect([...change.changed].sort()).toEqual(['x', 'y']);
+        expect(change.problems.map(({ code }) => code)).toEqual(['late']);
+    });
+
+    test('a preview carries the missed latest of such an entry', () => {
+        const { core } = setup(xBeforeY);
+        const preview = core.preview(moveY);
+        expect([...preview.entries.keys()].sort()).toEqual(['x', 'y']);
+        expect(preview.entries.get('x').missedLatest.instant).toEqual(
+            at('2026-12-06T00:00Z'),
+        );
+        expect(preview.entries.get('y').missedLatest).toBe(null);
+    });
+
+    test("a preview measures lateness against the previewed target's edge", () => {
+        const { core } = setup([
+            { id: 'draft', start: { earliest: '2026-03-02' }, effort: '2d' },
+            {
+                id: 'translate',
+                start: { earliest: 'draft.end' },
+                end: { latest: '2d after draft.end' },
+                effort: '4d',
+            },
+        ]);
+        const preview = core.preview({
+            type: 'move',
+            id: 'draft',
+            from: at('2026-03-04T00:00Z'),
+        });
+        const translate = preview.entries.get('translate');
+        // Draft ends 03-06 in the preview, 03-04 in the State.
+        expect(translate.missedLatest.instant).toEqual(at('2026-03-08T00:00Z'));
+        expect(translate.scheduled.at(-1).end).toEqual(at('2026-03-10T00:00Z'));
+    });
+});

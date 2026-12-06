@@ -207,6 +207,37 @@ describe('now line and labelled marks', () => {
         );
     });
 
+    test('a late mark appears and clears when only the anchor target moves', () => {
+        const spec = {
+            timeZone: 'UTC',
+            entries: [
+                {
+                    id: 'y',
+                    name: 'Review',
+                    start: { earliest: '2026-12-10' },
+                    effort: '1d',
+                },
+                {
+                    id: 'x',
+                    name: 'Draft',
+                    start: { earliest: '2026-12-05' },
+                    end: { latest: '1d before y.start' },
+                    effort: '2d',
+                },
+            ],
+        };
+        const { gantt, wrapper } = mountGantt(spec);
+        const lateOfX = () =>
+            wrapper.querySelector('.bar-wrapper[data-id="x"] .late');
+        expect(lateOfX()).toBe(null);
+        gantt.request({ type: 'move', id: 'y', from: '2026-12-07' });
+        expect(lateOfX().querySelector('.late-label').textContent).toBe(
+            '1d late',
+        );
+        gantt.request({ type: 'move', id: 'y', from: '2026-12-10' });
+        expect(lateOfX()).toBe(null);
+    });
+
     test('a slack entry ends its slack line in a tick at the latest end', () => {
         const { gantt, wrapper } = mountGantt(marks, { now: '2026-03-02' });
         const bar = wrapper.querySelector('.bar-wrapper[data-id="S"]');
@@ -310,6 +341,45 @@ describe('dragging previews', () => {
         expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-04T00:00'));
         expect(wrapper.querySelector('.drag-limit')).toBe(null);
         expect(events).toEqual([]);
+    });
+
+    test('a late mark in a preview measures against the previewed anchor target', () => {
+        const conflict = {
+            timeZone: 'UTC',
+            entries: [
+                {
+                    id: 'A',
+                    name: 'Draft',
+                    start: { earliest: '2026-03-02' },
+                    effort: '2d',
+                },
+                {
+                    id: 'D',
+                    name: 'Translate',
+                    start: { earliest: 'A.end' },
+                    end: { latest: '2d after A.end' },
+                    effort: '4d',
+                },
+            ],
+        };
+        const { wrapper, xOf, barOf, drag } = mountChain(conflict);
+        const lateOfD = () =>
+            wrapper.querySelector('.bar-wrapper[data-id="D"] .late');
+        expect(lateOfD().querySelector('.late-label').textContent).toBe(
+            '2d late',
+        );
+        const grab = xOf('2026-03-03T00:00');
+        const release = drag(barOf('A'), grab, xOf('2026-03-05T00:00'));
+
+        expect(lateOfD().querySelector('.late-label').textContent).toBe(
+            '2d late',
+        );
+        expect(
+            parseFloat(
+                lateOfD().querySelector('.late-limit').getAttribute('x1'),
+            ),
+        ).toBeCloseTo(xOf('2026-03-08T00:00'));
+        release();
     });
 
     test('a bar dragged before now does not stop there', () => {

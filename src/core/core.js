@@ -1,3 +1,4 @@
+import { missedLatestOf } from './derived.js';
 import { Emitter } from './events.js';
 import { Planner } from './planner.js';
 import { schedule } from './scheduler.js';
@@ -48,9 +49,10 @@ export class Core {
 
     /**
      * The edit clamped by `Planner#clamp`, the clamp's cause, and the entries
-     * it would reschedule with their new `scheduled` and `window`. Changes
-     * nothing and emits no event.
-     * @returns {{ granted: true, edit: object, cause: object | null, entries: Map<string, { scheduled: object[], window: object }> } | { granted: false, rejection: object }}
+     * it would reschedule with their new `scheduled`, `window` and
+     * `missedLatest` (`missedLatestOf` on the preview). Changes nothing and
+     * emits no event.
+     * @returns {{ granted: true, edit: object, cause: object | null, entries: Map<string, { scheduled: object[], window: object, missedLatest: object | null }> } | { granted: false, rejection: object }}
      */
     preview(edit) {
         const clamped = this.#planner.clamp(edit);
@@ -64,8 +66,10 @@ export class Core {
         const { changed } = schedule(copy, this.now());
         const entries = new Map(
             [...changed].map((id) => {
-                const { scheduled, window } = copy.entry(id);
-                return [id, { scheduled, window }];
+                const entry = copy.entry(id);
+                const { scheduled, window } = entry;
+                const missedLatest = missedLatestOf(copy, entry);
+                return [id, { scheduled, window, missedLatest }];
             }),
         );
         return { granted: true, ...clamped, entries };
