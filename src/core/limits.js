@@ -1,0 +1,76 @@
+import {
+    Temporal,
+    add,
+    addNanoseconds,
+    durationNanoseconds,
+    exactDuration,
+    formatEffort,
+    formatTime,
+} from '../time/temporal_utils.js';
+import { SEARCH_LIMIT_YEARS } from './propagators.js';
+import { scheduledEnd, scheduledStart } from './state.js';
+
+/** A fixed limit, as opposed to an anchor. */
+export const isFixed = (limit) => limit instanceof Temporal.Instant;
+
+/** The anchors of every edge limit of every PlannedSlot of an entry. */
+export function anchorsOf(entry) {
+    const anchors = [];
+    for (const planned of entry.planned) {
+        for (const edge of [planned.start, planned.end]) {
+            for (const limit of [...edge.earliest, ...edge.latest]) {
+                if (!isFixed(limit))
+                    anchors.push({ ref: limit.ref, edge: limit.edge });
+            }
+        }
+    }
+    return anchors;
+}
+
+/**
+ * Moves `instant` by the gap of an anchor: `direction` +1 for `after`, -1 for
+ * `before`. A gap in a TimeSet counts only that TimeSet's time.
+ * @returns {Temporal.Instant | undefined} undefined if the TimeSet has too little time
+ */
+export function shiftByGap(instant, limit, state, direction) {
+    const { gap, gapIn } = limit;
+    if (gap.sign === 0) return instant;
+    if (!gapIn) {
+        const nanoseconds = durationNanoseconds(exactDuration(gap));
+        return addNanoseconds(instant, BigInt(direction) * nanoseconds);
+    }
+    const timeSet = state.timeSets.get(gapIn);
+    if (direction > 0) {
+        const until = add(instant, SEARCH_LIMIT_YEARS, 'year', state.timeZone);
+        return timeSet.take(instant, gap, until)?.at(-1).end;
+    }
+    const since = add(instant, -SEARCH_LIMIT_YEARS, 'year', state.timeZone);
+    return timeSet.takeBefore(instant, gap, since)?.[0].start;
+}
+
+/**
+ * The instant an anchor limit stands for: the scheduled edge of its entry,
+ * moved by the gap.
+ * @returns {Temporal.Instant | undefined} undefined if the entry is not placed
+ */
+export function resolveAnchor(target, limit, state) {
+    const edge =
+        limit.edge === 'start' ? scheduledStart(target) : scheduledEnd(target);
+    if (!edge) return undefined;
+    return shiftByGap(edge, limit, state, limit.side === 'after' ? 1 : -1);
+}
+
+/**
+ * A limit as a spec writes it (`1d after design.end`), e.g. for a problem
+ * message; given `nameOf` (entry id to name), as a label (`1d after end of
+ * Design`).
+ */
+export function describeLimit(limit, timeZone, nameOf) {
+    if (isFixed(limit)) return formatTime(limit, timeZone);
+    const edge = nameOf
+        ? `${limit.edge} of ${nameOf(limit.ref)}`
+        : `${limit.ref}.${limit.edge}`;
+    if (limit.gap.sign === 0) return edge;
+    const gapIn = limit.gapIn ? ` in ${limit.gapIn}` : '';
+    return `${formatEffort(limit.gap)} ${limit.side} ${edge}${gapIn}`;
+}
