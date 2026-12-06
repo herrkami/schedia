@@ -66,7 +66,7 @@ The first value is today's behaviour; **bold** marks the default.
 
 ### Details of the scheduler options
 
-- `overdueEffort: 'flag'` also applies to tasks without `from`: the step that moves remaining effort placed before now forward to now is skipped. Slack then uses earliest starts without now as well. Milestones and groups have no effort and are unaffected.
+- `overdueEffort: 'flag'` also applies to tasks without `from`: the step that moves remaining effort placed before now forward to now is skipped. Slack of a task with `from` then uses earliest starts without now; a task without `from` keeps now as its slack reference, having no other earliest start. Milestones and groups have no effort and are unaffected.
 - `placeWithoutFrom: 'asEarlyAsPossible'`: a task's done part ends at now and its remaining effort starts at now; a milestone sits at now. (My call: now is the only anchor such an entry has.)
 
 ### Interplay
@@ -82,7 +82,7 @@ The first value is today's behaviour; **bold** marks the default.
 
 ## Wiring
 
-- `scheduler.js` exports `SCHEDULER_OPTIONS` (name → `{ values, default }`) and `schedulerOptions(given)` returning `{ options, problems }`: unknown keys and values become `invalid-option` problems and fall back to the default. `planner.js` does the same for `PLANNER_OPTIONS` / `plannerOptions`. Each unit owns its own; there is no shared options module.
+- `scheduler.js` exports `SCHEDULER_OPTIONS` (name → `{ values, default }`) and `schedulerOptions(given)` returning `{ options, problems }`: unknown keys and values become `invalid-option` problems and fall back to the default. `planner.js` does the same for `PLANNER_OPTIONS` / `plannerOptions`. Each unit owns its definitions; the only shared code is a generic `resolveOptions(unit, definitions, given)` in `src/core/options.js` that knows no option names.
 - `schedule(state, now, options)`; placement functions receive the options they need as parameters.
 - `new Planner(state, options)`; `Core` keeps both option sets, passes them on every `schedule` call (load, request, preview, setNow) and to the preview's Planner copy.
 - `Core#configure({ scheduler, planner })`: validates, stores, reschedules, emits `change` with any `invalid-option` problems.
