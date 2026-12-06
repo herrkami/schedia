@@ -519,3 +519,13 @@ Rejected: only names (still a search in a large chart), only the link (no text t
 
 - Why: it doubles as a check that the public API suffices; relative dates keep its progress and overdue marks meaningful on any day.
 - Rejected: fixed dates (the demo would age into a chart of the past).
+
+### Window passes: sweeps, horizon, carried causes
+
+`computeWindows` (`core/windows.js`) runs the earliest pass as one sweep in anchor order (`state.order()` respects every anchor, so each earliest is final when reached) and the latest pass as Bellman-Ford sweeps in reverse anchor order. Every latest starts at the horizon; a latest is recomputed from all its rules (own limits in list order, then effort or PlannedSlot sequence, then other edges' `earliest` anchors) and changes only when strictly lower, so a tie keeps the cause it had. A latest changed more often than there are edges + 1 lies behind a conflict cycle, found by following the rules that set each latest; its `latest` anchors are dropped and the pass reruns from the horizon.
+
+- Causes: the effort and sequence rules carry their source's cause (`B.end.latest` set by `2026-03-05` gives `B.start.latest` the cause `{ limit: 2026-03-05 }`); a rule from another entry's `earliest` anchor gives `{ id, edge }` of that entry's edge; an own anchor gives `{ limit }`. A latest derived from the horizon is `null` with cause `null`, so an anchor in `latest` to an entry without a latest leaves its holder unlimited.
+- Why: the carried cause names the limit a user changes; recomputing from all rules makes ties follow the rule order instead of the sweep order; a tie never switches cause, so a group lock does not end in a circular cause.
+- Rejected: a worklist (update counts per value are not bounded by the edge count, which the update cap relies on); the entry's own edge as cause of effort and sequence rules (says nothing to change).
+- Known gap: availability makes effort and gaps non-linear, so a cycle that shrinks only for a while still hits the cap and is reported as a conflict.
+- `takeAfter` / `takeBefore` are exported from `placement.js` for the windows rather than moved: they take effort in availability, which is placement's concern, not a limit helper.

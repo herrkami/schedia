@@ -145,3 +145,48 @@ describe('resolveAnchor', () => {
         ).toBeUndefined();
     });
 });
+
+describe('shiftByGap', () => {
+    const weekdays = TimeSet.weekly(
+        Object.fromEntries(
+            ['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [
+                d,
+                [['09:00', '17:00']],
+            ]),
+        ),
+        'UTC',
+    );
+    const officeState = new State({
+        timeZone: 'UTC',
+        timeSets: new Map([
+            ['office', weekdays],
+            ['never', TimeSet.never],
+        ]),
+    });
+    const saturday = at('2026-03-07T12:00:00Z');
+
+    test('keeps the instant for a zero gap in a TimeSet', () => {
+        const limit = anchor({ gap: new Temporal.Duration(), gapIn: 'office' });
+        expect(shiftByGap(saturday, limit, officeState, 1)).toEqual(saturday);
+    });
+
+    test('counts a gap backwards in a TimeSet', () => {
+        const limit = anchor({ gap: duration('PT8H'), gapIn: 'office' });
+        expect(shiftByGap(saturday, limit, officeState, -1)).toEqual(
+            at('2026-03-06T09:00:00Z'),
+        );
+    });
+
+    test('is undefined when the TimeSet has too little time', () => {
+        const limit = anchor({ gap: duration('PT1H'), gapIn: 'never' });
+        expect(shiftByGap(saturday, limit, officeState, 1)).toBeUndefined();
+        expect(shiftByGap(saturday, limit, officeState, -1)).toBeUndefined();
+    });
+
+    test('is undefined for an unknown TimeSet or a non-exact gap', () => {
+        const unknown = anchor({ gapIn: 'holidays' });
+        const monthly = anchor({ gap: duration('P1M') });
+        expect(shiftByGap(saturday, unknown, officeState, 1)).toBeUndefined();
+        expect(shiftByGap(saturday, monthly, officeState, 1)).toBeUndefined();
+    });
+});

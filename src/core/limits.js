@@ -37,9 +37,11 @@ export const isUsableGap = ({ gap, gapIn }, state) =>
 /**
  * Moves `instant` by the gap of an anchor: `direction` +1 for `after`, -1 for
  * `before`. A gap in a TimeSet counts only that TimeSet's time.
- * @returns {Temporal.Instant | undefined} undefined if the TimeSet has too little time
+ * @returns {Temporal.Instant | undefined} undefined for an unusable gap or a
+ *   TimeSet with too little time
  */
 export function shiftByGap(instant, limit, state, direction) {
+    if (!isUsableGap(limit, state)) return undefined;
     const { gap, gapIn } = limit;
     if (gap.sign === 0) return instant;
     if (!gapIn) {

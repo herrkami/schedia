@@ -80,14 +80,14 @@ function taskFailure(entry, planned, limits) {
 }
 
 /** Available Intervals for `effort` from `start` on; [] for zero effort. */
-function takeAfter(state, start, effort) {
+export function takeAfter(state, start, effort) {
     if (effort.sign === 0) return [];
     const limit = add(start, SEARCH_LIMIT_YEARS, 'year', state.timeZone);
     return state.availability.take(start, effort, limit);
 }
 
 /** Available Intervals for `effort` ending by `end`; [] for zero effort. */
-function takeBefore(state, end, effort) {
+export function takeBefore(state, end, effort) {
     if (effort.sign === 0) return [];
     const limit = add(end, -SEARCH_LIMIT_YEARS, 'year', state.timeZone);
     return state.availability.takeBefore(end, effort, limit);
