@@ -77,10 +77,10 @@ Rules on edge values. *Pushing* rules raise an earliest; *pulling* rules lower a
 | own `latest` limit | — | E.latest ≤ limit |
 | anchor in `earliest` | E.earliest ≥ A.earliest ± g | A.latest ≤ E.latest ∓ g |
 | anchor in `latest` | — (conflict policy A) | E.latest ≤ A.latest ± g |
-| effort | end.earliest ≥ start.earliest + effort; start.earliest ≥ end.earliest − effort (end is a function of start, so an own `end.earliest` holds) | start.latest ≤ end.latest − effort |
+| effort | end.earliest ≥ start.earliest + effort; start.earliest ≥ end.earliest − effort (end is a function of start, so an own `end.earliest` holds) | start.latest ≤ end.latest − effort; end.latest ≤ start.latest + effort (amended: so an own `start.latest` holds) |
 | PlannedSlot sequence | next.start.earliest ≥ previous.end.earliest | previous.end.latest ≤ next.start.latest |
 
-Effort is measured in availability (`take` / `takeBefore`), gaps in their TimeSet or calendar time.
+Effort is measured in availability (`take` / `takeBefore`), gaps in their TimeSet or calendar time. The rules from end to start apply to tasks and milestones only; a group's end follows its children.
 
 **Conflict policy A** (user's pick, configurable in project 3): earliest limits win, latest limits give way. So an anchor in a `latest` list never pushes its anchor entry later; it only limits the entry that holds it.
 
@@ -98,8 +98,8 @@ Now is not a limit in this project. It only marks overdue effort; pushing to now
 
 In reference order — the order of the pushing rules, i.e. anchors in `earliest` lists only; an anchor in a `latest` list never orders or forms a cycle — each entry's PlannedSlots one after another, as today's final phase:
 
-- A task or milestone with an earliest limit on its first start or its last end: as early as possible from its start's earliest (an own `end.earliest` raises the start so the end holds), where anchors resolve against the **scheduled** edges of their anchor entries.
-- Without one: as late as possible from its end's latest (today's rule, until project 3 makes it a policy). Among entries the `earliest` anchors leave free to go first, an entry whose `latest` anchors point to unplaced entries waits for them (soft order), so such an anchor usually resolves against a scheduled edge. Only when `earliest` anchors force the holder first does a `latest` anchor to an unplaced entry use the window's latest instead.
+- A task or milestone with an earliest limit on its first start or its last end: as early as possible from its start's earliest (an own `end.earliest` raises the start so the end holds), where anchors resolve against the **scheduled** edges of their anchor entries. With only the last end's earliest (amended), the first start is where the PlannedSlots, taken back to back backward through availability from that end, begin.
+- Without one: as late as possible from its end's latest (today's rule, until project 3 makes it a policy). An entry with only a `start.latest` has an end latest through the effort rule (amended), so it is placed this way too. Among entries the `earliest` anchors leave free to go first, an entry whose `latest` anchors point to unplaced entries waits for them (soft order), so such an anchor usually resolves against a scheduled edge. Only when `earliest` anchors force the holder first does a `latest` anchor to an unplaced entry use the window's latest instead.
 - `late` checks of `latest` limits run after all entries are placed, against final scheduled edges.
 - A task's done part comes first, its remaining effort directly after; nothing moves to now.
 - A group spans from the latest of its resolved start `earliest` limits to the earliest of its resolved end `latest` limits, but not before the latest of its resolved end `earliest` limits (policy A: earliest limits win; a missed end `latest` is `late`). Anchors resolve against scheduled edges; availability is ignored, as today. A group with a fixed latest end besides its child writes `end: { earliest: 'launch.end', latest: ['launch.end', '2026-12-17'] }`; the anchor in `earliest` pulls the fixed date onto the child.

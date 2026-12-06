@@ -556,14 +556,16 @@ Rejected: only names (still a search in a large chart), only the link (no text t
 - Fallback bounds: a TimeSet with explicit Intervals has no period, so its cycle may drop SEARCH_LIMIT_YEARS; a cycle still dropping after 10 000 loops, and any cycle after as many settled cycles per pass as there are edges, counts as a conflict. These keep the work bounded; they can only misreport cycles that drop in steps under a week's 10 000th part or graphs with more settling cycles than edges.
 - Rejected: a larger cap (the number of drops depends on availability, not graph size); a cap in time over the whole pass (a conflict from the horizon would take years of drops to show).
 - `takeAfter` / `takeBefore` live in `core/availability.js`, shared by windows and placement, so placement can import windows without a cycle.
+- The effort pulls in both directions (see "The effort pulls the end from the start"). An end's rule from its start is skipped while that start's latest was set by the end itself: that value only rounds the end into availability, and the pair would otherwise form a cycle in the rules that set each latest which settles, hides the conflict cycle behind it and is finally reported as a conflict with no limits. Each rule keeps its last input and result, since a sweep recomputes every rule and takes in sparse availability scan years.
 
 ### Placement inside the window: placing sides and resolution
 
-`schedule` computes the windows, then places every entry in anchor order (`placement.js`, `placeEntry`). The order and cycle detection follow anchors in `earliest` lists only (`State#order`); `anchorsOf` with both lists still drives arrows, `dependents` and remove. Anchors in `latest` lists are soft ordering edges: among the entries free to go next, one whose `latest` anchors point to entries not yet ordered waits for them, unless all free entries wait; they never form a cycle. An earliest limit on the first start or the last end makes the whole entry go forward: from the latest of the resolved `start.earliest`, the previous PlannedSlot's end and the start from which the effort ends at the resolved `end.earliest`. Without one, backward from the earliest of the window's `end.latest`, the resolved own `end.latest` limits and the next PlannedSlot's start. An anchor in an `earliest` list resolves against the scheduled edge of an entry placed before; an anchor in a `latest` list does too, else against the window's latest of its entry's edge (shifted by its gap). A group spans its resolved own limits without the window: from the latest `start.earliest` to the earliest `end.latest`, not before the latest `end.earliest`; without a usable `end.latest` it ends at its earliest end. One take of the whole effort places the done part first and the remaining effort right after. `late` is checked once all entries are placed, against the final scheduled edges.
+`schedule` computes the windows, then places every entry in anchor order (`placement.js`, `placeEntry`). The order and cycle detection follow anchors in `earliest` lists only (`State#order`); `anchorsOf` with both lists still drives arrows, `dependents` and remove. Anchors in `latest` lists are soft ordering edges: among the entries free to go next, one whose `latest` anchors point to entries not yet ordered waits for them, unless all free entries wait; they never form a cycle. An earliest limit on the first start or the last end makes the whole entry go forward: from the latest of the resolved `start.earliest`, the previous PlannedSlot's end and the start from which the effort ends at the resolved `end.earliest`. When the first start has no earliest limit, it starts where the PlannedSlots, taken back to back backward through availability from the last end's resolved `end.earliest`, begin. Without one, backward from the earliest of the window's `end.latest`, the resolved own `end.latest` limits and the next PlannedSlot's start. An anchor in an `earliest` list resolves against the scheduled edge of an entry placed before; an anchor in a `latest` list does too, else against the window's latest of its entry's edge (shifted by its gap). A group spans its resolved own limits without the window: from the latest `start.earliest` to the earliest `end.latest`, not before the latest `end.earliest`; without a usable `end.latest` it ends at its earliest end. One take of the whole effort places the done part first and the remaining effort right after. `late` is checked once all entries are placed, against the final scheduled edges.
 
 - Why: the window's `end.latest` carries the dependents' limits; own limits resolved against scheduled edges are tighter when an anchor entry sits before its own latest, and keep an entry placeable when its anchor entry has no latest. Dropped conflict anchors are left out of the placing instant (policy A) and still give one `late` each (the `conflict` problem names the cycle, `late` the miss).
 - The effort rule pushes `start.earliest ≥ end.earliest − effort` for tasks and milestones, so an own `end.earliest` holds in window and placement; not for groups, whose end follows their children rather than their start.
-- Placing sides: `start.earliest` and `end.earliest` forward, `end.latest` backward. A task or milestone with none of them and no window `end.latest` is `missing-limit` (`<id> needs an earliest start or a latest end`); a task with only `start.latest` is placed when a dependent limits its end.
+- Placing sides: `start.earliest` and `end.earliest` forward, `end.latest` backward. A task or milestone with none of them and no window `end.latest` is `missing-limit` (`<id> needs an earliest start or a latest end`); one with only `start.latest` gets a window `end.latest` from the effort and is placed backward from it.
+- An `end.earliest` only on the last of several PlannedSlots places backward from it to find the first start, then forward as usual, so other earliest limits on the PlannedSlots between still hold. Rejected: ruling in the spec that `end.earliest` places forward only for a single PlannedSlot and rejecting the shape in spec validation (a valid, readable spec would fail for a reason of placement mechanics); placing the whole entry backward from that end (ignores the earliest limits of the PlannedSlots between).
 - Direction per entry: resolves the old gap where PlannedSlots with and without `from` formed two chains that could overlap.
 - Rejected: a `latest` anchor always against the window when its entry comes later (a forward-placed anchor entry sits well before its window's latest, so the holder was reported `late` against its real position); placing from `window.start.earliest` (resolves anchors against the anchor entry's earliest, not where it is placed); ordering by all anchors (the usual "end before B starts" plus "B after A" pair became a `cycle` and lost both windows); checking `late` at placement time (an anchor to an entry placed later had no final edge yet).
 
@@ -573,22 +575,45 @@ Rejected: only names (still a search in a large chart), only the link (no text t
 
 - Slack is per entry: an entry with several PlannedSlots measures `later` from its last scheduled end to the window's `end.latest` and `earlier` from the window's first `start.earliest`, where the old slack was the least over its PlannedSlots; critical and the slack line follow.
 - The `overdue-effort` message rounds the duration down to whole minutes and is left out under a minute; `overdueEffortOf` stays exact.
-- `changed` compares `scheduled` and `window`; causes compare by limit identity, so an edit that replaces a limit with an equal one reports the entry. `setNow` changes neither and reports no entry, though overdue effort changes with now.
+- `changed` compares `scheduled`, `window` and `missedLatestOf` (see "`changed` is everything a chart draws from the schedule"); causes and missed limits compare by limit identity, so an edit that replaces a limit with an equal one reports the entry. `setNow` changes none of them and reports no entry, though overdue effort changes with now.
 - Rejected: `slackOf` returning `{ earlier: null, later: null }` for groups (callers then cannot tell "no slack concept" from "unlimited").
 
 ### The late mark
 
 The late mark starts at the earlier of the window's `end.latest` (when the last scheduled end exceeds it) and the earliest own `end.latest` limit the scheduled end misses (`missedLatestOf`, dropped conflict anchors included); its cause is that of the chosen side.
 
-- Why: the window's `end.latest` is null or loose when a conflict anchor was dropped, so the mark would be missing while a `late` problem is reported; the earlier instant is where the entry first misses a limit and shows the largest lateness. Render calls the core helper, which shares `missedBy` with `lateProblems`, so the mark and the problems agree and render holds no scheduler rule.
+- Why: the window's `end.latest` is null or loose when a conflict anchor was dropped, so the mark would be missing while a `late` problem is reported; the earlier instant is where the entry first misses a limit and shows the largest lateness. Render takes the core helper's result, which shares `missedBy` with `lateProblems`, so the mark and the problems agree and render holds no scheduler rule. A bar computes it once per draw and passes it to `lateOf`, the late label and the hint; during a drag it takes the preview's `missedLatest` (see "A preview carries its lateness").
 - Rejected: the later of the two (hides the first miss); computing the miss in render (duplicates the scheduler's `late` rule).
 
 ### A new now redraws all bars
 
 `Core#setNow` emits its change event with an internal `nowSet: true`; the facade strips it before emitting and redraws the marks of all bars, since overdue effort changes with now while `scheduled` and `window` do not.
 
-- Why: `changed` keeps one meaning, entries whose schedule changed.
+- Why: `changed` keeps one meaning, entries whose drawn schedule changed.
 - Rejected: all ids in `changed` (it would mean two things and consumers would get spurious move handling); a dedicated `now` event (can be added if a second consumer appears).
+
+### `changed` is everything a chart draws from the schedule
+
+`schedule` reports an entry as changed when its `scheduled`, its `window` or its `missedLatestOf` changed. The last one changes alone when an entry's `latest` anchor points to an entry that moved: the target's scheduled edge moves, while the holder's position and window (which takes the target's window latest, not its scheduled edge) stay. `Core#preview` lists the same entries.
+
+- Why: the late mark is drawn from `missedLatestOf`, so with `changed` limited to `scheduled` and `window` a late mark was neither drawn nor cleared when only its anchor target moved, during a drag or after the request. One rule in the Scheduler serves the facade's refresh, the preview and hosts alike.
+- Rejected: adding `state.dependents(id)` of the changed ids in the facade's refresh and in `Core#preview` (two places to keep in step, and it redraws dependents whose marks did not change).
+
+### A preview carries its lateness
+
+`Core#preview` returns, per entry, `missedLatest`: `missedLatestOf` computed on the State copy. `Bar#showPreview` draws the late mark from it.
+
+- Why: `missedLatestOf` resolves anchors against the scheduled edges of the State it is given; render has only the real State, where the dragged entry is still at its old place, so a previewed late mark measured against the old anchor target (Translate read `4d late` instead of `2d late` while Draft was dragged 2d later).
+- Rejected: exposing the copy State to render (render would compute scheduler results on a State it does not own); resolving in render against the previewed values (duplicates the core's anchor resolution).
+
+### The effort pulls the end from the start
+
+The latest pass has the twin of the pushing effort rule: `end.latest ≤ start.latest + effort` (in availability) for tasks and milestones, besides `start.latest ≤ end.latest − effort`. So an entry with only a `start.latest` gets a window `end.latest` and is placed as late as possible from it: a task ends its effort after its `start.latest`, a milestone sits at it.
+
+- Why: the end is the start plus the effort, so the start's latest limits the end; without the rule such an entry passed validation and was then `missing-limit` while its window showed the limit. It also tightens windows wherever a `start.latest` (own or pulled by a dependent's `earliest` anchor on the start) is tighter than the end's own latest, and it finds conflicts through a `start.latest` that were missed before.
+- Not for groups: a group's end follows its children, not its start plus an effort, as in the pushing rule.
+- Known limit: a `start.latest` in unavailable time gives an end whose backward placement starts at the next available instant, after the limit, so the entry is reported `late` against its own `start.latest` (the latest real start lies just before the gap and is not an instant placement produces).
+- Rejected: tightening `missing-limit` to require an earliest limit or an `end.latest` (forbids a readable spec, "start this by Friday", that the window model can place).
 
 ### Edges and sides name the limits
 
