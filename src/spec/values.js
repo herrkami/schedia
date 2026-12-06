@@ -54,27 +54,42 @@ function parseGap(value) {
     return gap;
 }
 
-function anchor(edgeText, side, gap, gapIn) {
+const ANCHOR_KEYS = ['after', 'before', 'gap'];
+const GAP_KEYS = ['duration', 'in'];
+const hasOnlyKeys = (object, keys) =>
+    Object.keys(object).every((key) => keys.includes(key));
+
+/** Null for a time in place of an entry edge, such as `2026-12-08.end`. */
+function anchor(edgeText, side, gap, gapIn, timeZone) {
     if (typeof edgeText !== 'string' || edgeText === '' || !gap) return null;
-    return { ...parseAnchorEdge(edgeText, side), side, gap, gapIn };
+    const edge = parseAnchorEdge(edgeText, side);
+    if (parseTime(edgeText, timeZone) || parseTime(edge.ref, timeZone)) {
+        return null;
+    }
+    return { ...edge, side, gap, gapIn };
 }
 
-function parseAnchorString(text) {
+function parseAnchorString(text, timeZone) {
     const match = ANCHOR_FORM.exec(text);
-    if (!match) return anchor(text, 'after', new Temporal.Duration(), null);
+    if (!match) {
+        return anchor(text, 'after', new Temporal.Duration(), null, timeZone);
+    }
     const [, gap, side, edgeText] = match;
-    return anchor(edgeText, side, parseGap(gap), null);
+    return anchor(edgeText, side, parseGap(gap), null, timeZone);
 }
 
-function parseAnchorObject(value) {
+function parseAnchorObject(value, timeZone) {
+    if (!hasOnlyKeys(value, ANCHOR_KEYS)) return null;
     if ('after' in value === 'before' in value) return null;
     const side = 'after' in value ? 'after' : 'before';
     const { gap = new Temporal.Duration() } = value;
     if (typeof gap === 'string' || gap instanceof Temporal.Duration) {
-        return anchor(value[side], side, parseGap(gap), null);
+        return anchor(value[side], side, parseGap(gap), null, timeZone);
     }
-    if (typeof gap?.in !== 'string' || gap.in === '') return null;
-    return anchor(value[side], side, parseGap(gap.duration), gap.in);
+    if (gap === null || typeof gap !== 'object') return null;
+    if (!hasOnlyKeys(gap, GAP_KEYS)) return null;
+    if (typeof gap.in !== 'string' || gap.in === '') return null;
+    return anchor(value[side], side, parseGap(gap.duration), gap.in, timeZone);
 }
 
 /**
@@ -85,9 +100,9 @@ function parseAnchorObject(value) {
 export function parseLimit(value, timeZone) {
     const time = parseTime(value, timeZone);
     if (time) return time;
-    if (typeof value === 'string') return parseAnchorString(value);
+    if (typeof value === 'string') return parseAnchorString(value, timeZone);
     if (value !== null && typeof value === 'object') {
-        return parseAnchorObject(value);
+        return parseAnchorObject(value, timeZone);
     }
     return null;
 }
@@ -96,8 +111,9 @@ export function parseLimit(value, timeZone) {
 export function formatLimit(limit, timeZone) {
     if (limit instanceof Temporal.Instant) return formatTime(limit, timeZone);
     const edge = `${limit.ref}.${limit.edge}`;
-    if (limit.gapIn && limit.gap.sign !== 0) {
-        const gap = { duration: formatEffort(limit.gap), in: limit.gapIn };
+    if (limit.gapIn) {
+        const duration = formatEffort(limit.gap) || '0h';
+        const gap = { duration, in: limit.gapIn };
         return { [limit.side]: edge, gap };
     }
     if (limit.gap.sign !== 0) {

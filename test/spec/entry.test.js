@@ -501,6 +501,8 @@ describe('edge specs', () => {
         ['a negative gap', { earliest: '-1d after A.end' }, 'start.earliest'],
         ['a gap in months', { earliest: { after: 'A', gap: '1mo' } }, 'start'],
         ['at with earliest', { at: 'A.end', earliest: 'A.end' }, 'at'],
+        ['a time as anchor', { earliest: '1d after 2026-12-08' }, 'start'],
+        ['the retired gap syntax', { earliest: '2026-12-08 + 1d' }, 'start'],
         ['at with latest', { at: 'A.end', latest: 'A.end' }, 'at'],
         ['an unknown field', { earliset: 'A.end' }, 'earliset'],
         ['a bare limit', 'A.end', 'start'],

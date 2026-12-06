@@ -109,6 +109,11 @@ describe('parseLimit', () => {
         [{ after: 'A.end', gap: { duration: '1d' } }],
         [{ after: 'A.end', gap: 5 }],
         [{ after: 5 }],
+        [{ after: 'A.end', gapp: '1d' }],
+        [{ after: 'A.end', gap: { duration: '1d', in: 'office', of: 'x' } }],
+        ['1d after 2026-12-08'],
+        ['1d before 2026-12-08.start'],
+        [{ after: '2026-12-08' }],
     ])('rejects %j', (value) => {
         expect(parseLimit(value, 'UTC')).toBeNull();
     });
@@ -133,6 +138,10 @@ describe('formatLimit', () => {
             anchor('A', 'end', 'after', 'P1D', 'office'),
             { after: 'A.end', gap: { duration: '1d', in: 'office' } },
         ],
+        [
+            anchor('A', 'end', 'after', 'PT0S', 'office'),
+            { after: 'A.end', gap: { duration: '0h', in: 'office' } },
+        ],
     ])('writes %j as %j', (limit, expected) => {
         expect(formatLimit(limit, tz)).toEqual(expected);
     });
@@ -140,4 +149,9 @@ describe('formatLimit', () => {
     test('writes a time as a spec does', () => {
         expect(formatLimit(parseTime('2026-03-05', tz), tz)).toBe('2026-03-05');
     });
+});
+
+test('a zero gap in a TimeSet survives a round trip', () => {
+    const spec = { after: 'A.end', gap: { duration: '0h', in: 'office' } };
+    expect(formatLimit(parseLimit(spec, tz), tz)).toEqual(spec);
 });
