@@ -468,9 +468,9 @@ While dragging, `Bars` draws only what `core.preview` returns: the dragged bar a
 
 ### now is on the State, not in the spec
 
-`State#now` is an `Instant` or `null` (the clock at each `schedule` run). `Core#setNow(instant | null)` sets it and reschedules like an edit; `Core#now()` is `state.now` or the clock. The facade option `now` (an Instant or a time string in the State's time zone) calls `setNow` before the first load and in `updateOptions`; `now: null` means the clock. `State#scheduledAt` is the now of the last schedule run.
+`State#now` is an `Instant` or `null` (the clock at each `schedule` run). `Core#setNow(instant | null)` sets it and reschedules like an edit; `Core#now()` is `state.now`, else `State#scheduledAt`, else the clock. The facade option `now` (an Instant or a time string in the State's time zone) calls `setNow` before the first load and in `updateOptions`; `now: null` means the clock. `State#scheduledAt` is the now of the last schedule run.
 
-- Why: now is not user data; it is a view of the plan at a moment, so `getState` and the StateSpec stay free of it, and tests set it without touching the clock. One now serves scheduling, the now line and `scrollToNow`.
+- Why: now is not user data; it is a view of the plan at a moment, so `getState` and the StateSpec stay free of it, and tests set it without touching the clock. One now serves scheduling, the preview, the now line and `scrollToNow`: with the clock, a re-render without a schedule run (view mode change, resize) keeps the now of the last run, so the now line stays where the remaining effort starts.
 - Rejected: a field in the StateSpec (it would be saved and reloaded as if it were part of the plan); reading the clock inside the Scheduler (tests could not pin it); rescheduling on a timer (non-goal: nothing changes as time passes until an edit, a load or `setNow`).
 
 ### Problem code `invalid-option`

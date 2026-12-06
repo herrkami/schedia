@@ -53,7 +53,7 @@ export class Core {
      */
     preview(edit) {
         // The real State's now, so entries differ only by the edit.
-        const now = this.state.scheduledAt ?? this.now();
+        const now = this.now();
         const clamped = this.#planner.clamp(edit, now);
         if (clamped.granted === false) return clamped;
         const copy = this.state.copy();
@@ -80,8 +80,11 @@ export class Core {
         return { changed };
     }
 
+    /** The set now, else the now of the last schedule run, else the clock. */
     now() {
-        return this.state.now ?? Temporal.Now.instant();
+        return (
+            this.state.now ?? this.state.scheduledAt ?? Temporal.Now.instant()
+        );
     }
 
     snap(instant) {

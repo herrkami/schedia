@@ -31,7 +31,7 @@ Converts between the readable, JSON-safe form and parsed entries.
 
 ### Core: `src/core/`
 
-`Core` facades State, Planner and Scheduler and emits `change` / `reject`. No DOM. `setNow(instant | null)` sets `State#now` and reschedules like an edit; `now()` is `state.now` or the clock. `preview(edit)` clamps the edit, applies and schedules it on `State#copy()` and returns `{ edit, limit, entries }` (entries whose values would change) or the rejection; it changes nothing and emits no event.
+`Core` facades State, Planner and Scheduler and emits `change` / `reject`. No DOM. `setNow(instant | null)` sets `State#now` and reschedules like an edit; `now()` is `state.now`, else `state.scheduledAt` (the now of the last schedule run), else the clock; the now line, the scroll range and `preview` all read it. `preview(edit)` clamps the edit, applies and schedules it on `State#copy()` and returns `{ edit, limit, entries }` (entries whose values would change) or the rejection; it changes nothing and emits no event.
 
 - `State`: `timeZone` (default `DEFAULT_TIME_ZONE`, UTC), `timeSets` (`Map` of named TimeSets), `availability` (a TimeSet, default `TimeSet.always`) and `entries`, with `entry(id)`, `replaceAll`, `add`, `replace`, `remove`, `dependents(id)`, `referencePairs()` (`{ from, to }` pairs, the arrows; a self-reference draws none), `extent()`, and `order()`.
     - `order()` returns `{ order, cyclic, members, blocked }`: a topological order of the references; `members` are the entries in or between cycles, `blocked` the entries merely depending on them.

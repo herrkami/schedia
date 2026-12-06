@@ -452,6 +452,23 @@ describe('Core now', () => {
         ).toBeGreaterThanOrEqual(0);
     });
 
+    test('following the clock, now is the last schedule run', () => {
+        const clock = vi
+            .spyOn(Temporal.Now, 'instant')
+            .mockReturnValue(day('03-01'));
+        try {
+            const core = new Core();
+            core.load({
+                entries: [entry({ id: 'A', from: '2026-03-01', effort: '2d' })],
+            });
+            clock.mockReturnValue(day('03-02'));
+            expect(core.now()).toEqual(day('03-01'));
+            expect(core.now()).toEqual(core.state.scheduledAt);
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
     test('now survives a load', () => {
         const core = new Core();
         core.setNow(day('03-05'));
