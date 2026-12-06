@@ -1,7 +1,6 @@
 import { $, createSVG } from './svg_utils';
 import Bar, { DRAG_THRESHOLD_PX, LABEL_GAP } from './bar';
 import { progressAt } from './progress.js';
-import { scheduledEnd, scheduledStart } from '../core/index.js';
 
 /** Groups follow their children; milestones have no duration or progress to drag. */
 export function canDrag(type, entry) {
@@ -204,12 +203,12 @@ export default class Bars {
             'resize-right': bar.getX() + bar.getWidth(),
             progress: bar.$bar_progress?.getEndX(),
         }[type];
-        const start = {
-            move: scheduledStart(entry),
-            'resize-left': scheduledStart(entry),
-            'resize-right': scheduledEnd(entry),
-            progress: entry.progress,
-        }[type];
+        // Read like the pointer's positions, so a return to the grab point
+        // matches even for a bar off the snap steps.
+        const start = this._positionAt(
+            { type, scheduled: entry.scheduled },
+            startX,
+        );
         this._dragState = {
             type,
             bar,

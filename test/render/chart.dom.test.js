@@ -309,6 +309,40 @@ describe('dragging previews', () => {
         expect(barOf('A').getX()).toBeCloseTo(xOf('2026-03-02T00:00'));
     });
 
+    test('a bar off the snap steps dragged out and back sends no request', () => {
+        const unaligned = {
+            timeZone: 'UTC',
+            entries: [{ id: 'U', from: '2026-03-02T10:00', effort: '2d' }],
+        };
+        const { events, xOf, barOf, startOf, drag } = mountChain(unaligned);
+        const grab = xOf('2026-03-02T12:00');
+        drag(
+            barOf('U'),
+            grab,
+            grab + xOf('2026-03-04T00:00') - xOf('2026-03-02T00:00'),
+            grab,
+        )();
+        expect(events).toEqual([]);
+        expect(startOf('U')).toBe('2026-03-02T10:00:00Z');
+    });
+
+    test('a progress drag returned to its start sends no request', () => {
+        const partial = {
+            timeZone: 'UTC',
+            entries: [
+                { id: 'T', from: '2026-03-02', effort: '3d', progress: 33.3 },
+            ],
+        };
+        const { wrapper, gantt, events, xOf, drag } = mountChain(partial);
+        const handle = wrapper.querySelector(
+            '.bar-wrapper[data-id="T"] .handle.progress',
+        );
+        const grab = parseFloat(handle.getAttribute('cx'));
+        drag(handle, grab, xOf('2026-03-04T00:00'), grab)();
+        expect(events).toEqual([]);
+        expect(gantt.core.state.entry('T').progress).toBe(33.3);
+    });
+
     test('the progress handle moves the bar end while dragging', () => {
         const started = {
             timeZone: 'UTC',
