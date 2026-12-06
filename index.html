@@ -299,6 +299,8 @@
                 section.querySelector('h2').textContent = title;
                 section.querySelector('p').textContent = text;
                 container.append(section);
+                // Empty first: the constructor's first change event fires before a
+                // listener can attach; setState returns that load's problems.
                 const gantt = new Gantt(
                     section.querySelector('.chart'),
                     { entries: [] },

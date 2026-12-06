@@ -12,7 +12,7 @@ facade      src/gantt.js  Gantt: options, view modes, controls, host events
 time        src/time/     Temporal helpers and TimeSet; the only importer of temporal-polyfill
 ```
 
-Imports point downward only: `core/` and `spec/` import `time/`; `render/` imports `time/` and `core/`; `gantt.js` imports all of them. The core never sees strings, only parsed entries (`Temporal.Instant`, `Temporal.Duration`, references).
+Imports point downward only: `core/` imports `time/`; `spec/` imports `time/` and `core/` (only `DEFAULT_TIME_ZONE`); `render/` imports `time/` and `core/`; `gantt.js` imports all of them. The core never sees strings, only parsed entries (`Temporal.Instant`, `Temporal.Duration`, anchors).
 
 Vocabulary: an **entry** is one chart row. Its `planned` PlannedSlots are what the user asked for (written by the Planner only); its `scheduled` ScheduledSlots are where it ends up (written by the Scheduler only). Problems are `{ code, message, ids }`; invalid input yields problems, never an exception.
 
@@ -133,7 +133,7 @@ By kind: a task is a bar with progress; a milestone a square rotated into a diam
 
 `Gantt(wrapper, stateSpec, options)` creates the Core and the Chart, parses specs, and keeps options and view modes. Coordinates; does not implement.
 
-- State: `setState(stateSpec)` (replace everything, returns `{ problems }`), `getState()` (`StateSpec`), `request(edit)` (the Planner's edit shapes, but `add` and `update` carry an `EntrySpec`, a partial `update` is merged onto the current entry, and `from` / `effort` may be spec values; returns `{ granted, ... }`).
+- State: `setState(stateSpec)` (replace everything, returns `{ problems }`), `getState()` (`StateSpec`), `request(edit)` (the Planner's edit shapes, but `add` and `update` carry an `EntrySpec`, a partial `update` is merged onto the current entry, and the edit's own fields `from` (the new start of a `move` / `resize`), `end` and `effort` may be spec values (times, durations), as `progress` is a number; returns `{ granted, ... }`).
 - Chart: `updateOptions`, `changeViewMode`, `scrollToDate`, `scrollToNow`.
 - Events (`on`, `off`): `change` (`{ changed, problems }`), `reject` (`{ edit, rejection }`), `click`, `double_click`, `hover`, `view_change`.
 - Functional configuration: options (including `now`: an Instant or a time string in the State's time zone, passed to `core.setNow` before the first load and by `updateOptions` (`undefined` keeps now); `null` is the clock; an unparseable value is the problem `invalid-option` and the clock is used; and `highlights`, `[{ timeSet, color, label? }]` with ids from the State's `timeSets`), view mode, language, date format; view-mode select and today button (`renderControls`).
