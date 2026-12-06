@@ -96,10 +96,11 @@ Now is not a limit in this project. It only marks overdue effort; pushing to now
 
 ## Placement
 
-In reference order (pushing rules), each entry's PlannedSlots one after another, as today's final phase:
+In reference order — the order of the pushing rules, i.e. anchors in `earliest` lists only; an anchor in a `latest` list never orders or forms a cycle — each entry's PlannedSlots one after another, as today's final phase:
 
 - A task or milestone with an earliest limit on its first start or its last end: as early as possible from its start's earliest (an own `end.earliest` raises the start so the end holds), where anchors resolve against the **scheduled** edges of their anchor entries.
-- Without one: as late as possible from its end's latest (today's rule, until project 3 makes it a policy).
+- Without one: as late as possible from its end's latest (today's rule, until project 3 makes it a policy). A `latest` anchor to an entry already placed resolves against its scheduled edge; one to an entry not yet placed uses the window's latest instead.
+- `late` checks of `latest` limits run after all entries are placed, against final scheduled edges.
 - A task's done part comes first, its remaining effort directly after; nothing moves to now.
 - A group spans from the latest of its resolved start `earliest` limits to the earliest of its resolved end `latest` limits, but not before the latest of its resolved end `earliest` limits (policy A: earliest limits win; a missed end `latest` is `late`). Anchors resolve against scheduled edges; availability is ignored, as today. A group with a fixed latest end besides its child writes `end: { earliest: 'launch.end', latest: ['launch.end', '2026-12-17'] }`; the anchor in `earliest` pulls the fixed date onto the child.
 - An entry anchored to an entry placed as late as possible follows that entry's scheduled position.
