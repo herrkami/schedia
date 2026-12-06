@@ -62,11 +62,11 @@ export function lateLabel(state, entry) {
 }
 
 /**
- * What sets the late bound, by entry names: `by 2d after end of Draft` or
+ * What sets the late mark, by entry names: `by 2d after end of Draft` or
  * `for Review`, else null.
  * @param {(id: string) => string} nameOf entry id to name
  */
-export function lateBoundLabel(cause, timeZone, nameOf) {
+export function lateLimitLabel(cause, timeZone, nameOf) {
     if (cause?.limit)
         return `by ${describeLimit(cause.limit, timeZone, nameOf)}`;
     if (cause?.id) return `for ${nameOf(cause.id)}`;
@@ -74,12 +74,12 @@ export function lateBoundLabel(cause, timeZone, nameOf) {
 }
 
 /**
- * The entry edge that sets the late bound, for a link to it: the anchored
+ * The entry edge that sets the late mark, for a link to it: the anchored
  * edge of an own anchor, the edge of another entry; null for a fixed limit
  * or none.
  * @returns {{ id: string, edge: 'start' | 'end' } | null}
  */
-export function lateBoundEdge(cause) {
+export function lateLimitEdge(cause) {
     if (cause?.limit?.ref)
         return { id: cause.limit.ref, edge: cause.limit.edge };
     if (cause?.id) return { id: cause.id, edge: cause.edge };
@@ -103,6 +103,6 @@ export function lateHint(state, entry, timeZone, nameOf) {
     const late = lateOf(state, entry);
     if (!late) return null;
     const { from, cause } = late;
-    const bound = lateBoundLabel(cause, timeZone, nameOf);
-    return `${displayName(entry)} ends ${shortDuration(lateBy(entry, from))} after its latest end${bound ? ` (${bound})` : ''}: shorten it or move it earlier.`;
+    const limit = lateLimitLabel(cause, timeZone, nameOf);
+    return `${displayName(entry)} ends ${shortDuration(lateBy(entry, from))} after its latest end${limit ? ` (${limit})` : ''}: shorten it or move it earlier.`;
 }

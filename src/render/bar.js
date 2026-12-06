@@ -5,7 +5,7 @@ import { shadeRects } from './shades.js';
 import {
     entryNames,
     isCritical,
-    lateBoundLabel,
+    lateLimitLabel,
     lateHint,
     lateLabel,
     lateOf,
@@ -16,7 +16,7 @@ import {
 
 const GROUP_BAR_HEIGHT_RATIO = 0.3;
 const SLACK_TICK_HALF_HEIGHT = 4;
-const LATE_BOUND_REACH = 8;
+const LATE_LIMIT_REACH = 8;
 export const LABEL_GAP = 3;
 
 /** Pointer travel beyond which a press is a drag, not a click. */
@@ -401,9 +401,9 @@ export default class Bar {
         createSVG('line', {
             x1: x,
             x2: x,
-            y1: y - LATE_BOUND_REACH,
+            y1: y - LATE_LIMIT_REACH,
             y2: y + height,
-            class: 'late-bound',
+            class: 'late-limit',
             append_to: this.$late,
         });
         const { timeZone } = this.chart;
@@ -423,14 +423,14 @@ export default class Bar {
                 append_to: this.$late,
             }).textContent = text;
         }
-        const bound = lateBoundLabel(cause, timeZone, nameOf);
-        if (bound) {
+        const limit = lateLimitLabel(cause, timeZone, nameOf);
+        if (limit) {
             createSVG('text', {
                 x: x + LABEL_GAP,
-                y: y - LATE_BOUND_REACH,
-                class: 'late-bound-label',
+                y: y - LATE_LIMIT_REACH,
+                class: 'late-limit-label',
                 append_to: this.$late,
-            }).textContent = bound;
+            }).textContent = limit;
         }
         this.updateLate();
     }

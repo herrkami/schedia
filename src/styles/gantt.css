@@ -410,14 +410,14 @@
         cursor: help;
     }
 
-    & .late-bound {
+    & .late-limit {
         stroke: var(--g-critical-color);
         stroke-width: 2;
         pointer-events: none;
     }
 
     & .late-label,
-    & .late-bound-label {
+    & .late-limit-label {
         fill: var(--g-critical-color);
         font-size: 10px;
         pointer-events: none;

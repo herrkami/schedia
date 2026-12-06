@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import {
     isCritical,
-    lateBoundEdge,
-    lateBoundLabel,
+    lateLimitEdge,
+    lateLimitLabel,
     lateHint,
     lateLabel,
     lateOf,
@@ -161,14 +161,14 @@ const startOfM = {
     gapIn: null,
 };
 
-describe('late bound label', () => {
+describe('late limit label', () => {
     test('names an own limit by entry name', () => {
         const limit = {
             ...startOfM,
             side: 'before',
             gap: Temporal.Duration.from('P1D'),
         };
-        expect(lateBoundLabel({ limit }, 'UTC', nameOf)).toBe(
+        expect(lateLimitLabel({ limit }, 'UTC', nameOf)).toBe(
             'by 1d before start of Delivery',
         );
     });
@@ -199,17 +199,17 @@ describe('labels', () => {
         );
     });
 
-    test('lateBoundLabel names an own limit or another entry by name', () => {
-        const labelFor = (cause) => lateBoundLabel(cause, 'UTC', nameOf);
+    test('lateLimitLabel names an own limit or another entry by name', () => {
+        const labelFor = (cause) => lateLimitLabel(cause, 'UTC', nameOf);
         expect(labelFor({ limit: startOfM })).toBe('by start of Delivery');
         expect(labelFor({ id: 'C', edge: 'start' })).toBe('for Cover');
         expect(labelFor(null)).toBe(null);
     });
 });
 
-describe('lateBoundEdge', () => {
+describe('lateLimitEdge', () => {
     test('is the anchored edge, the edge of another entry, or null', () => {
-        const causeFor = lateBoundEdge;
+        const causeFor = lateLimitEdge;
         expect(causeFor({ limit: startOfM })).toEqual({
             id: 'M',
             edge: 'start',

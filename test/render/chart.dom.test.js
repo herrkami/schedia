@@ -175,7 +175,7 @@ describe('now line and labelled marks', () => {
         const { wrapper } = mountGantt(marks, { now: '2026-03-02' });
         const bar = wrapper.querySelector('.bar-wrapper[data-id="L"]');
         expect(bar.querySelector('.late-label').textContent).toMatch(/ late$/);
-        expect(bar.querySelector('.late-bound-label').textContent).toMatch(
+        expect(bar.querySelector('.late-limit-label').textContent).toMatch(
             /^by /,
         );
     });
@@ -202,7 +202,7 @@ describe('now line and labelled marks', () => {
         const { wrapper } = mountGantt(conflict, { now: '2026-03-02' });
         const bar = wrapper.querySelector('.bar-wrapper[data-id="D"]');
         expect(bar.querySelector('.late-label').textContent).toMatch(/ late$/);
-        expect(bar.querySelector('.late-bound-label').textContent).toBe(
+        expect(bar.querySelector('.late-limit-label').textContent).toBe(
             'by 2d after end of Draft',
         );
     });
@@ -366,7 +366,7 @@ describe('dragging previews', () => {
         const { wrapper, xOf } = mountChain(spec);
         const late = wrapper.querySelector('.bar-wrapper[data-id="A"] .late');
         expect(
-            wrapper.querySelector('.bar-wrapper[data-id="A"] .late-bound-label')
+            wrapper.querySelector('.bar-wrapper[data-id="A"] .late-limit-label')
                 .textContent,
         ).toBe('for Review');
 
