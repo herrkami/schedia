@@ -69,9 +69,10 @@ describe('option now', () => {
     const startOf = (gantt) =>
         gantt.core.state.entry('T').scheduled[0].start.toString();
 
-    test('a time string in the State time zone places remaining effort from now', () => {
+    test('a time string in the State time zone sets now and moves nothing', () => {
         const { gantt } = mountGantt(task, { now: '2026-03-10' });
-        expect(startOf(gantt)).toBe('2026-03-10T00:00:00Z');
+        expect(gantt.core.now().toString()).toBe('2026-03-10T00:00:00Z');
+        expect(startOf(gantt)).toBe('2026-03-02T00:00:00Z');
     });
 
     // Without entries, nothing depends on the clock that these fall back to.
@@ -101,9 +102,12 @@ describe('option now', () => {
         const changes = [];
         gantt.on('change', (change) => changes.push(change));
         gantt.updateOptions({ now: '2026-03-10' });
-        expect(startOf(gantt)).toBe('2026-03-10T00:00:00Z');
+        expect(startOf(gantt)).toBe('2026-03-02T00:00:00Z');
         expect(changes).toHaveLength(1);
-        expect([...changes[0].changed]).toEqual(['T']);
+        expect([...changes[0].changed]).toEqual([]);
+        expect(changes[0].problems.map(({ code }) => code)).toEqual([
+            'overdue-effort',
+        ]);
     });
 
     test('an undefined now in updateOptions keeps now', () => {
@@ -182,11 +186,9 @@ describe('now line and labelled marks', () => {
         const { gantt, wrapper } = mountGantt(marks, { now: '2026-03-02' });
         const bar = wrapper.querySelector('.bar-wrapper[data-id="S"]');
         const tick = bar.querySelector('.slack-tick');
-        const latestEnd = gantt.core.state.entries.find(
-            (e) => e.id === 'S',
-        ).latestEnd;
+        const endLatest = gantt.core.state.entry('S').window.end.latest;
         expect(parseFloat(tick.getAttribute('x1'))).toBeCloseTo(
-            gantt.chart.viewport.dateToX(latestEnd),
+            gantt.chart.viewport.dateToX(endLatest),
         );
         expect(bar.querySelector('.slack-label').textContent).toMatch(
             /^\+.* slack$/,
@@ -352,8 +354,8 @@ describe('dragging previews', () => {
         expect(wrapper.querySelector('.cause-link')).toBe(null);
     });
 
-    test('a started task resized at its start keeps its gap out of the effort', () => {
-        // Done 03-01..03-03, remaining 03-11..03-13.
+    test('a started task resized at its start grows by the travel', () => {
+        // Done 03-01..03-03, remaining 03-03..03-05.
         const started = {
             timeZone: 'UTC',
             entries: [
@@ -378,8 +380,7 @@ describe('dragging previews', () => {
         );
 
         expect(barOf('T').getX()).toBeCloseTo(xOf('2026-02-28T00:00'));
-        // 5d at 50 %: the remaining effort grows by half the travel.
-        expect(barOf('T').getEndX()).toBeCloseTo(xOf('2026-03-13T12:00'));
+        expect(barOf('T').getEndX()).toBeCloseTo(xOf('2026-03-05T00:00'));
         release();
 
         expect(gantt.getState().entries[0].effort).toBe('5d');
@@ -527,7 +528,7 @@ describe('dragging previews', () => {
         expect(gantt.core.state.entry('T').progress).toBe(33.3);
     });
 
-    test('the progress handle moves the bar end while dragging', () => {
+    test('the progress handle sets progress and leaves the bar in place', () => {
         const started = {
             timeZone: 'UTC',
             entries: [
@@ -538,14 +539,14 @@ describe('dragging previews', () => {
             started,
             { now: '2026-03-04' },
         );
-        expect(barOf('T').getEndX()).toBeCloseTo(xOf('2026-03-08T00:00'));
+        expect(barOf('T').getEndX()).toBeCloseTo(xOf('2026-03-06T00:00'));
         const handle = wrapper.querySelector(
             '.bar-wrapper[data-id="T"] .handle.progress',
         );
         const release = drag(
             handle,
+            xOf('2026-03-02T00:00'),
             xOf('2026-03-04T00:00'),
-            xOf('2026-03-06T00:00'),
         );
 
         expect(barOf('T').getEndX()).toBeCloseTo(xOf('2026-03-06T00:00'));

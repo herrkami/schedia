@@ -1,11 +1,11 @@
 import { $, createSVG, animateSVG } from './svg_utils';
-import { scheduledEnd, scheduledStart } from '../core/index.js';
+import { scheduledEnd, scheduledStart, slackOf } from '../core/index.js';
 import { progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
 import {
+    endLatestLabel,
     entryNames,
     isCritical,
-    latestEndLabel,
     overdueFrom,
     overdueHint,
     overdueLabel,
@@ -322,6 +322,7 @@ export default class Bar {
      */
     drawSchedulingMarks() {
         const { entry } = this;
+        const later = slackOf(this.chart.core.state, entry)?.later ?? null;
         this.$marks?.remove();
         this.$overdue?.remove();
         this.$overdue = null;
@@ -329,25 +330,26 @@ export default class Bar {
         this.bar_group.prepend(this.$marks);
         this.group.classList.toggle(
             'critical',
-            !entry.display.invalid && isCritical(entry),
+            !entry.display.invalid && isCritical(later),
         );
         if (entry.display.invalid) return;
 
         const bottomY = this.getY() + this.getHeight() - 1;
-        const line = slackLine(entry, (instant) =>
+        const line = slackLine(entry, later, (instant) =>
             this.chart.viewport.dateToX(instant),
         );
-        if (line) this.drawSlack(line, bottomY);
+        if (line) this.drawSlack(line, later, bottomY);
         this.drawOverdue();
     }
 
-    drawSlack({ x1, x2 }, y) {
+    drawSlack({ x1, x2 }, later, y) {
         const slack = createSVG('g', {
             class: 'slack',
             append_to: this.$marks,
         });
         createSVG('title', { append_to: slack }).textContent = slackHint(
             this.entry,
+            later,
         );
         createSVG('line', {
             x1,
@@ -371,12 +373,12 @@ export default class Bar {
             class: 'slack-label',
             append_to: slack,
         });
-        label.textContent = slackLabel(this.entry);
+        label.textContent = slackLabel(later);
         if (label.getBBox().width > x2 - x1) label.remove();
     }
 
     /**
-     * Shades the bar from its latestEnd to its end, the time it is overdue.
+     * Shades the bar from its latest end to its end, the time it is overdue.
      * The line stays put while the bar is dragged; the shade follows the end.
      */
     drawOverdue() {
@@ -415,7 +417,7 @@ export default class Bar {
                 append_to: this.$overdue,
             }).textContent = text;
         }
-        const cause = latestEndLabel(this.entry, timeZone, nameOf);
+        const cause = endLatestLabel(this.entry, timeZone, nameOf);
         if (cause) {
             createSVG('text', {
                 x: x + LABEL_GAP,

@@ -2,7 +2,7 @@ import { $, createSVG } from './svg_utils';
 import Bar, { DRAG_THRESHOLD_PX, LABEL_GAP } from './bar';
 import { describeLimit, scheduledEnd, scheduledStart } from '../core/index.js';
 import { progressAt } from './progress.js';
-import { entryNames, latestEndCause, overdueFrom } from './slack.js';
+import { endLatestCause, entryNames, overdueFrom } from './slack.js';
 
 /** Groups follow their children; milestones have no duration or progress to drag. */
 export function canDrag(type, entry) {
@@ -392,7 +392,7 @@ export default class Bars {
                 'data-id',
             );
             const bar = id && this.get(id);
-            const cause = bar && latestEndCause(bar.entry);
+            const cause = bar && endLatestCause(bar.entry);
             const from = bar && overdueFrom(bar.entry);
             if (cause && from)
                 this._showCause(bar, this.chart.viewport.dateToX(from), cause);

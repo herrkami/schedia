@@ -428,8 +428,8 @@ describe('Core resize snap', () => {
         expect(formatState(core.state).entries[0].effort).toBe('1d');
     });
 
-    describe('a started task with a gap before now', () => {
-        // Done 03-01..03-03, remaining 03-11..03-13.
+    describe('a started task', () => {
+        // Done 03-01..03-03, remaining 03-03..03-05.
         function startedSetup() {
             const core = new Core({
                 now: Temporal.Instant.from('2026-03-11T00:00Z'),
@@ -453,7 +453,7 @@ describe('Core resize snap', () => {
             core.request({
                 type: 'resize',
                 id: 'T',
-                end: Temporal.Instant.from('2026-03-14T00:00:00Z'),
+                end: Temporal.Instant.from('2026-03-06T00:00:00Z'),
             });
             expect(effortOf(core)).toBe('5d');
         });
@@ -516,7 +516,7 @@ describe('load', () => {
 describe('Core now', () => {
     const day = (md) => Temporal.Instant.from(`2026-${md}T00:00:00Z`);
 
-    test('setNow reschedules and reports changes', () => {
+    test('setNow reschedules and moves nothing', () => {
         const core = new Core({ now: day('03-01') });
         core.load({
             entries: [
@@ -530,20 +530,19 @@ describe('Core now', () => {
         const changes = [];
         core.on('change', (e) => changes.push(e));
 
-        expect([...core.setNow(day('03-05')).changed]).toEqual(['A']);
+        expect([...core.setNow(day('03-05')).changed]).toEqual([]);
         expect(changes).toHaveLength(1);
-        expect([...changes[0].changed]).toEqual(['A']);
-        expect(startOf(core, 'A')).toBe('2026-03-05T00:00:00Z');
+        expect(changes[0].problems.map(({ code }) => code)).toEqual([
+            'overdue-effort',
+        ]);
+        expect(startOf(core, 'A')).toBe('2026-03-01T00:00:00Z');
         expect(core.now()).toEqual(day('03-05'));
 
         const before = Temporal.Now.instant();
-        expect([...core.setNow(null).changed]).toEqual(['A']);
-        const start = core.state.entry('A').scheduled[0].start;
-        expect(Temporal.Instant.compare(start, before)).toBeGreaterThanOrEqual(
-            0,
-        );
+        expect([...core.setNow(null).changed]).toEqual([]);
+        expect(startOf(core, 'A')).toBe('2026-03-01T00:00:00Z');
         expect(
-            Temporal.Instant.compare(core.now(), start),
+            Temporal.Instant.compare(core.now(), before),
         ).toBeGreaterThanOrEqual(0);
     });
 
@@ -573,7 +572,7 @@ describe('Core now', () => {
     test('now survives a load', () => {
         const core = new Core();
         core.setNow(day('03-05'));
-        core.load({
+        const { problems } = core.load({
             entries: [
                 entry({
                     id: 'A',
@@ -582,13 +581,13 @@ describe('Core now', () => {
                 }),
             ],
         });
-        expect(startOf(core, 'A')).toBe('2026-03-05T00:00:00Z');
+        expect(core.now()).toEqual(day('03-05'));
+        expect(problems.map(({ code }) => code)).toEqual(['overdue-effort']);
     });
 });
 
 describe('Core preview', () => {
     const at = (iso) => Temporal.Instant.from(iso);
-    const endOf = (scheduled) => scheduled.at(-1).end.toString();
 
     test('previews an edit with its dependents and leaves the state', () => {
         const { core, events } = setup();
@@ -608,7 +607,7 @@ describe('Core preview', () => {
         expect(preview.entries.get('B').scheduled[0].start.toString()).toBe(
             '2026-03-06T00:00:00Z',
         );
-        expect(preview.entries.get('B')).toHaveProperty('slack');
+        expect(preview.entries.get('B')).toHaveProperty('window');
         expect(core.state.entry('A')).toBe(realA);
         expect(startOf(core, 'A')).toBe('2026-03-02T00:00:00Z');
         expect(formatState(core.state)).toEqual(before);
@@ -624,7 +623,10 @@ describe('Core preview', () => {
         });
         expect(preview.edit.from.toString()).toBe('2026-03-04T00:00:00Z');
         expect(preview.limit.description).toBe('A.end');
-        expect(preview.entries.size).toBe(0);
+        expect(preview.entries.get('B')?.scheduled ?? []).not.toContainEqual(
+            expect.objectContaining({ start: at('2026-03-01T00:00Z') }),
+        );
+        expect(startOf(core, 'B')).toBe('2026-03-04T00:00:00Z');
     });
 
     test('a preview that cannot be granted is a rejection, never a throw', () => {
@@ -651,18 +653,16 @@ describe('Core preview', () => {
         expect(events).toEqual([]);
     });
 
-    test('previews a progress edit', () => {
+    test('previews a progress edit, which moves nothing', () => {
         const core = new Core({ now: at('2026-03-03T00:00Z') });
         core.load({ entries: [entry(A)] });
-        const end = endOf(core.state.entry('A').scheduled);
         const preview = core.preview({
             type: 'progress',
             id: 'A',
             progress: 75,
         });
         expect(preview.granted).toBe(true);
-        const previewed = endOf(preview.entries.get('A').scheduled);
-        expect(Temporal.Instant.compare(at(previewed), at(end))).toBe(-1);
+        expect(preview.entries.size).toBe(0);
         expect(core.state.entry('A').progress ?? 0).toBe(0);
     });
 

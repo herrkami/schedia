@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { State } from '../../src/core/state.js';
 import { schedule } from '../../src/core/scheduler.js';
+import { overdueEffortOf, slackOf } from '../../src/core/index.js';
 import { TimeSet } from '../../src/time/time_set.js';
 
 // Before every test date.
@@ -185,6 +186,82 @@ describe('schedule', () => {
             ['missing-limit', ['A']],
             ['missing-limit', ['B']],
         ]);
+    });
+
+    test('a task without a placing limit names what it needs', () => {
+        const { state, problems } = run([
+            entry('A', { start: { latest: [day('03-20')] } }),
+        ]);
+        expect(state.entry('A').scheduled).toEqual([]);
+        expect(problems).toEqual([
+            {
+                code: 'missing-limit',
+                message: 'A needs an earliest start or a latest end',
+                ids: ['A'],
+            },
+        ]);
+    });
+
+    test('a task with only a start latest limit is placed from its window', () => {
+        const { state, problems } = run([
+            entry('A', { start: { latest: [day('03-20')] } }),
+            entry('B', {
+                start: { earliest: [endOf('A')] },
+                end: { latest: [day('03-10')] },
+            }),
+        ]);
+        expect(problems).toEqual([]);
+        expect(span(state, 'A')).toEqual([
+            '2026-03-08T00:00:00Z',
+            '2026-03-09T00:00:00Z',
+        ]);
+    });
+
+    test('an entry anchored to one placed as late as possible follows its scheduled end', () => {
+        const { state } = run([
+            entry('C', { end: { latest: [day('03-10')] } }),
+            entry('D', { start: { earliest: [endOf('C')] } }),
+        ]);
+        expect(span(state, 'D')[0]).toBe('2026-03-10T00:00:00Z');
+    });
+
+    test('a missed start latest limit is late', () => {
+        const { problems } = run([
+            entry('B', {
+                start: { earliest: [day('03-05')], latest: [day('03-04')] },
+            }),
+        ]);
+        expect(problems).toEqual([
+            {
+                code: 'late',
+                message: 'B starts 1d after its limit 2026-03-04',
+                ids: ['B'],
+            },
+        ]);
+    });
+
+    test('writes the window of the first start and the last end', () => {
+        const { state } = run([
+            twoPlanned('X', [
+                { effort: 'P1D', start: { earliest: [day('03-02')] } },
+                { effort: 'P1D', end: { latest: [day('03-10')] } },
+            ]),
+        ]);
+        const { start, end } = state.entry('X').window;
+        expect(start.earliest).toEqual(day('03-02'));
+        expect(start.latest).toEqual(day('03-08'));
+        expect(end.earliest).toEqual(day('03-04'));
+        expect(end.latest).toEqual(day('03-10'));
+        expect(end.latestCause).toEqual({ limit: day('03-10') });
+    });
+
+    test('cycle members get no window', () => {
+        const { state } = run([
+            entry('A', { start: { earliest: [day('03-01'), endOf('B')] } }),
+            entry('B', { start: { earliest: [endOf('A')] } }),
+        ]);
+        expect(state.entry('A').window).toBe(null);
+        expect(state.entry('B').window).toBe(null);
     });
 
     test('a second run reports no change', () => {
@@ -461,9 +538,7 @@ describe('schedule gaps', () => {
                     effort: 'PT1H',
                 }),
             ]);
-            expect(state.entry('A').latestEnd).toEqual(
-                at('2026-03-06T16:00:00Z'),
-            );
+            expect(endLatestOf(state, 'A')).toEqual(at('2026-03-06T16:00:00Z'));
         });
 
         test('an unknown TimeSet is a problem and the limit is unusable', () => {
@@ -668,8 +743,7 @@ describe('schedule by kind', () => {
             'missing-limit',
         ]);
         expect(state.entry('B').scheduled).toEqual([]);
-        expect(state.entry('B').latestEnd).toBe(null);
-        expect(state.entry('B').slack).toBe(null);
+        expect(slackOf(state, state.entry('B'))).toBe(null);
     });
 
     test('unusable latest end limits without an earliest start give missing-limit', () => {
@@ -683,12 +757,64 @@ describe('schedule by kind', () => {
             ['missing-limit', ['C']],
         ]);
         expect(state.entry('C').scheduled).toEqual([]);
-        expect(state.entry('C').latestEnd).toBe(null);
-        expect(state.entry('C').slack).toBe(null);
+        expect(slackOf(state, state.entry('C'))).toBe(null);
+    });
+});
+
+describe('schedule validates anchors in every limit list', () => {
+    const lists = [
+        ['start', 'earliest'],
+        ['start', 'latest'],
+        ['end', 'earliest'],
+        ['end', 'latest'],
+    ];
+    const holding = (edge, list, limit) =>
+        entry('B', {
+            start: {
+                earliest: [day('03-02')],
+                ...(edge === 'start' && { [list]: [day('03-02'), limit] }),
+            },
+            ...(edge === 'end' && { end: { [list]: [limit] } }),
+        });
+
+    test.each(lists)('in %s.%s', (edge, list) => {
+        const state = new State({ now: NOW, timeZone: 'UTC' });
+        state.replaceAll([
+            entry('A', { start: { earliest: [day('03-01')] } }),
+            holding(edge, list, endOf('X')),
+        ]);
+        const unknownRef = schedule(state).problems;
+        state.replaceAll([
+            entry('A', { start: { earliest: [day('03-01')] } }),
+            holding(edge, list, endOf('A', 'P1M')),
+        ]);
+        const nonExactGap = schedule(state).problems;
+        state.replaceAll([
+            entry('A', { start: { earliest: [day('03-01')] } }),
+            holding(edge, list, { ...endOf('A', 'PT1H'), gapIn: 'lab' }),
+        ]);
+        const unknownTimeSet = schedule(state).problems;
+        expect(
+            [unknownRef, nonExactGap, unknownTimeSet].map((problems) =>
+                problems.map(({ code, ids }) => [code, ids]),
+            ),
+        ).toEqual([
+            [['unknown-ref', ['B', 'X']]],
+            [['non-exact-gap', ['B']]],
+            [['unknown-time-set', ['B']]],
+        ]);
     });
 });
 
 const scheduledEndOf = (state, id) => state.entry(id).scheduled.at(-1).end;
+
+/** A group locked to two edges, as `start: { at }, end: { at }` writes it. */
+const group = (id, start, end) =>
+    entry(id, {
+        kind: 'group',
+        start: { earliest: [start], latest: [start] },
+        end: { earliest: [end], latest: [end] },
+    });
 
 const weekdays = TimeSet.weekly(
     Object.fromEntries(
@@ -706,7 +832,10 @@ function withAvailability(entries, availability) {
     return { state, ...schedule(state) };
 }
 
-const slackOf = (state, id) => state.entry(id).slack?.toString() ?? null;
+const laterOf = (state, id) =>
+    slackOf(state, state.entry(id))?.later?.toString() ?? null;
+const endLatestOf = (state, id) => state.entry(id).window?.end.latest ?? null;
+const endLatestCauseOf = (state, id) => state.entry(id).window.end.latestCause;
 
 function twoPlanned(id, plannedSpecs) {
     return {
@@ -719,16 +848,53 @@ function twoPlanned(id, plannedSpecs) {
     };
 }
 
-describe('schedule latest end and slack', () => {
-    test('slack is the time between earliest and latest start', () => {
+describe('schedule windows and slack', () => {
+    test('later slack runs from the scheduled end to the latest end', () => {
         const { state } = run([
             entry('A', {
                 start: { earliest: [day('12-01')] },
                 end: { latest: [day('12-05')] },
             }),
         ]);
-        expect(state.entry('A').latestEnd).toEqual(day('12-05'));
-        expect(slackOf(state, 'A')).toBe('P3D');
+        expect(endLatestOf(state, 'A')).toEqual(day('12-05'));
+        expect(laterOf(state, 'A')).toBe('P3D');
+        expect(slackOf(state, state.entry('A')).earlier.toString()).toBe(
+            'PT0S',
+        );
+    });
+
+    test('earlier slack runs from the earliest start to the scheduled start', () => {
+        const { state } = run([
+            entry('C', { end: { latest: [day('12-10')] } }),
+            entry('D', { start: { earliest: [endOf('C'), day('12-01')] } }),
+        ]);
+        expect(slackOf(state, state.entry('D')).earlier.toString()).toBe('P9D');
+        expect(slackOf(state, state.entry('C')).earlier).toBe(null);
+    });
+
+    test('a milestone measures slack in elapsed time', () => {
+        const { state } = withAvailability(
+            [
+                entry('M', {
+                    kind: 'milestone',
+                    start: { earliest: [day('12-05')] },
+                    end: { latest: [day('12-07')] },
+                }),
+            ],
+            weekdays,
+        );
+        expect(laterOf(state, 'M')).toBe('P2D');
+    });
+
+    test('a group has no slack', () => {
+        const { state } = run([
+            entry('G', {
+                kind: 'group',
+                start: { earliest: [day('12-01')] },
+                end: { latest: [day('12-05')] },
+            }),
+        ]);
+        expect(slackOf(state, state.entry('G'))).toBe(null);
     });
 
     test('slack counts available time only', () => {
@@ -742,7 +908,7 @@ describe('schedule latest end and slack', () => {
             ],
             weekdays,
         );
-        expect(slackOf(state, 'A')).toBe('PT16H');
+        expect(laterOf(state, 'A')).toBe('PT16H');
     });
 
     test('a latest end limit of a dependent gives its target negative slack', () => {
@@ -753,9 +919,9 @@ describe('schedule latest end and slack', () => {
                 end: { latest: [day('12-02')] },
             }),
         ]);
-        expect(slackOf(state, 'B')).toBe('-P1D');
-        expect(slackOf(state, 'A')).toBe('-P1D');
-        expect(state.entry('A').latestEnd).toEqual(day('12-01'));
+        expect(laterOf(state, 'B')).toBe('-P1D');
+        expect(laterOf(state, 'A')).toBe('-P1D');
+        expect(endLatestOf(state, 'A')).toEqual(day('12-01'));
         expect(problems).toEqual([
             {
                 code: 'late',
@@ -778,8 +944,8 @@ describe('schedule latest end and slack', () => {
         ]);
         // X#0: latest start 12-04, earliest 12-02; X#1: 12-04 and, after
         // X#0, 12-03
-        expect(state.entry('X').latestEnd).toEqual(day('12-05'));
-        expect(slackOf(state, 'X')).toBe('P1D');
+        expect(endLatestOf(state, 'X')).toEqual(day('12-05'));
+        expect(laterOf(state, 'X')).toBe('P1D');
     });
 
     test('a start anchor limits only the first PlannedSlot', () => {
@@ -793,9 +959,9 @@ describe('schedule latest end and slack', () => {
                 end: { latest: [day('12-06')] },
             }),
         ]);
-        // X#0 must start by 12-05, so end by 12-06
-        expect(state.entry('X').latestEnd).toBe(null);
-        expect(slackOf(state, 'X')).toBe('P3D');
+        expect(state.entry('X').window.start.latest).toEqual(day('12-05'));
+        expect(endLatestOf(state, 'X')).toBe(null);
+        expect(laterOf(state, 'X')).toBe(null);
     });
 
     test('a start anchor with a gap limits through availability', () => {
@@ -813,9 +979,11 @@ describe('schedule latest end and slack', () => {
             ],
             weekdays,
         );
-        // D starts by Tue 10:00, so X starts by Tue 09:00, ends by Tue 17:00
-        expect(state.entry('X').latestEnd).toEqual(at('2026-12-08T17:00Z'));
-        expect(slackOf(state, 'X')).toBe('PT16H');
+        // D starts by Tue 10:00, so X starts by Tue 09:00
+        expect(state.entry('X').window.start.latest).toEqual(
+            at('2026-12-08T09:00Z'),
+        );
+        expect(endLatestOf(state, 'X')).toBe(null);
     });
 
     test('a latest end anchor never moves its target', () => {
@@ -831,9 +999,10 @@ describe('schedule latest end and slack', () => {
             '2026-12-05T00:00:00Z',
             '2026-12-06T00:00:00Z',
         ]);
-        expect(state.entry('X').latestEnd).toBe(null);
-        expect(slackOf(state, 'X')).toBe(null);
-        expect(slackOf(state, 'D')).toBe('-P1D');
+        expect(endLatestOf(state, 'X')).toBe(null);
+        expect(laterOf(state, 'X')).toBe(null);
+        // X has no latest start, so neither has D's window an end latest
+        expect(laterOf(state, 'D')).toBe(null);
         expect(problems).toEqual([
             {
                 code: 'late',
@@ -875,22 +1044,17 @@ describe('schedule latest end and slack', () => {
             '2026-12-15T00:00:00Z',
             '2026-12-16T00:00:00Z',
         ]);
-        expect(state.entry('C').latestEnd).toEqual(day('12-15'));
-        // now (01-01) is C's earliest start; its latest start is 12-14
-        expect(slackOf(state, 'C')).toBe('P347D');
-        expect(slackOf(state, 'D')).toBe('PT0S');
-        expect(slackOf(state, 'M')).toBe(null);
+        expect(endLatestOf(state, 'C')).toEqual(day('12-15'));
+        expect(laterOf(state, 'C')).toBe('PT0S');
+        expect(laterOf(state, 'D')).toBe('PT0S');
+        expect(laterOf(state, 'M')).toBe('PT0S');
     });
 
-    describe("a group passes its dependents' limits to its end.latest anchors", () => {
+    describe("a group passes its dependents' limits to its end anchors", () => {
         const entries = (dependentUntil) => [
             entry('A', { start: { earliest: [day('12-01')] } }),
             entry('C', { start: { earliest: [day('12-02')] }, effort: 'P2D' }),
-            entry('P', {
-                kind: 'group',
-                start: { earliest: [startOf('A')] },
-                end: { latest: [endOf('C')] },
-            }),
+            group('P', startOf('A'), endOf('C')),
             entry('D', {
                 start: { earliest: [endOf('P')] },
                 end: { latest: [dependentUntil] },
@@ -899,18 +1063,18 @@ describe('schedule latest end and slack', () => {
 
         test('tight', () => {
             const { state } = run(entries(day('12-05')));
-            expect(state.entry('C').latestEnd).toEqual(day('12-04'));
-            expect(slackOf(state, 'C')).toBe('PT0S');
-            expect(state.entry('P').latestEnd).toEqual(day('12-04'));
-            expect(slackOf(state, 'P')).toBe(null);
-            expect(state.entry('A').latestEnd).toBe(null);
-            expect(slackOf(state, 'A')).toBe(null);
+            expect(endLatestOf(state, 'C')).toEqual(day('12-04'));
+            expect(laterOf(state, 'C')).toBe('PT0S');
+            expect(endLatestOf(state, 'P')).toEqual(day('12-04'));
+            expect(laterOf(state, 'P')).toBe(null);
+            expect(endLatestOf(state, 'A')).toBe(null);
+            expect(laterOf(state, 'A')).toBe(null);
         });
 
         test('with room', () => {
             const { state } = run(entries(day('12-10')));
-            expect(state.entry('C').latestEnd).toEqual(day('12-09'));
-            expect(slackOf(state, 'C')).toBe('P5D');
+            expect(endLatestOf(state, 'C')).toEqual(day('12-09'));
+            expect(laterOf(state, 'C')).toBe('P5D');
         });
     });
 
@@ -920,11 +1084,14 @@ describe('schedule latest end and slack', () => {
             entry('P', {
                 kind: 'group',
                 start: { earliest: [day('12-01')] },
-                end: { latest: [endOf('C'), day('12-03')] },
+                end: {
+                    earliest: [endOf('C')],
+                    latest: [endOf('C'), day('12-03')],
+                },
             }),
         ]);
-        expect(state.entry('C').latestEnd).toEqual(day('12-03'));
-        expect(slackOf(state, 'C')).toBe('-P1D');
+        expect(endLatestOf(state, 'C')).toEqual(day('12-03'));
+        expect(laterOf(state, 'C')).toBe('-P1D');
     });
 
     test('a group follows its child moved by final placement', () => {
@@ -933,7 +1100,7 @@ describe('schedule latest end and slack', () => {
             entry('P', {
                 kind: 'group',
                 start: { earliest: [day('12-01')] },
-                end: { latest: [endOf('C')] },
+                end: { earliest: [endOf('C')], latest: [endOf('C')] },
             }),
             entry('D', {
                 start: { earliest: [endOf('P')] },
@@ -961,17 +1128,13 @@ describe('schedule latest end and slack', () => {
             }),
             entry('C', { effort: 'PT3H', end: { latest: [startOf('M')] } }),
             entry('M', { kind: 'milestone', end: { latest: [day('12-18')] } }),
-            entry('P', {
-                kind: 'group',
-                start: { earliest: [startOf('A')] },
-                end: { latest: [endOf('C')] },
-            }),
+            group('P', startOf('A'), endOf('C')),
         ]);
         expect(problems).toEqual([]);
         const result = (id) => [
             ...span(state, id),
-            state.entry(id).latestEnd.toString(),
-            slackOf(state, id),
+            endLatestOf(state, id).toString(),
+            laterOf(state, id),
         ];
         expect(result('A')).toEqual([
             '2026-12-07T00:00:00Z',
@@ -989,13 +1152,13 @@ describe('schedule latest end and slack', () => {
             '2026-12-17T21:00:00Z',
             '2026-12-18T00:00:00Z',
             '2026-12-18T00:00:00Z',
-            'P350DT21H',
+            'PT0S',
         ]);
         expect(result('M')).toEqual([
             '2026-12-18T00:00:00Z',
             '2026-12-18T00:00:00Z',
             '2026-12-18T00:00:00Z',
-            null,
+            'PT0S',
         ]);
         expect(result('P')).toEqual([
             '2026-12-07T00:00:00Z',
@@ -1017,8 +1180,8 @@ describe('schedule latest end and slack', () => {
             }),
         ]);
         for (const id of ['A', 'B']) {
-            expect(state.entry(id).latestEnd).toBe(null);
-            expect(slackOf(state, id)).toBe(null);
+            expect(endLatestOf(state, id)).toBe(null);
+            expect(laterOf(state, id)).toBe(null);
         }
     });
 
@@ -1034,7 +1197,7 @@ describe('schedule latest end and slack', () => {
         b.planned[0].end.latest = [day('12-08')];
         const { changed } = schedule(state);
         expect([...changed].sort()).toEqual(['A', 'B']);
-        expect(slackOf(state, 'A')).toBe('P5D');
+        expect(laterOf(state, 'A')).toBe('P5D');
     });
 
     test('a gap in months is a problem and the limit is unusable', () => {
@@ -1053,7 +1216,7 @@ describe('schedule latest end and slack', () => {
             },
         ]);
         expect(span(state, 'B')[0]).toBe('2026-12-03T00:00:00Z');
-        expect(slackOf(state, 'A')).toBe(null);
+        expect(laterOf(state, 'A')).toBe(null);
     });
 
     test('each problem is reported once', () => {
@@ -1115,7 +1278,7 @@ describe('schedule latest end and slack', () => {
     });
 });
 
-describe('schedule from now', () => {
+describe('schedule and now', () => {
     const now = day('03-05');
 
     function runAt(entries, availability = TimeSet.always) {
@@ -1129,8 +1292,46 @@ describe('schedule from now', () => {
         state.entry(id).scheduled.map((s) => [s.start, s.end].map(String));
     const days = (...pairs) =>
         pairs.map((pair) => pair.map((md) => day(md).toString()));
+    const overdueOf = (state, id) =>
+        overdueEffortOf(state, state.entry(id))?.toString() ?? null;
 
-    test('remaining effort starts at now after the done part', () => {
+    describe('a task whose earliest start has passed stays there', () => {
+        const task = (progress) =>
+            withProgress(
+                progress,
+                entry('A', {
+                    start: { earliest: [day('03-02')] },
+                    effort: 'P2D',
+                }),
+            );
+
+        test('not started: all its effort is overdue', () => {
+            const { state, problems } = runAt([task(0)]);
+            expect(slots(state, 'A')).toEqual(days(['03-02', '03-04']));
+            expect(overdueOf(state, 'A')).toBe('P2D');
+            expect(problems).toEqual([
+                {
+                    code: 'overdue-effort',
+                    message: 'A has 2d of remaining effort before now',
+                    ids: ['A'],
+                },
+            ]);
+        });
+
+        test('half done: the remaining effort is overdue', () => {
+            const { state } = runAt([task(50)]);
+            expect(slots(state, 'A')).toEqual(days(['03-02', '03-04']));
+            expect(overdueOf(state, 'A')).toBe('P1D');
+        });
+
+        test('done: nothing is overdue', () => {
+            const { state, problems } = runAt([task(100)]);
+            expect(overdueOf(state, 'A')).toBe(null);
+            expect(problems).toEqual([]);
+        });
+    });
+
+    test('remaining effort directly follows the done part', () => {
         const { state } = runAt([
             withProgress(
                 50,
@@ -1140,34 +1341,78 @@ describe('schedule from now', () => {
                 }),
             ),
         ]);
-        expect(slots(state, 'A')).toEqual(
-            days(['03-01', '03-03'], ['03-05', '03-07']),
-        );
-    });
-
-    test('remaining effort continues the done part when now lies before its end', () => {
-        const state = new State({ now: day('03-02') });
-        state.replaceAll([
-            withProgress(
-                50,
-                entry('A', {
-                    start: { earliest: [day('03-01')] },
-                    effort: 'P4D',
-                }),
-            ),
-        ]);
-        schedule(state);
         expect(slots(state, 'A')).toEqual(days(['03-01', '03-05']));
+        expect(overdueOf(state, 'A')).toBe('P2D');
     });
 
-    test('a not-started entry whose earliest start has passed starts at now', () => {
+    test('remaining effort after now is not overdue', () => {
         const { state } = runAt([
-            entry('A', { start: { earliest: [day('03-01')] }, effort: 'P2D' }),
+            withProgress(
+                50,
+                entry('A', {
+                    start: { earliest: [day('03-04')] },
+                    effort: 'P4D',
+                }),
+            ),
         ]);
-        expect(slots(state, 'A')).toEqual(days(['03-05', '03-07']));
+        expect(overdueOf(state, 'A')).toBe(null);
     });
 
-    test('a fully done entry ignores now', () => {
+    test('overdue effort counts available time only', () => {
+        const { state } = runAt(
+            [
+                entry('A', {
+                    start: { earliest: [at('2026-03-04T09:00Z')] },
+                    effort: 'PT16H',
+                }),
+            ],
+            weekdays,
+        );
+        // Wed 09:00 to 17:00 lies before now (Thu 00:00), Thu's 8h after it
+        expect(overdueOf(state, 'A')).toBe('PT8H');
+    });
+
+    test('a task placed as late as possible keeps its done part before its remaining effort', () => {
+        const { state, problems } = runAt([
+            withProgress(
+                50,
+                entry('A', { effort: 'P4D', end: { latest: [day('03-06')] } }),
+            ),
+        ]);
+        expect(slots(state, 'A')).toEqual(days(['03-02', '03-06']));
+        expect(overdueOf(state, 'A')).toBe('P1D');
+        expect(problems.map((p) => p.message)).toEqual([
+            'A has 1d of remaining effort before now',
+        ]);
+    });
+
+    test('a task placed as late as possible ends at its latest end', () => {
+        const { state, problems } = runAt([
+            withProgress(
+                50,
+                entry('A', { effort: 'P4D', end: { latest: [day('03-10')] } }),
+            ),
+        ]);
+        expect(slots(state, 'A')).toEqual(days(['03-06', '03-10']));
+        expect(laterOf(state, 'A')).toBe('PT0S');
+        expect(problems).toEqual([]);
+    });
+
+    test('slack ignores now', () => {
+        const { state } = runAt([
+            withProgress(
+                50,
+                entry('A', {
+                    start: { earliest: [day('03-01')] },
+                    effort: 'P4D',
+                    end: { latest: [day('03-10')] },
+                }),
+            ),
+        ]);
+        expect(laterOf(state, 'A')).toBe('P5D');
+    });
+
+    test('a fully done task keeps its slack', () => {
         const { state, problems } = runAt([
             withProgress(
                 100,
@@ -1179,110 +1424,12 @@ describe('schedule from now', () => {
             ),
         ]);
         expect(slots(state, 'A')).toEqual(days(['03-01', '03-03']));
-        expect(slackOf(state, 'A')).toBe(null);
+        expect(laterOf(state, 'A')).toBe('P1D');
         expect(problems).toEqual([]);
     });
 
-    test('remaining effort without an earliest start starts at now when its latest end is too close', () => {
+    test('milestones and groups have no overdue effort', () => {
         const { state, problems } = runAt([
-            withProgress(
-                50,
-                entry('A', { effort: 'P4D', end: { latest: [day('03-06')] } }),
-            ),
-        ]);
-        // done part 03-03..03-05, remaining effort 03-05..03-07
-        expect(slots(state, 'A')).toEqual(days(['03-03', '03-07']));
-        expect(problems.map((p) => p.message)).toEqual([
-            'A ends 1d after its limit 2026-03-06',
-        ]);
-    });
-
-    test('remaining effort without an earliest start ends at its latest end when it fits', () => {
-        const { state, problems } = runAt([
-            withProgress(
-                50,
-                entry('A', { effort: 'P4D', end: { latest: [day('03-10')] } }),
-            ),
-        ]);
-        expect(slots(state, 'A')).toEqual(days(['03-06', '03-10']));
-        expect(slackOf(state, 'A')).toBe('P3D');
-        expect(problems).toEqual([]);
-    });
-
-    test('now inside unavailable time starts at the next available instant', () => {
-        const allDay = [['00:00', '24:00']];
-        const weekdaysAllDay = TimeSet.weekly(
-            { mon: allDay, tue: allDay, wed: allDay, thu: allDay, fri: allDay },
-            'UTC',
-        );
-        const state = new State({
-            now: day('03-07'),
-            timeZone: 'UTC',
-            availability: weekdaysAllDay,
-        });
-        state.replaceAll([
-            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
-        ]);
-        schedule(state);
-        expect(slots(state, 'A')).toEqual(days(['03-09', '03-11']));
-    });
-
-    test('slack counts from now for the remaining effort', () => {
-        const { state } = runAt([
-            entry('A', {
-                start: { earliest: [day('03-01')] },
-                effort: 'P2D',
-                end: { latest: [day('03-10')] },
-            }),
-        ]);
-        expect(slackOf(state, 'A')).toBe('P3D');
-    });
-
-    test('latest start counts only the remaining effort', () => {
-        const { state } = runAt([
-            withProgress(
-                50,
-                entry('A', {
-                    start: { earliest: [day('03-01')] },
-                    effort: 'P4D',
-                    end: { latest: [day('03-10')] },
-                }),
-            ),
-        ]);
-        // remaining effort from now (03-05) to its latest start (03-08)
-        expect(slackOf(state, 'A')).toBe('P3D');
-    });
-
-    describe("a started entry meets a dependent's .start limit", () => {
-        const entries = (progress) => [
-            withProgress(
-                progress,
-                entry('A', {
-                    start: { earliest: [day('03-01')] },
-                    effort: 'P4D',
-                    end: { latest: [day('03-20')] },
-                }),
-            ),
-            entry('B', {
-                start: { earliest: [startOf('A', 'P1D')] },
-                effort: 'P1D',
-                end: { latest: [day('03-02')] },
-            }),
-        ];
-
-        test('started', () => {
-            const { state } = runAt(entries(25));
-            expect(state.entry('A').latestEnd).toEqual(day('03-20'));
-        });
-
-        test('not started', () => {
-            const { state } = runAt(entries(0));
-            expect(state.entry('A').latestEnd).toEqual(day('03-04'));
-        });
-    });
-
-    test('milestones and groups ignore now', () => {
-        const { state } = runAt([
             entry('M', {
                 kind: 'milestone',
                 start: { earliest: [day('03-01')] },
@@ -1295,10 +1442,22 @@ describe('schedule from now', () => {
         ]);
         expect(slots(state, 'M')).toEqual(days(['03-01', '03-01']));
         expect(slots(state, 'G')).toEqual(days(['03-01', '03-03']));
+        expect(overdueOf(state, 'M')).toBe(null);
+        expect(overdueOf(state, 'G')).toBe(null);
+        expect(problems).toEqual([]);
+    });
+
+    test('another now changes nothing scheduled', () => {
+        const { state } = runAt([
+            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
+        ]);
+        const { changed } = schedule(state, day('03-01'));
+        expect(changed.size).toBe(0);
+        expect(slots(state, 'A')).toEqual(days(['03-02', '03-04']));
     });
 
     describe('PlannedSlots of one entry', () => {
-        test('remaining efforts without an earliest start move forward from now one after another', () => {
+        test('as late as possible, they end one after another by the latest end', () => {
             const { state, problems } = runAt([
                 twoPlanned('X', [
                     { effort: 'P1D', end: { latest: [day('03-06')] } },
@@ -1306,10 +1465,10 @@ describe('schedule from now', () => {
                 ]),
             ]);
             expect(slots(state, 'X')).toEqual(
-                days(['03-05', '03-06'], ['03-06', '03-07']),
+                days(['03-04', '03-05'], ['03-05', '03-06']),
             );
             expect(problems.map((p) => p.message)).toEqual([
-                'X ends 1d after its limit 2026-03-06',
+                'X has 1d of remaining effort before now',
             ]);
         });
 
@@ -1324,8 +1483,9 @@ describe('schedule from now', () => {
                 ),
             ]);
             expect(slots(state, 'X')).toEqual(
-                days(['03-01', '03-03'], ['03-05', '03-07']),
+                days(['03-01', '03-03'], ['03-03', '03-05']),
             );
+            expect(overdueOf(state, 'X')).toBe('P2D');
         });
 
         test('a PlannedSlot that places nothing keeps the sequence with an earliest start', () => {
@@ -1354,7 +1514,19 @@ describe('schedule from now', () => {
             );
         });
 
-        test('slack with an earliest start counts from the previous PlannedSlot end', () => {
+        test('the first PlannedSlot decides the direction for all', () => {
+            const { state } = runAt([
+                twoPlanned('X', [
+                    { effort: 'P1D', start: { earliest: [day('03-06')] } },
+                    { effort: 'P1D', end: { latest: [day('03-20')] } },
+                ]),
+            ]);
+            expect(slots(state, 'X')).toEqual(
+                days(['03-06', '03-07'], ['03-07', '03-08']),
+            );
+        });
+
+        test('slack counts from the last PlannedSlot end', () => {
             const { state } = runAt([
                 twoPlanned('X', [
                     { effort: 'P1D', start: { earliest: [day('03-06')] } },
@@ -1365,11 +1537,10 @@ describe('schedule from now', () => {
                     },
                 ]),
             ]);
-            // X#1: earliest start 03-07 after X#0, latest start 03-09
-            expect(slackOf(state, 'X')).toBe('P2D');
+            expect(laterOf(state, 'X')).toBe('P2D');
         });
 
-        test('with an earliest start, a PlannedSlot ends by the next one latest start', () => {
+        test('a PlannedSlot ends by the next one latest start', () => {
             const { state } = runAt([
                 entry('A', { start: { earliest: [day('03-01')] } }),
                 twoPlanned('X', [
@@ -1382,26 +1553,14 @@ describe('schedule from now', () => {
                 ]),
             ]);
             // X#1 starts by 03-09, so X#0 by 03-08 and A ends by 03-08
-            expect(state.entry('A').latestEnd).toEqual(day('03-08'));
-            // A: from now (03-05) to its latest start 03-07
-            expect(slackOf(state, 'A')).toBe('P2D');
-        });
-
-        test('slack without an earliest start ends by the next PlannedSlot latest start', () => {
-            const { state } = runAt([
-                twoPlanned('X', [
-                    { effort: 'P1D', end: { latest: [day('03-10')] } },
-                    { effort: 'P1D', end: { latest: [day('03-10')] } },
-                ]),
-            ]);
-            // X#0: from now (03-05) to its latest start 03-08, before X#1's 03-09
-            expect(slackOf(state, 'X')).toBe('P3D');
+            expect(endLatestOf(state, 'A')).toEqual(day('03-08'));
+            expect(laterOf(state, 'A')).toBe('P6D');
         });
     });
 });
 
-describe('latestEndSetBy', () => {
-    const chainWithLatestEnd = (latestEndOfB) => [
+describe('window causes', () => {
+    const chainWithEndLatest = (endLatestOfB) => [
         entry('A', {
             start: { earliest: [day('03-01')] },
             effort: 'P1D',
@@ -1410,86 +1569,94 @@ describe('latestEndSetBy', () => {
         entry('B', {
             start: { earliest: [endOf('A')] },
             effort: 'P3D',
-            end: { latest: [day(latestEndOfB)] },
+            end: { latest: [day(endLatestOfB)] },
         }),
     ];
 
     test('an own latest end limit wins a tie over a dependent', () => {
-        const { state } = run(chainWithLatestEnd('03-13'));
-        expect(state.entry('A').latestEnd).toEqual(day('03-10'));
-        expect(state.entry('A').latestEndSetBy).toEqual({
-            limit: day('03-10'),
-        });
+        const { state } = run(chainWithEndLatest('03-13'));
+        expect(endLatestOf(state, 'A')).toEqual(day('03-10'));
+        expect(endLatestCauseOf(state, 'A')).toEqual({ limit: day('03-10') });
     });
 
     test('a dependent sets it when its limit is earlier', () => {
-        const { state } = run(chainWithLatestEnd('03-12'));
-        expect(state.entry('A').latestEnd).toEqual(day('03-09'));
-        expect(state.entry('A').latestEndSetBy).toEqual({ dependent: 'B' });
+        const { state } = run(chainWithEndLatest('03-12'));
+        expect(endLatestOf(state, 'A')).toEqual(day('03-09'));
+        expect(endLatestCauseOf(state, 'A')).toEqual({
+            id: 'B',
+            edge: 'start',
+        });
     });
 
     test('a group passing a limit on is the cause', () => {
         const { state } = run([
             entry('A', { start: { earliest: [day('03-01')] }, effort: 'P1D' }),
-            entry('G', {
-                kind: 'group',
-                start: { earliest: [startOf('A')] },
-                end: { latest: [endOf('A')] },
-            }),
+            group('G', startOf('A'), endOf('A')),
             entry('C', {
                 start: { earliest: [endOf('G')] },
                 effort: 'P1D',
                 end: { latest: [day('03-05')] },
             }),
         ]);
-        expect(state.entry('A').latestEnd).toEqual(day('03-04'));
-        expect(state.entry('A').latestEndSetBy).toEqual({ dependent: 'G' });
+        expect(endLatestOf(state, 'A')).toEqual(day('03-04'));
+        expect(endLatestCauseOf(state, 'A')).toEqual({ id: 'G', edge: 'end' });
     });
 
     test('an own end.latest anchor is named by its limit', () => {
         const limit = startOf('C', 'P1D');
         const { state } = run([
-            entry('C', { start: { earliest: [day('03-10')] }, effort: 'P1D' }),
+            entry('C', {
+                start: { earliest: [day('03-10')] },
+                effort: 'P1D',
+                end: { latest: [day('03-11')] },
+            }),
             entry('A', {
                 start: { earliest: [day('03-01')] },
                 effort: 'P1D',
                 end: { latest: [day('03-20'), limit] },
             }),
         ]);
-        expect(state.entry('A').latestEnd).toEqual(day('03-11'));
-        expect(state.entry('A').latestEndSetBy).toEqual({
-            limit,
-        });
-        expect(state.entry('A').latestEndSetBy.limit).toBe(limit);
+        expect(endLatestOf(state, 'A')).toEqual(day('03-11'));
+        expect(endLatestCauseOf(state, 'A').limit).toBe(limit);
     });
 
     test('is null without a latest end', () => {
         const { state } = run([
             entry('A', { start: { earliest: [day('03-01')] }, effort: 'P1D' }),
         ]);
-        expect(state.entry('A').latestEnd).toBe(null);
-        expect(state.entry('A').latestEndSetBy).toBe(null);
+        expect(endLatestOf(state, 'A')).toBe(null);
+        expect(endLatestCauseOf(state, 'A')).toBe(null);
     });
 });
 
-describe('A limit that moves with its target', () => {
-    test('a dependent whose end.latest anchors the target does not limit it', () => {
-        const { state, problems } = run([
-            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
-            entry('D', {
-                start: { earliest: [endOf('A')] },
-                end: { latest: [endOf('A', 'P2D')] },
-                effort: 'P3D',
-            }),
+describe('a conflict between limits', () => {
+    const draft = () =>
+        entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' });
+    const translateLimit = endOf('A', 'P2D');
+    const translate = () =>
+        entry('D', {
+            start: { earliest: [endOf('A')] },
+            end: { latest: [translateLimit] },
+            effort: 'P3D',
+        });
+
+    test('leaves the anchor entry as without it and makes the holder late', () => {
+        const alone = run([draft()]).state.entry('A');
+        const { state, problems } = run([draft(), translate()]);
+        expect(state.entry('A').scheduled).toEqual(alone.scheduled);
+        expect(state.entry('A').window).toEqual(alone.window);
+        expect(problems.map(({ code, message }) => [code, message])).toEqual([
+            [
+                'conflict',
+                'limits conflict: D.end.latest 2d after A.end, D.start.earliest A.end',
+            ],
+            ['late', 'D ends 1d after its limit 2d after A.end'],
         ]);
-        expect(state.entry('A').latestEnd).toBeNull();
-        expect(state.entry('A').latestEndSetBy).toBeNull();
-        expect(problems.flatMap((p) => p.ids)).toEqual(['D']);
     });
 
-    test('nor does one whose end.latest anchors an entry the target pushes', () => {
+    test('an end.latest anchor to an entry the target pushes does not limit it', () => {
         const { state } = run([
-            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
+            draft(),
             entry('B', { start: { earliest: [endOf('A')] }, effort: 'P1D' }),
             entry('D', {
                 start: { earliest: [endOf('A')] },
@@ -1497,33 +1664,37 @@ describe('A limit that moves with its target', () => {
                 effort: 'P3D',
             }),
         ]);
-        expect(state.entry('A').latestEnd).toBeNull();
+        expect(endLatestOf(state, 'A')).toBeNull();
     });
 
-    test('a limit passed on through a chain stops at what it moves with', () => {
-        const { state } = run([
-            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
+    test('through a chain, it limits none of the chain', () => {
+        const { state, problems } = run([
+            draft(),
             entry('C', { start: { earliest: [endOf('A')] }, effort: 'P1D' }),
             entry('D', {
                 start: { earliest: [endOf('C')] },
-                end: { latest: [endOf('A', 'P2D')] },
+                end: { latest: [translateLimit] },
                 effort: 'P3D',
             }),
         ]);
-        expect(state.entry('C').latestEndSetBy).toEqual({ dependent: 'D' });
-        expect(state.entry('A').latestEnd).toBeNull();
+        expect(problems.map(({ code }) => code)).toEqual(['conflict', 'late']);
+        expect(endLatestOf(state, 'C')).toBeNull();
+        expect(endLatestOf(state, 'A')).toBeNull();
     });
 
     test('a fixed latest end still limits the target through the dependent', () => {
         const { state } = run([
-            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
+            draft(),
             entry('D', {
                 start: { earliest: [endOf('A')] },
                 end: { latest: [day('03-06')] },
                 effort: 'P3D',
             }),
         ]);
-        expect(state.entry('A').latestEnd).toEqual(day('03-03'));
-        expect(state.entry('A').latestEndSetBy).toEqual({ dependent: 'D' });
+        expect(endLatestOf(state, 'A')).toEqual(day('03-03'));
+        expect(endLatestCauseOf(state, 'A')).toEqual({
+            id: 'D',
+            edge: 'start',
+        });
     });
 });

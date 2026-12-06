@@ -17,7 +17,8 @@ import {
     resolveAnchor,
 } from './limits.js';
 import { snap } from './snap.js';
-import { State, plannedSpan } from './state.js';
+import { plannedSpan } from './scheduled.js';
+import { State } from './state.js';
 
 const reject = (code, message, ids) => ({
     granted: false,

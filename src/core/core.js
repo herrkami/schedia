@@ -1,9 +1,8 @@
-import { Temporal } from '../time/temporal_utils.js';
 import { Emitter } from './events.js';
 import { Planner } from './planner.js';
 import { schedule } from './scheduler.js';
 import { TimeSet } from '../time/time_set.js';
-import { State } from './state.js';
+import { State, nowOf } from './state.js';
 
 export class Core {
     #events = new Emitter();
@@ -64,9 +63,8 @@ export class Core {
         const { changed } = schedule(copy, now);
         const entries = new Map(
             [...changed].map((id) => {
-                const { scheduled, latestEnd, slack, latestEndSetBy } =
-                    copy.entry(id);
-                return [id, { scheduled, latestEnd, slack, latestEndSetBy }];
+                const { scheduled, window } = copy.entry(id);
+                return [id, { scheduled, window }];
             }),
         );
         return { granted: true, ...clamped, entries };
@@ -82,9 +80,7 @@ export class Core {
 
     /** The set now, else the now of the last schedule run, else the clock. */
     now() {
-        return (
-            this.state.now ?? this.state.scheduledAt ?? Temporal.Now.instant()
-        );
+        return nowOf(this.state);
     }
 
     snap(instant) {

@@ -7,11 +7,9 @@ import {
     formatEffort,
     formatTime,
     isExactDuration,
-    nanosecondsBetween,
-    nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { SEARCH_LIMIT_YEARS } from './propagators.js';
-import { scheduledEnd, scheduledStart } from './state.js';
+import { scheduledEnd, scheduledStart } from './scheduled.js';
 
 /** A fixed limit, as opposed to an anchor. */
 export const isFixed = (limit) => limit instanceof Temporal.Instant;
@@ -82,49 +80,4 @@ export function describeLimit(limit, timeZone, nameOf) {
     if (limit.gap.sign === 0) return edge;
     const gapIn = limit.gapIn ? ` in ${limit.gapIn}` : '';
     return `${formatEffort(limit.gap)} ${limit.side} ${edge}${gapIn}`;
-}
-
-/**
- * What sets a latest end: the earliest resolved own `end.latest` limit, else
- * the dependent behind `dependentsLimit`. An own limit wins a tie, then the
- * first in list order.
- * @param {{ limit: object, instant?: Temporal.Instant }[]} endLatest
- * @returns {{ limit: object } | { dependent: string } | null}
- */
-export function latestEndSetBy(endLatest, dependentsLimit, dependent) {
-    let own;
-    for (const candidate of endLatest)
-        if (
-            candidate.instant &&
-            (!own ||
-                Temporal.Instant.compare(candidate.instant, own.instant) < 0)
-        )
-            own = candidate;
-    if (
-        own &&
-        (!dependentsLimit ||
-            Temporal.Instant.compare(own.instant, dependentsLimit) <= 0)
-    )
-        return { limit: own.limit };
-    return dependentsLimit && dependent ? { dependent } : null;
-}
-
-/** One `late` problem per resolved `end.latest` limit that `end` misses. */
-export function lateProblems(state, entry, end, endLatest) {
-    return endLatest
-        .filter(
-            ({ instant }) =>
-                instant && Temporal.Instant.compare(end, instant) > 0,
-        )
-        .map(({ limit, instant }) => {
-            const excess = formatEffort(
-                nanosecondsToDuration(nanosecondsBetween(instant, end)),
-            );
-            const missed = describeLimit(limit, state.timeZone);
-            return {
-                code: 'late',
-                message: `${entry.id} ends ${excess} after its limit ${missed}`,
-                ids: [entry.id],
-            };
-        });
 }

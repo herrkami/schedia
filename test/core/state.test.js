@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import {
-    State,
     plannedSpan,
     scheduledEnd,
     scheduledStart,
-} from '../../src/core/state.js';
+} from '../../src/core/scheduled.js';
+import { State } from '../../src/core/state.js';
 
 const at = (iso) => Temporal.Instant.from(iso);
 

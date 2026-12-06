@@ -1,10 +1,7 @@
 export { Core } from './core.js';
+export { overdueEffortOf, slackOf } from './derived.js';
 export { describeLimit } from './limits.js';
 export { schedule } from './scheduler.js';
 export { snap } from './snap.js';
-export {
-    DEFAULT_TIME_ZONE,
-    State,
-    scheduledEnd,
-    scheduledStart,
-} from './state.js';
+export { scheduledEnd, scheduledStart } from './scheduled.js';
+export { DEFAULT_TIME_ZONE, State } from './state.js';

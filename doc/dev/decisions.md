@@ -531,3 +531,19 @@ Rejected: only names (still a search in a large chart), only the link (no text t
 - Fallback bounds: a TimeSet with explicit Intervals has no period, so its cycle may drop SEARCH_LIMIT_YEARS; a cycle still dropping after 10 000 loops, and any cycle after as many settled cycles per pass as there are edges, counts as a conflict. These keep the work bounded; they can only misreport cycles that drop in steps under a week's 10 000th part or graphs with more settling cycles than edges.
 - Rejected: a larger cap (the number of drops depends on availability, not graph size); a cap in time over the whole pass (a conflict from the horizon would take years of drops to show).
 - `takeAfter` / `takeBefore` live in `core/availability.js`, shared by windows and placement, so placement can import windows without a cycle.
+
+### Placement inside the window: placing sides and resolution
+
+`schedule` computes the windows, then places every entry in anchor order (`placement.js`, `placeEntry`); anchors resolve against the scheduled edges of entries placed before. The first PlannedSlot's `start.earliest` decides the direction for the whole entry: with it, as early as possible from the latest resolved `start.earliest` (and the previous PlannedSlot's end); without it, as late as possible from the earliest of the window's `end.latest` and the resolved own `end.latest` limits (and the next PlannedSlot's start). A group spans its resolved own limits without the window. One take of the whole effort places the done part first and the remaining effort right after, so placement no longer splits effort.
+
+- Why: the window's `end.latest` carries the dependents' limits (what `latestEnd` did); the own limits resolved against scheduled edges are tighter when an anchor entry sits before its own latest, and keep an entry placeable when its anchor entry has no latest (an anchor in `latest` to an unlimited entry leaves the window unlimited). Dropped conflict anchors are left out of the placing instant (policy A) but still checked for `late`.
+- Placing sides: `start.earliest` and `end.latest`. `start.latest` and `end.earliest` only shape the window and, for `start.latest`, give `late`; a task or milestone with neither placing side and no window `end.latest` is `missing-limit` (`<id> needs an earliest start or a latest end`). The parser still accepts any limit on some edge, so a task with only `start.latest` is placed when a dependent limits its end.
+- Direction per entry: resolves the old gap where PlannedSlots with and without `from` formed two chains that could overlap.
+- Rejected: placing from `window.start.earliest` (resolves anchors against the anchor entry's earliest, not where it is placed, so a dependent of a late-placed entry would start before it ends); honouring `end.earliest` in placement (left to project 2, which places inside the window).
+
+### Derived values and modules
+
+`slackOf` and `overdueEffortOf` live in `core/derived.js`. `slackOf` is `null` for groups and entries without window or placement, else `{ earlier, later }` with a `null` side where the window side is missing. `overdueEffortOf` sums, per PlannedSlot, the ScheduledSlot time before now beyond its done effort; `now` defaults to `nowOf(state)` (`state.js`), which `Core#now` uses too. `scheduledStart`, `scheduledEnd` and `plannedSpan` moved to `core/scheduled.js`, so `limits.js` no longer imports `state.js` (which imports `anchorsOf` from it).
+
+- `changed` compares `scheduled` and `window`; causes compare by limit identity, so an edit that replaces a limit with an equal one reports the entry. `setNow` changes neither and reports no entry, though overdue effort changes with now.
+- Rejected: `slackOf` returning `{ earlier: null, later: null }` for groups (callers then cannot tell "no slack concept" from "unlimited").

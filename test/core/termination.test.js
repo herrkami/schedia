@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { State } from '../../src/core/state.js';
 import { schedule } from '../../src/core/scheduler.js';
+import { overdueEffortOf, slackOf } from '../../src/core/index.js';
 import { TimeSet } from '../../src/time/time_set.js';
 
 // Before every test date.
@@ -60,8 +61,8 @@ function randomState(random) {
                           minutes: 1 + Math.floor(random() * 3 * 24 * 60),
                       })
                     : new Temporal.Duration(),
-            start: { earliest: limits(), latest: [] },
-            end: { earliest: [], latest: limits() },
+            start: { earliest: limits(), latest: limits() },
+            end: { earliest: limits(), latest: limits() },
         }));
         return {
             id,
@@ -69,8 +70,7 @@ function randomState(random) {
             kind,
             planned,
             scheduled: [],
-            latestEnd: null,
-            slack: null,
+            window: null,
             progress: 0,
             display: {},
         };
@@ -84,12 +84,20 @@ function randomState(random) {
     return state;
 }
 
-test('schedule returns for random states', { timeout: 30_000 }, () => {
-    const random = mulberry32(20261205);
-    for (let i = 0; i < 300; i++) {
-        const state = randomState(random);
-        const result = schedule(state);
-        expect(result.changed).toBeInstanceOf(Set);
-        expect(Array.isArray(result.problems)).toBe(true);
-    }
-});
+test(
+    'schedule and its derived values return for random states',
+    { timeout: 30_000 },
+    () => {
+        const random = mulberry32(20261205);
+        for (let i = 0; i < 300; i++) {
+            const state = randomState(random);
+            const result = schedule(state);
+            expect(result.changed).toBeInstanceOf(Set);
+            expect(Array.isArray(result.problems)).toBe(true);
+            for (const entry of state.entries) {
+                slackOf(state, entry);
+                overdueEffortOf(state, entry);
+            }
+        }
+    },
+);
