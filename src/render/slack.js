@@ -106,3 +106,11 @@ export function lateHint(state, entry, timeZone, nameOf) {
     const limit = lateLimitLabel(cause, timeZone, nameOf);
     return `${displayName(entry)} ends ${shortDuration(lateBy(entry, from))} after its latest end${limit ? ` (${limit})` : ''}: shorten it or move it earlier.`;
 }
+
+/** `2d overdue` for the remaining effort scheduled before now. */
+export const overdueEffortLabel = (duration) =>
+    `${shortDuration(duration)} overdue`;
+
+export function overdueEffortHint(entry, duration) {
+    return `${displayName(entry)} has ${shortDuration(duration)} of remaining effort before now: record progress or move it later.`;
+}

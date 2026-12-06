@@ -1,5 +1,10 @@
 import { $, createSVG, animateSVG } from './svg_utils';
-import { scheduledEnd, scheduledStart, slackOf } from '../core/index.js';
+import {
+    overdueEffortOf,
+    scheduledEnd,
+    scheduledStart,
+    slackOf,
+} from '../core/index.js';
 import { progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
 import {
@@ -9,6 +14,8 @@ import {
     lateHint,
     lateLabel,
     lateOf,
+    overdueEffortHint,
+    overdueEffortLabel,
     slackHint,
     slackLabel,
     slackLine,
@@ -326,6 +333,8 @@ export default class Bar {
         this.$marks?.remove();
         this.$late?.remove();
         this.$late = null;
+        this.$overdue?.remove();
+        this.$overdue = null;
         this.$marks = createSVG('g', { class: 'scheduling-marks' });
         this.bar_group.prepend(this.$marks);
         this.group.classList.toggle(
@@ -340,6 +349,7 @@ export default class Bar {
         );
         if (line) this.drawSlack(line, later, bottomY);
         this.drawLate();
+        this.drawOverdueEffort();
     }
 
     drawSlack({ x1, x2 }, later, y) {
@@ -433,6 +443,62 @@ export default class Bar {
             }).textContent = limit;
         }
         this.updateLate();
+    }
+
+    /** Marks from the end of the done part to now, within the bar. */
+    drawOverdueEffort() {
+        const { entry } = this;
+        const { core, viewport } = this.chart;
+        const overdue = overdueEffortOf(core.state, entry);
+        const done = progressEnd(entry.scheduled, entry.progress);
+        if (!overdue || !done) return;
+        const { y, height } = this.barRect();
+        const x = viewport.dateToX(done);
+        const width =
+            Math.min(
+                viewport.dateToX(core.now()),
+                this.getX() + this.getWidth(),
+            ) - x;
+        if (width <= 0) return;
+        this.$overdue = createSVG('g', { class: 'overdue-effort' });
+        (this.$late ?? this.$bar_progress ?? this.$bar).after(this.$overdue);
+        createSVG('title', { append_to: this.$overdue }).textContent =
+            overdueEffortHint(entry, overdue);
+        createSVG('rect', {
+            x,
+            y,
+            width,
+            height,
+            class: 'overdue-effort-shade',
+            append_to: this.$overdue,
+        });
+        const label = createSVG('text', {
+            x: x + width / 2,
+            y: y + height / 2,
+            class: 'overdue-effort-label',
+            append_to: this.$overdue,
+        });
+        label.textContent = overdueEffortLabel(overdue);
+        this.updateOverdueLabel();
+    }
+
+    /** Shows the label only where it fits the mark and clears the name. */
+    updateOverdueLabel() {
+        const label = this.$overdue?.querySelector('.overdue-effort-label');
+        if (!label) return;
+        const shade = this.$overdue.querySelector('rect');
+        const from = shade.getX();
+        const to = from + shade.getWidth();
+        const half = label.getBBox().width / 2 + LABEL_GAP;
+        const centre = (from + to) / 2;
+        let fits = 2 * half <= to - from;
+        const name = this.group.querySelector('.bar-label');
+        if (fits && name && !name.classList.contains('big')) {
+            const nameFrom = name.getX();
+            const nameTo = nameFrom + name.getBBox().width;
+            fits = centre + half < nameFrom || centre - half > nameTo;
+        }
+        label.setAttribute('display', fits ? 'inline' : 'none');
     }
 
     updateLate() {
@@ -729,6 +795,7 @@ export default class Bar {
                 );
             }
         }
+        this.updateOverdueLabel();
     }
 
     updateLabelPositionOnHorizontalScroll({ x, sx }) {
@@ -763,6 +830,8 @@ export default class Bar {
                 imgMask?.setAttribute('x', newImgX);
             }
         }
+        this.updateOverdueLabel();
+        this.updateOverdueLabel();
     }
 
     updateHandlePosition() {

@@ -75,7 +75,7 @@ export class Core {
     setNow(instant) {
         this.state.now = instant;
         const { changed, problems } = schedule(this.state);
-        this.#events.emit('change', { changed, problems });
+        this.#events.emit('change', { changed, problems, nowSet: true });
         return { changed };
     }
 

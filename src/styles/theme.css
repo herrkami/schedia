@@ -22,6 +22,11 @@
     --g-popup-actions: #ebeff2;
     --g-critical-color: light-dark(#dc2626, #f87171);
     --g-late-color: light-dark(rgb(220 38 38 / 0.45), rgb(248 113 113 / 0.45));
+    --g-overdue-effort-color: light-dark(
+        rgb(217 119 6 / 0.55),
+        rgb(251 191 36 / 0.5)
+    );
+    --g-overdue-effort-label-color: light-dark(#78350f, #fef3c7);
     --g-slack-line-color: light-dark(#9ca3af, #8b8b8b);
     --g-drag-limit-color: light-dark(#d97706, #fbbf24);
     --g-cause-color: var(--g-drag-limit-color);

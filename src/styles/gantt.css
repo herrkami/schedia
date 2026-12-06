@@ -429,6 +429,20 @@
         dominant-baseline: central;
     }
 
+    & .overdue-effort-shade {
+        fill: var(--g-overdue-effort-color);
+        cursor: help;
+    }
+
+    & .overdue-effort-label {
+        fill: var(--g-overdue-effort-label-color);
+        font-size: 10px;
+        font-weight: 700;
+        text-anchor: middle;
+        dominant-baseline: central;
+        pointer-events: none;
+    }
+
     & .drag-limit {
         stroke: var(--g-drag-limit-color);
         stroke-width: 2;

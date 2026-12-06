@@ -135,7 +135,7 @@ export default class Gantt {
     constructor(wrapper, stateSpec, options) {
         this.config = {};
         this.core = new Core();
-        this.core.on('change', (payload) => {
+        this.core.on('change', ({ nowSet, ...payload }) => {
             const problems = [...this.#loadProblems, ...payload.problems];
             this.#loadProblems = [];
             const change = { ...payload, problems };
@@ -146,7 +146,12 @@ export default class Gantt {
             if (this.chart.scrollRangeOutdated()) {
                 this.#renderKeepingScroll();
             } else {
-                this.chart.refresh(payload.changed);
+                // A new now changes overdue effort, not the schedule.
+                this.chart.refresh(
+                    nowSet
+                        ? this.core.state.entries.map(({ id }) => id)
+                        : payload.changed,
+                );
             }
             this.#emit('change', change);
         });

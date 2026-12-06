@@ -649,3 +649,78 @@ describe('scroll range', () => {
         expect(dateAt().epochMilliseconds).toBe(before.epochMilliseconds);
     });
 });
+
+describe('overdue effort mark', () => {
+    const spec = {
+        timeZone: 'UTC',
+        entries: [
+            {
+                id: 'T',
+                name: 'Draft',
+                start: { earliest: '2026-03-02' },
+                effort: '4d',
+                progress: 25,
+            },
+            {
+                id: 'F',
+                name: 'Future',
+                start: { earliest: '2026-03-02' },
+                effort: '4d',
+            },
+        ],
+    };
+    const markOf = (wrapper, id) =>
+        wrapper.querySelector(`.bar-wrapper[data-id="${id}"] .overdue-effort`);
+
+    test('runs from the done part to now and is labelled', () => {
+        const { gantt, wrapper } = mountGantt(spec, { now: '2026-03-04' });
+        const { viewport } = gantt.chart;
+        const mark = markOf(wrapper, 'T');
+        const rect = mark.querySelector('rect');
+        const x = (iso) => viewport.dateToX(Temporal.Instant.from(iso));
+        expect(rect.getX()).toBeCloseTo(x('2026-03-03T00:00:00Z'));
+        expect(rect.getX() + rect.getWidth()).toBeCloseTo(
+            x('2026-03-04T00:00:00Z'),
+        );
+        expect(mark.querySelector('.overdue-effort-label').textContent).toBe(
+            '1d overdue',
+        );
+        expect(mark.querySelector('title').textContent).toBe(
+            'Draft has 1d of remaining effort before now: record progress or move it later.',
+        );
+    });
+
+    test('is clipped to the bar', () => {
+        const { gantt, wrapper } = mountGantt(spec, { now: '2026-03-20' });
+        const bar = wrapper.querySelector('.bar-wrapper[data-id="T"] .bar');
+        const rect = markOf(wrapper, 'T').querySelector('rect');
+        expect(rect.getX() + rect.getWidth()).toBeCloseTo(
+            bar.getX() + bar.getWidth(),
+        );
+        expect(gantt.core.state.entry('T')).toBeDefined();
+    });
+
+    test('is absent without overdue effort', () => {
+        const { wrapper } = mountGantt(spec, { now: '2026-03-01' });
+        expect(markOf(wrapper, 'T')).toBe(null);
+        expect(markOf(wrapper, 'F')).toBe(null);
+    });
+
+    test('leaves its label out where it does not fit', () => {
+        const { wrapper } = mountGantt(spec, { now: '2026-03-03T02:00' });
+        const label = markOf(wrapper, 'T').querySelector(
+            '.overdue-effort-label',
+        );
+        expect(label.getAttribute('display')).toBe('none');
+    });
+
+    test('follows a changed now', () => {
+        const { gantt, wrapper } = mountGantt(spec, { now: '2026-03-04' });
+        expect(markOf(wrapper, 'T')).not.toBe(null);
+        gantt.core.setNow(Temporal.Instant.from('2026-03-02T12:00:00Z'));
+        expect(markOf(wrapper, 'T')).toBe(null);
+        gantt.core.setNow(Temporal.Instant.from('2026-03-05T00:00:00Z'));
+        const rect = markOf(wrapper, 'T').querySelector('rect');
+        expect(rect.getWidth()).toBeGreaterThan(0);
+    });
+});

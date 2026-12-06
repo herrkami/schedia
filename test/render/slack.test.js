@@ -6,6 +6,8 @@ import {
     lateHint,
     lateLabel,
     lateOf,
+    overdueEffortHint,
+    overdueEffortLabel,
     slackHint,
     slackLabel,
     slackLine,
@@ -252,5 +254,19 @@ describe('hints', () => {
                 nameOf,
             ),
         ).toContain('(for Cover)');
+    });
+});
+
+describe('overdue effort', () => {
+    const twoDays = Temporal.Duration.from({ days: 2 });
+
+    test('the label names the overdue effort', () => {
+        expect(overdueEffortLabel(twoDays)).toBe('2d overdue');
+    });
+
+    test('the hint names the entry and what to do', () => {
+        expect(overdueEffortHint({ id: 'D', name: 'Draft' }, twoDays)).toBe(
+            'Draft has 2d of remaining effort before now: record progress or move it later.',
+        );
     });
 });
