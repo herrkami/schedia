@@ -9,8 +9,8 @@ import {
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { effortSplit } from './progress.js';
+import { describeBound, isFixed } from './bounds.js';
 import { resolveReference } from './propagators.js';
-import { describeBound } from './scheduler.js';
 import { snap } from './snap.js';
 import { State, plannedSpan, referencesOf } from './state.js';
 
@@ -21,7 +21,6 @@ const reject = (code, message, ids) => ({
 
 const grant = (...ids) => ({ granted: true, changed: new Set(ids) });
 
-const isFixed = (bound) => bound instanceof Temporal.Instant;
 const exactNanoseconds = (duration) =>
     durationNanoseconds(exactDuration(duration));
 const isId = (value) => typeof value === 'string' && value !== '';
@@ -300,7 +299,7 @@ export class Planner {
         return grant(entry.id);
     }
 
-    /** @returns {bigint} available nanoseconds from `from` to `to`, negative when reversed */
+    /** @returns {bigint} available nanoseconds, negative when `to` is earlier */
     #availableBetween(from, to) {
         const { availability } = this.state;
         return Temporal.Instant.compare(from, to) <= 0

@@ -1,16 +1,12 @@
 import {
     Temporal,
-    add,
     durationNanoseconds,
     exactDuration,
-    formatEffort,
-    formatTime,
     isExactDuration,
-    nanosecondsBetween,
-    nanosecondsToDuration,
 } from '../time/temporal_utils.js';
+import { isFixed, latestEndSetBy } from './bounds.js';
+import { placeSequentially } from './placement.js';
 import {
-    SEARCH_LIMIT_YEARS,
     earliestOf,
     latestOf,
     latestStart,
@@ -20,7 +16,6 @@ import {
 } from './propagators.js';
 import { effortSplit } from './progress.js';
 
-const isFixed = (bound) => bound instanceof Temporal.Instant;
 const references = (bounds) => bounds.filter((bound) => !isFixed(bound));
 
 const sameInstant = (a, b) => (a && b ? a.equals(b) : a === b);
@@ -38,323 +33,6 @@ const sameScheduled = (a, b) =>
             scheduled.start.equals(b[i].start) &&
             scheduled.end.equals(b[i].end),
     );
-
-/** A bound as a spec writes it, e.g. for a problem message. */
-export function describeBound(bound, timeZone) {
-    if (isFixed(bound)) return formatTime(bound, timeZone);
-    const text = `${bound.ref}.${bound.at}`;
-    if (!bound.offset || bound.offset.sign === 0) return text;
-    const sign = bound.offset.sign < 0 ? '-' : '+';
-    return `${text} ${sign} ${formatEffort(bound.offset.abs())}`;
-}
-
-/**
- * What sets a latest end: the earliest resolved `until` bound, else the
- * dependent behind `dependentsLimit`. An own bound wins a tie, then the first
- * in list order.
- * @returns {{ until: object } | { dependent: string } | null}
- */
-function latestEndSetBy(until, dependentsLimit, dependent) {
-    let own;
-    for (const candidate of until)
-        if (
-            candidate.instant &&
-            (!own ||
-                Temporal.Instant.compare(candidate.instant, own.instant) < 0)
-        )
-            own = candidate;
-    if (
-        own &&
-        (!dependentsLimit ||
-            Temporal.Instant.compare(own.instant, dependentsLimit) <= 0)
-    )
-        return { until: own.bound };
-    return dependentsLimit && dependent ? { dependent } : null;
-}
-
-/** One `late` problem per resolved `until` bound that `end` misses. */
-function lateProblems(state, entry, end, until) {
-    return until
-        .filter(
-            ({ instant }) =>
-                instant && Temporal.Instant.compare(end, instant) > 0,
-        )
-        .map(({ bound, instant }) => {
-            const excess = formatEffort(
-                nanosecondsToDuration(nanosecondsBetween(instant, end)),
-            );
-            const missed = describeBound(bound, state.timeZone);
-            return {
-                code: 'late',
-                message: `${entry.id} ends ${excess} after its until bound ${missed}`,
-                ids: [entry.id],
-            };
-        });
-}
-
-const failed = (entry, code, message) => ({
-    scheduled: [],
-    problems: [{ code, message, ids: [entry.id] }],
-});
-const noAvailableTime = (entry) =>
-    failed(
-        entry,
-        'no-available-time',
-        `${entry.id} finds no available time within ${SEARCH_LIMIT_YEARS} years`,
-    );
-
-/**
- * Places the one PlannedSlot of a milestone or group; both ignore now.
- * @returns {{ scheduled: object[], problems: object[] }}
- */
-function placeFixed(state, entry, planned, limits) {
-    const scheduledSlot = (start, end) => ({ planned: planned.id, start, end });
-    const { earliestStart: start, latestEnd, until } = limits;
-    const hasFrom = planned.from.length > 0;
-    if (entry.kind === 'group') {
-        if (!start || !latestEnd)
-            return failed(
-                entry,
-                'missing-bound',
-                `${entry.id} needs a usable from and until bound`,
-            );
-        if (Temporal.Instant.compare(latestEnd, start) < 0)
-            return failed(
-                entry,
-                'empty-group',
-                `${entry.id} ends before it starts`,
-            );
-        return { scheduled: [scheduledSlot(start, latestEnd)], problems: [] };
-    }
-    if (hasFrom ? !start : !latestEnd)
-        return failed(
-            entry,
-            'missing-bound',
-            `${entry.id} has no usable ${hasFrom ? 'from' : 'until'} bound`,
-        );
-    const instant = start ?? latestEnd;
-    return {
-        scheduled: [scheduledSlot(instant, instant)],
-        problems: hasFrom ? lateProblems(state, entry, instant, until) : [],
-    };
-}
-
-/** The failure placing a task's PlannedSlot would end in before taking time. */
-function taskFailure(entry, planned, limits) {
-    const hasFrom = planned.from.length > 0;
-    if (hasFrom ? !limits.earliestStart : !limits.latestEnd)
-        return failed(
-            entry,
-            'missing-bound',
-            `${entry.id} has no usable ${hasFrom ? 'from' : 'until'} bound`,
-        );
-    if (planned.effort.sign <= 0)
-        return failed(
-            entry,
-            'non-positive-effort',
-            `${entry.id} needs a positive effort`,
-        );
-    if (!isExactDuration(planned.effort))
-        return failed(
-            entry,
-            'non-exact-effort',
-            `${entry.id} has an effort in months or years`,
-        );
-    return undefined;
-}
-
-/** Available Intervals for `effort` from `start` on; [] for zero effort. */
-function takeAfter(state, start, effort) {
-    if (effort.sign === 0) return [];
-    const limit = add(start, SEARCH_LIMIT_YEARS, 'year', state.timeZone);
-    return state.availability.take(start, effort, limit);
-}
-
-/** Available Intervals for `effort` ending by `end`; [] for zero effort. */
-function takeBefore(state, end, effort) {
-    if (effort.sign === 0) return [];
-    const limit = add(end, -SEARCH_LIMIT_YEARS, 'year', state.timeZone);
-    return state.availability.takeBefore(end, effort, limit);
-}
-
-/** Intervals of a done part and its remaining effort, joined where they touch. */
-function joined(doneTaken, remainingTaken) {
-    const last = doneTaken.at(-1);
-    const [first, ...rest] = remainingTaken;
-    if (!last || !first || !last.end.equals(first.start))
-        return [...doneTaken, ...remainingTaken];
-    return [
-        ...doneTaken.slice(0, -1),
-        { start: last.start, end: first.end },
-        ...rest,
-    ];
-}
-
-function taskPlacement(state, entry, planned, intervals, until) {
-    return {
-        scheduled: intervals.map(({ start, end }) => ({
-            planned: planned.id,
-            start,
-            end,
-        })),
-        problems: lateProblems(state, entry, intervals.at(-1).end, until),
-    };
-}
-
-/**
- * Places a task's PlannedSlots with `from` first to last, none starting
- * before the previous one ends. A done part starts at the earliest start;
- * the remaining effort starts no earlier than now and the done part's end.
- * @param {{ planned: object, limits: object }[]} slots
- * @returns {Map<object, { scheduled: object[], problems: object[], remainingEarliestStart?: Temporal.Instant }>}
- */
-function placeForward(state, entry, slots, now) {
-    const placements = new Map();
-    let previousEnd;
-    for (const { planned, limits } of slots) {
-        const earliestStart = latestOf([limits.earliestStart, previousEnd]);
-        const failure = taskFailure(entry, planned, {
-            ...limits,
-            earliestStart,
-        });
-        if (failure) {
-            placements.set(planned, failure);
-            continue;
-        }
-        const { done, remaining, until } = limits;
-        const doneTaken = takeAfter(state, earliestStart, done);
-        const remainingEarliestStart = latestOf([
-            doneTaken?.at(-1)?.end ?? earliestStart,
-            now,
-        ]);
-        const remainingTaken =
-            doneTaken && takeAfter(state, remainingEarliestStart, remaining);
-        if (!remainingTaken) {
-            placements.set(planned, noAvailableTime(entry));
-            continue;
-        }
-        const intervals = joined(doneTaken, remainingTaken);
-        placements.set(planned, {
-            ...taskPlacement(state, entry, planned, intervals, until),
-            remainingEarliestStart,
-        });
-        previousEnd = intervals.at(-1).end;
-    }
-    return placements;
-}
-
-/**
- * Places a task's PlannedSlots without `from`: the remaining efforts last to
- * first, each ending by its latest end and the next one's start; then those
- * starting before now or the previous one's end move forward to start there;
- * last, each done part ends where its remaining effort starts, and a fully
- * done PlannedSlot ends by its latest end and the next PlannedSlot's start.
- * @param {{ planned: object, limits: object }[]} slots
- * @returns {Map<object, { scheduled: object[], problems: object[], remainingEarliestStart?: Temporal.Instant }>}
- */
-function placeBackward(state, entry, slots, now) {
-    const placements = new Map();
-    const placeable = [];
-    for (const slot of slots) {
-        const failure = taskFailure(entry, slot.planned, slot.limits);
-        if (failure) placements.set(slot.planned, failure);
-        else placeable.push(slot);
-    }
-    const remainingTaken = new Map();
-    let nextStart;
-    for (const { planned, limits } of [...placeable].reverse()) {
-        if (limits.remaining.sign === 0) continue;
-        const latestEnd = earliestOf([limits.latestEnd, nextStart]);
-        const taken = takeBefore(state, latestEnd, limits.remaining);
-        remainingTaken.set(planned, taken);
-        nextStart = taken?.[0].start ?? nextStart;
-    }
-    let previousEnd = now;
-    for (const { planned, limits } of placeable) {
-        let taken = remainingTaken.get(planned);
-        if (!taken) continue;
-        if (Temporal.Instant.compare(taken[0].start, previousEnd) < 0) {
-            taken = takeAfter(state, previousEnd, limits.remaining);
-            remainingTaken.set(planned, taken);
-        }
-        previousEnd = taken?.at(-1).end ?? previousEnd;
-    }
-    nextStart = undefined;
-    for (const { planned, limits } of [...placeable].reverse()) {
-        const taken = remainingTaken.has(planned)
-            ? remainingTaken.get(planned)
-            : [];
-        const doneEnd =
-            taken?.[0]?.start ?? earliestOf([limits.latestEnd, nextStart]);
-        const doneTaken = taken && takeBefore(state, doneEnd, limits.done);
-        if (!doneTaken) {
-            placements.set(planned, noAvailableTime(entry));
-            continue;
-        }
-        const intervals = joined(doneTaken, taken);
-        placements.set(planned, {
-            ...taskPlacement(state, entry, planned, intervals, limits.until),
-            remainingEarliestStart: now,
-        });
-        nextStart = intervals[0].start;
-    }
-    return placements;
-}
-
-/**
- * Places an entry's PlannedSlots one after another, see `placeForward` and
- * `placeBackward`; milestones and groups ignore now.
- * @param {(planned: object) => {
- *   earliestStart?: Temporal.Instant,
- *   latestEnd?: Temporal.Instant,
- *   until: { bound: object, instant?: Temporal.Instant }[],
- *   done: Temporal.Duration,
- *   remaining: Temporal.Duration,
- * }} limitsOf placement limits of one PlannedSlot before the sequence is
- *   applied; `until`: the resolved bounds the placement may miss
- * @returns {{
- *   scheduled: object[],
- *   problems: object[],
- *   remainingEarliestStart: Map<string, Temporal.Instant>,
- * }} `remainingEarliestStart` keyed by PlannedSlot id, for tasks
- */
-function placeSequentially(state, entry, limitsOf, now) {
-    const slots = entry.planned.map((planned) => ({
-        planned,
-        limits: limitsOf(planned),
-    }));
-    let placements;
-    if (entry.kind !== 'task') {
-        placements = new Map(
-            slots.map(({ planned, limits }) => [
-                planned,
-                placeFixed(state, entry, planned, limits),
-            ]),
-        );
-    } else {
-        const hasFrom = ({ planned }) => planned.from.length > 0;
-        placements = new Map([
-            ...placeForward(state, entry, slots.filter(hasFrom), now),
-            ...placeBackward(
-                state,
-                entry,
-                slots.filter((slot) => !hasFrom(slot)),
-                now,
-            ),
-        ]);
-    }
-    const ordered = entry.planned.map((planned) => placements.get(planned));
-    return {
-        scheduled: ordered.flatMap((placement) => placement.scheduled),
-        problems: ordered.flatMap((placement) => placement.problems),
-        remainingEarliestStart: new Map(
-            entry.planned.map((planned) => [
-                planned.id,
-                placements.get(planned).remainingEarliestStart,
-            ]),
-        ),
-    };
-}
 
 /**
  * Resolves bounds against the entries placed so far in one pass; a
@@ -611,9 +289,9 @@ function slackOf(state, entry, timing) {
 }
 
 /**
- * Recomputes `scheduled`, `latestEnd`, `latestEndSetBy` and `slack` of every entry from
- * `planned` and `progress`, placing remaining effort no earlier than `now`,
- * which it records as `state.scheduledAt`.
+ * Recomputes `scheduled`, `latestEnd`, `latestEndSetBy` and `slack` of
+ * every entry from `planned` and `progress`, placing remaining effort no
+ * earlier than `now`, which it records as `state.scheduledAt`.
  * @param {import('./state.js').State} state
  * @param {Temporal.Instant} now one instant for the whole run
  * @returns {{ changed: Set<string>, problems: object[] }}
