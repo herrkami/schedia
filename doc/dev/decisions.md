@@ -217,10 +217,10 @@ The Scheduler asks `availability.take(start, effort, limit)` and gets the Interv
 
 ### Sized SVG with native scrolling
 
-The floored earliest task start sits at `svgCenterPx`. The SVG width is set by `Viewport#fitRange` on render: at least 10 000 px per side, more when the extent, now or the bounds need it, plus one container width of margin (1000 px where there is no layout). A `change` whose extent leaves the range minus margin re-renders, keeping the scrolled-to date. The browser's native `overflow: auto` scrolling is untouched. Rejected: an endless axis (non-goal).
+The floored earliest task start sits at `svgCenterPx`. The SVG width is set by `Viewport#fitRange` on render: at least 10 000 px per side, more when the extent, now or the bounds need it, plus one container width of margin (1000 px where there is no layout), so the chart scrolls as far as its content reaches. A `change` whose extent leaves the range minus margin re-renders, keeping the scrolled-to date. The browser's native `overflow: auto` scrolling is untouched.
 
-- Why: native scroll gives momentum, scrollbars and accessibility for free; growing the SVG during a scroll caused content jumps.
-- Rejected: `viewBox` manipulation with wheel interception (reimplements scrolling). Extending the SVG when nearing an edge (jumps, unbounded DOM).
+- Why: native scroll gives momentum, scrollbars and accessibility for free; growing the SVG during a scroll caused content jumps; a fixed range cut off charts far from the anchor.
+- Rejected: `viewBox` manipulation with wheel interception (reimplements scrolling). Extending the SVG when nearing an edge (jumps, unbounded DOM). An endless axis (a non-goal of the refinement step; with zooming, a later renderer step).
 - Known limit: the range is sized per render, not endless; scrolling past the margin around the extent, now and the bounds is not possible.
 
 ### Buffered grid elements
@@ -228,7 +228,7 @@ The floored earliest task start sits at `svgCenterPx`. The SVG width is set by `
 Only grid elements that scale with timeline length (ticks, labels, shades) are buffer-managed. Viewport owns the policy (buffer range, margin, threshold), Chart orchestrates on scroll, Grid creates and removes elements on command. Elements are positioned absolutely via `dateToX`.
 
 - Why: fixed memory regardless of zoom level and time range.
-- Not buffered: background, rows, bars, arrows, current-date marker; their count does not grow with the time range.
+- Not buffered: background, rows, bars, arrows, now line; their count does not grow with the time range.
 - Rejected: full DOM rendering of the whole range (memory grew with zoom-in).
 
 ### Shades instead of hatches
@@ -246,9 +246,9 @@ The direction is agreed; each step is decided in its own design. Built in four s
 
 1. Done: restructure into spec layer, State, Planner, Scheduler and renderer with planned/scheduled as the interfaces; scheduler trivial. Design: [specs/2026-12-04-core-split-design.md](specs/2026-12-04-core-split-design.md).
 2. Done: time sets; renderer highlights move onto them. Design: [specs/2026-12-05-time-sets-design.md](specs/2026-12-05-time-sets-design.md).
-3. Done: references and constraint propagation. Design: [specs/2026-12-05-propagation-design.md](specs/2026-12-05-propagation-design.md). The step 2 design's non-goal "the Scheduler placing only the remaining effort after progress (step 3)" moved to step 4 (see below).
+3. Done: references and constraint propagation. Design: [specs/2026-12-05-propagation-design.md](specs/2026-12-05-propagation-design.md). The step 2 design's non-goal "the Scheduler placing only the remaining effort after progress (step 3)" moved to step 4, then to the refinement step (see "Only remaining effort is placed from now on").
 4. Paused: contexts with capacity, and placement. The chart is usable as it is; the missing features should come from using it, so a refinement step came first.
-5. Done: refinement: now, remaining effort, sequential PlannedSlots, labelled marks, interactive dragging, scroll range, DOM tests, demo. Design: [specs/2026-12-06-refinement-design.md](specs/2026-12-06-refinement-design.md). Step 4's Terms hold.
+5. Done: refinement: now, remaining effort, sequential PlannedSlots, labelled marks, interactive dragging, scroll range, DOM tests, demo. Design: [specs/2026-12-06-refinement-design.md](specs/2026-12-06-refinement-design.md). The Terms of steps 1–3 hold.
 
 - **Temporal only inside.** Readable values (`'2d'`, date-only) are converted by the spec layer, in both directions; engines never see strings.
 - **Entries with PlannedSlots and ScheduledSlots, split by writer.** An entry is one chart row. `planned` (user via Planner only): PlannedSlots with effort, `from` / `until`, constraints, preferences. `scheduled` (Scheduler only): ScheduledSlots (`start`, `end`), each pointing to its PlannedSlot. The renderer reads `scheduled` and turns drags into `planned` edits. An entry crossing unavailable time gets several ScheduledSlots; the renderer draws the gaps.
@@ -422,8 +422,6 @@ An entry with `from` bounds of which none resolves (unknown, cyclic, non-exact o
 `progress` splits an entry's effort into done effort, consumed in PlannedSlot order, and remaining effort; the Scheduler places the remaining effort no earlier than now (`State#now`, the clock when `null`). This replaces the step 3 decision to leave it to step 4.
 
 - Ruling: a done part and the remaining effort that touch merge into one ScheduledSlot, as one `take` would give; a gap between them is an ordinary gap.
-- Without `from`, remaining efforts are placed backwards from the latest end, last to first; those starting before now or the previous PlannedSlot's end then move forward to start there, so the PlannedSlots stay in order and do not overlap. Each is `late` against its own `until` bounds.
-- In the backward pass a PlannedSlot ends by the next one's latest start; for slack, a PlannedSlot with `from` starts no earlier than the previous one's end, and the remaining effort of a PlannedSlot without `from` no earlier than now and the end of the previous remaining effort placed from its own earliest start (the earliest the chain allows, not where it is placed).
 - The sequential rule is its own decision below; the effort split is `effortSplit` in `progress.js`.
 - Why: the chart should say what is left to do and whether it still fits; the refinement step brings now forward without step 4's preferences.
 - Rejected: placing done and remaining effort without a now (progress would change nothing about the plan, and a half-done task from last week would never be late); placing each remaining effort without `from` at now on its own (PlannedSlots of one entry would overlap); keeping the done part as its own ScheduledSlot when it touches the remaining effort (no visible difference, and it would change every started bar).
@@ -453,19 +451,23 @@ A bar that ends after its `latestEnd` is shaded from `latestEnd` to its end, wit
 - Why: the shade shows where the entry should end and how far to shorten or move it; a `!` only said that it was late.
 - Rejected: the `!` marker after the bar (step 3); shading from the earliest missed own `until` (misses lateness caused by a dependent's limit, which `latestEnd` includes).
 
-### Clamped edits snap up to the limit
+### Preview lives in the core
 
-`Planner#clamp` raises the snapped start of a `move` or `resize` to its limit: the latest `from` reference (offset included) or, for a task with no done effort, now. Milestones and groups ignore now. The clamped start is the first snap boundary at or after the limit, so `apply` grants it; `limit.instant` stays the limit itself, where the limit line is drawn. A resize is kept one snap step long (the dragged edge stops one step from the other) with `limit: null`, since there is no bound to name. `Core#preview` applies the clamped edit to `State#copy()` and returns the entries the Scheduler reports as changed, which on a shallow copy are those differing from the real State. The preview schedules at `State#scheduledAt`, the now of the real State's last schedule run, so with now following the clock, entries do not differ just because time passed.
+`Core#preview(edit)` clamps the edit with `Planner#clamp`, applies it to `State#copy()` (shallow entries), schedules the copy and returns `{ edit, limit, entries }` or a rejection; it changes nothing and emits no event. `entries` are the entries the Scheduler reports as changed, which on a shallow copy are those differing from the real State. The copy is scheduled at `Core#now()`, the now of the real State's last schedule run, so with now following the clock, entries do not differ just because time passed. `Bars` draws the result and sends the clamped edit once on release.
 
-- Why: an unsnapped limit (now at 10:00 with a one day snap) would round down before the limit and be rejected again; the Planner stays the only place for edit rules.
-- Rejected: clamping to the limit unsnapped (the release request would be rejected); a limit with a description for the one step minimum (nothing to name on the chart).
+- Ruling: `Planner#clamp` raises the snapped start of a `move` or `resize` to its limit: the latest `from` reference (offset included) or, for a task with no done effort, now. Milestones and groups ignore now. The clamped start is the first snap boundary at or after the limit, so `apply` grants it; `limit.instant` stays the limit itself, where the limit line is drawn.
+- Ruling: a resize is kept one snap step long (the dragged edge stops one step from the other) with `limit: null`, since there is no bound to name.
+- Why: the Planner and the Scheduler stay the only places for edit and placement rules; the host sees one edit per drag. An unsnapped limit (now at 10:00 with a one day snap) would round down before the limit and be rejected again.
+- Rejected: real edits while dragging (a burst of `change` events and intermediate edits, and cancelling needs an undo); clamping and moving dependents in the renderer (copies Planner and Scheduler rules into it, against the layering); clamping to the limit unsnapped (the release request would be rejected); a limit with a description for the one step minimum (nothing to name on the chart).
 
-### Drags draw the preview, not a geometric shift
+### A drag draws the preview and stops at its limit
 
-While dragging, `Bars` draws only what `core.preview` returns: the dragged bar at the clamped position, every entry in `entries` with its marks, the limit line while clamped. The progress handle uses the same drag (type `progress`, no drag threshold), with the progress read along the real ScheduledSlots. A drag whose position, or clamped edit, equals the start sends nothing; the start is read like the pointer (the snapped instant or rounded progress at the bar's edge), so a bar off the snap steps dragged out and back sends nothing too; a rejected preview draws the real State and its edit is sent on release, so the rejection is reported through `reject`. No `requestAnimationFrame` throttling: a preview on the demo data (4 to 10 entries) takes 0.5 to 1 ms; a 300 entry chain takes about 25 ms.
+While dragging, `Bars` draws only what `core.preview` returns: the dragged bar at the clamped position, every entry in `entries` with its marks, so dependents and new lateness show, and the limit line while clamped. `until` bounds never clamp: lateness is allowed and shows as overdue. The progress handle uses the same drag (type `progress`, no drag threshold), with the progress read along the real ScheduledSlots. A drag whose position, or clamped edit, equals the start sends nothing; the start is read like the pointer (the snapped instant or rounded progress at the bar's edge), so a bar off the snap steps dragged out and back sends nothing too; a rejected preview draws the real State and its edit is sent on release, so the rejection is reported through `reject`.
 
-- Why: the bar never jumps on release, because what is drawn is what the request will grant; one code path for move, resize and progress.
-- Rejected: shifting the bar geometrically and previewing only dependents (the bar would not stop at its limit); throttling every preview to one per animation frame (not needed below a frame, and previews already run once per snapped position only).
+- Why: the bar never jumps on release, because what is drawn is what the request will grant; no verdict after the fact; one code path for move, resize and progress.
+- Ruling: the limit line sits at `limit.instant`, while the dragged bar sits at the snapped edit position (the first snap boundary at or after the limit).
+- Ruling: no `requestAnimationFrame` throttle for the preview. A preview takes 0.5 to 1 ms on the demo data (4 to 10 entries) and about 25 ms for a 300 entry chain, and previews already run once per snapped position only. Revisit for large charts.
+- Rejected: shifting the bar geometrically and previewing only dependents (the bar would not stop at its limit); showing a verdict and snapping the bar back (a jump back, the problem to solve).
 
 ### now is on the State, not in the spec
 
@@ -483,7 +485,9 @@ A facade option `now` that does not parse gives the load problem `invalid-option
 
 ### An entry's PlannedSlots are placed one after another
 
-With `from`, a PlannedSlot starts no earlier than the previous one ends; without `from`, they are placed backwards and a PlannedSlot ends by the next one's latest start. A remaining effort pushed forward by now keeps this order.
+With `from`, a PlannedSlot starts no earlier than the previous one ends. Without `from`, the remaining efforts are placed backwards from the latest end, last to first, each ending by the next one's latest start; those starting before now or the previous PlannedSlot's end then move forward to start there, so the PlannedSlots stay in order and do not overlap. Each is `late` against its own `until` bounds.
+
+For slack, a PlannedSlot with `from` starts no earlier than the previous one's end, and the remaining effort of a PlannedSlot without `from` no earlier than now and the end of the previous remaining effort placed from its own earliest start (the earliest the chain allows, not where it is placed).
 
 - Why: PlannedSlots of one entry are the same work in parts; overlapping parts made an entry without `from` overlap itself.
 - Rejected: placing each PlannedSlot on its own (the old overlap).
@@ -496,29 +500,6 @@ The slack line carries `+2d slack` and ends in a tick at `latestEnd`; the overdu
 - Why: the marks needed explaining; naming the cause (the immediate one, a group's limit names the group) says what to change.
 - Rejected: reserving room for a label and flagging the entry when it does not fit (changes the layout by label length); hover-only cards (hidden until hovered, no overview of a chart).
 - Ruling: the overdue label uses `display: none` because its width is measured again on every drag step and its element is kept; the slack label is only drawn on a render, so removing it is enough.
-
-### Preview lives in the core
-
-`Core#preview(edit)` clamps the edit with `Planner#clamp`, applies it to `State#copy()` (shallow entries), schedules the copy and returns `{ edit, limit, entries }` or a rejection; it changes nothing and emits no event. `Bars` draws the result and sends the clamped edit once on release.
-
-- Why: the Planner and the Scheduler stay the only places for edit and placement rules; the host sees one edit per drag.
-- Rejected: real edits while dragging (a burst of `change` events and intermediate edits, and cancelling needs an undo); clamping and moving dependents in the renderer (copies Planner and Scheduler rules into it, against the layering).
-
-### A drag stops at its limit and shows the consequences live
-
-The dragged bar stops at the limit (latest `from` reference, or now for a task with no done effort); dependents and new lateness are drawn while dragging. `until` bounds never clamp: lateness is allowed and shows as overdue.
-
-- Why: no verdict after the fact; what is drawn is what the release will grant.
-- Rejected: showing a verdict and snapping the bar back (a jump back, the problem to solve).
-- Ruling: the limit line sits at `limit.instant`, while the dragged bar sits at the snapped edit position (the first snap boundary at or after the limit).
-- Ruling: no `requestAnimationFrame` throttle for the drag preview. Measured cost: 0.5 to 1 ms in the demo, about 25 ms for a 300 entry chain. Revisit for large charts.
-
-### The scroll range is fitted to the extent; an endless axis is deferred
-
-See "Sized SVG with native scrolling". The range follows the entries, now and `bounds`, so the chart scrolls as far as its content reaches.
-
-- Why: the fixed range cut off charts far from the anchor; an endless axis and zooming are a later renderer step.
-- Rejected: an endless axis in this step (non-goal).
 
 ### The demo uses only the public API
 

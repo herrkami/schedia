@@ -67,7 +67,10 @@ export class State {
         }
     }
 
-    /** Entries are shallow copies, so scheduling the copy leaves these. */
+    /**
+     * Entries are shallow copies: scheduling the copy leaves the originals
+     * untouched.
+     */
     copy() {
         const copy = new State(this);
         copy.scheduledAt = this.scheduledAt;

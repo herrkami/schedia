@@ -20,7 +20,7 @@ const NO_LAYOUT_MARGIN_PX = 1000;
  *
  * Owns:
  * - All visual components and rendering orchestration (SVG, layers, visual managers)
- * - dateLimits: { minDate?, maxDate? } - scroll limits (undefined = infinite scrolling)
+ * - dateLimits: { minDate?, maxDate? } - drawn range; also widen the scroll range
  * - Viewport: coordinate calculator; the Chart sizes its scroll range to the
  *   extent, now and the date limits
  *
@@ -216,7 +216,7 @@ export default class Chart {
 
     /** A viewport width of scroll room beyond every end. */
     scrollMarginPx() {
-        // Zero without layout (tests, detached containers).
+        // 1000 px without layout (tests, detached containers).
         return this.$container.clientWidth || NO_LAYOUT_MARGIN_PX;
     }
 
