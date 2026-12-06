@@ -1,4 +1,5 @@
-import { Temporal, add, isExactDuration } from '../time/temporal_utils.js';
+import { Temporal, isExactDuration } from '../time/temporal_utils.js';
+import { takeAfter, takeBefore } from './availability.js';
 import { lateProblems } from './limits.js';
 import { SEARCH_LIMIT_YEARS, earliestOf, latestOf } from './propagators.js';
 
@@ -77,20 +78,6 @@ function taskFailure(entry, planned, limits) {
             `${entry.id} has an effort in months or years`,
         );
     return undefined;
-}
-
-/** Available Intervals for `effort` from `start` on; [] for zero effort. */
-export function takeAfter(state, start, effort) {
-    if (effort.sign === 0) return [];
-    const limit = add(start, SEARCH_LIMIT_YEARS, 'year', state.timeZone);
-    return state.availability.take(start, effort, limit);
-}
-
-/** Available Intervals for `effort` ending by `end`; [] for zero effort. */
-export function takeBefore(state, end, effort) {
-    if (effort.sign === 0) return [];
-    const limit = add(end, -SEARCH_LIMIT_YEARS, 'year', state.timeZone);
-    return state.availability.takeBefore(end, effort, limit);
 }
 
 /** Intervals of a done part and its remaining effort, joined where they touch. */

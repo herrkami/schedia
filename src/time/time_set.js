@@ -174,6 +174,25 @@ export class TimeSet {
         return this.#args;
     }
 
+    /**
+     * A shift that maps this set onto itself: zero for `always` and `never`,
+     * a week for weekly sets (in wall-clock time, so DST moves it by the
+     * offset change); null with explicit Intervals.
+     * @returns {Temporal.Duration | null}
+     */
+    get period() {
+        if (this.#op === 'intervals') return null;
+        if (this.#op === 'weekly') return Temporal.Duration.from({ days: 7 });
+        let longest = new Temporal.Duration();
+        for (const arg of this.#args) {
+            const period = arg.period;
+            if (!period) return null;
+            if (Temporal.Duration.compare(period, longest) > 0)
+                longest = period;
+        }
+        return longest;
+    }
+
     static always = new TimeSet('always');
     static never = new TimeSet('never');
 

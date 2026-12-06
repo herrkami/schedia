@@ -1,6 +1,13 @@
-import { Temporal, add, isExactDuration } from '../time/temporal_utils.js';
+import {
+    Temporal,
+    add,
+    addNanoseconds,
+    durationNanoseconds,
+    exactDuration,
+    isExactDuration,
+} from '../time/temporal_utils.js';
+import { takeAfter, takeBefore } from './availability.js';
 import { describeLimit, isFixed, shiftByGap } from './limits.js';
-import { takeAfter, takeBefore } from './placement.js';
 import { SEARCH_LIMIT_YEARS, latestOf } from './propagators.js';
 
 const isPlaceableEffort = (effort) =>
@@ -20,7 +27,15 @@ function effortStart(state, end, effort) {
     return taken && (taken[0]?.start ?? end);
 }
 
-const direction = (limit) => (limit.side === 'after' ? 1 : -1);
+/** The `direction` of `shiftByGap` that applies an anchor's gap. */
+const gapDirection = (limit) => (limit.side === 'after' ? 1 : -1);
+
+const carriedCause = (source) => source.latestCause;
+
+const DAY_NANOSECONDS = 24n * 3600n * 1_000_000_000n;
+// Bounds the iterations of one cycle on its own; a cycle still dropping after
+// them counts as a conflict.
+const MAX_CYCLE_STEPS = 10_000;
 
 /**
  * One edge of a PlannedSlot with its window sides. `latestRules` pull its
@@ -35,6 +50,9 @@ const edgeNode = (entry, planned, name) => ({
     earliestCause: null,
     latestRules: [],
 });
+
+const gapTimeSet = (state, limit) =>
+    limit.gapIn ? (state.timeSets.get(limit.gapIn) ?? null) : null;
 
 /** The edge nodes of the ordered entries, in anchor order, start before end. */
 function edgeGraph(state, order) {
@@ -67,26 +85,28 @@ function edgeGraph(state, order) {
                 limit,
                 holder: node,
                 list: 'latest',
+                timeSet: isFixed(limit) ? null : gapTimeSet(state, limit),
                 resolve: isFixed(limit)
                     ? () => limit
                     : (latest) =>
-                          shiftByGap(latest, limit, state, direction(limit)),
+                          shiftByGap(latest, limit, state, gapDirection(limit)),
                 cause: () => ({ limit }),
             });
         }
-        const carried = (source) => source.latestCause;
         if (node.name === 'start')
             node.latestRules.push({
                 source: node.end,
+                timeSet: state.availability,
                 resolve: (latest) =>
                     effortStart(state, latest, node.planned.effort),
-                cause: carried,
+                cause: carriedCause,
             });
         else if (node.nextStart)
             node.latestRules.push({
                 source: node.nextStart,
+                timeSet: null,
                 resolve: (latest) => latest,
-                cause: carried,
+                cause: carriedCause,
             });
     }
     for (const node of nodes) {
@@ -98,8 +118,9 @@ function edgeGraph(state, order) {
                 limit,
                 holder: node,
                 list: 'earliest',
+                timeSet: gapTimeSet(state, limit),
                 resolve: (latest) =>
-                    shiftByGap(latest, limit, state, -direction(limit)),
+                    shiftByGap(latest, limit, state, -gapDirection(limit)),
                 cause: () => ({ id: node.entry.id, edge: node.name }),
             });
         }
@@ -119,7 +140,7 @@ function earliestPass(state, { nodes, anchorEdge }) {
             const anchored = anchorEdge(limit)?.earliest;
             const value =
                 anchored &&
-                shiftByGap(anchored, limit, state, direction(limit));
+                shiftByGap(anchored, limit, state, gapDirection(limit));
             return { value, cause: { limit } };
         });
         const inner = node.name === 'start' ? node.previousEnd : node.start;
@@ -166,11 +187,15 @@ function bestLatest(node, droppedLimits) {
     return best;
 }
 
-/** The rules of the cycle that `node`'s keeps-dropping latest descends from. */
+/**
+ * The rules of the cycle that `node`'s keeps-dropping latest descends from,
+ * the first one's source being the last one's target.
+ * @returns {object[] | undefined} undefined if the rules lead to no cycle
+ */
 function cycleBehind(node, nodeCount) {
     for (let step = 0; step < nodeCount; step++) {
         node = node.latestRule?.source;
-        if (!node) return [];
+        if (!node) return undefined;
     }
     const rules = [];
     let current = node;
@@ -182,21 +207,65 @@ function cycleBehind(node, nodeCount) {
 }
 
 /**
+ * How far a cycle's latest may drop on its own before it is a conflict: one
+ * period of its TimeSets plus a day for DST, nothing for calendar time only,
+ * SEARCH_LIMIT_YEARS for a TimeSet without a period.
+ */
+function cycleFloor(state, cycle, latest) {
+    let longest = 0n;
+    for (const { timeSet } of cycle) {
+        if (!timeSet) continue;
+        const period = timeSet.period;
+        if (!period)
+            return add(latest, -SEARCH_LIMIT_YEARS, 'year', state.timeZone);
+        const nanoseconds = durationNanoseconds(exactDuration(period));
+        if (nanoseconds > longest) longest = nanoseconds;
+    }
+    const margin = longest > 0n ? DAY_NANOSECONDS : 0n;
+    return addNanoseconds(latest, -(longest + margin));
+}
+
+/**
+ * The latest a cycle settles at when its rules are applied on their own from
+ * its first source's latest, or undefined if it keeps dropping. With periodic
+ * TimeSets a cycle that settles does so within one period, as its rules then
+ * commute with a shift by that period.
+ */
+function settledLatest(state, cycle) {
+    let latest = cycle[0].source.latest;
+    const floor = cycleFloor(state, cycle, latest);
+    for (let step = 0; step < MAX_CYCLE_STEPS; step++) {
+        const next = cycle.reduce(
+            (value, rule) => value && rule.resolve(value),
+            latest,
+        );
+        if (!next || Temporal.Instant.compare(next, latest) >= 0) return latest;
+        if (Temporal.Instant.compare(next, floor) < 0) return undefined;
+        latest = next;
+    }
+    return undefined;
+}
+
+/**
  * Applies the pulling rules in sweeps until no latest drops. A latest that
- * drops more often than there are edges + 1 lies behind a conflict cycle.
+ * drops more often than there are edges + 1 lies behind a cycle; the cycle
+ * is a conflict unless it settles on its own, then its latest is set to
+ * where it settles and the counting starts over. After as many settled
+ * cycles as there are edges, the next counts as a conflict.
  * @returns {object[] | undefined} the rules of a conflict cycle
  */
-function latestPass(nodes, horizon, droppedLimits) {
+function latestPass(state, nodes, horizon, droppedLimits) {
     for (const node of nodes) {
         Object.assign(node, {
             latest: horizon,
             latestCause: null,
             latestFromHorizon: true,
             latestRule: null,
-            latestUpdates: 0,
+            latestDrops: 0,
         });
     }
-    const updateCap = nodes.length + 1;
+    const dropCap = nodes.length + 1;
+    let settledCycles = 0;
     const reversed = nodes.toReversed();
     for (let changed = true; changed;) {
         changed = false;
@@ -204,7 +273,7 @@ function latestPass(nodes, horizon, droppedLimits) {
             const best = bestLatest(node, droppedLimits);
             if (!best) continue;
             if (
-                node.latestUpdates > 0 &&
+                node.latestRule &&
                 Temporal.Instant.compare(best.value, node.latest) >= 0
             )
                 continue;
@@ -213,10 +282,17 @@ function latestPass(nodes, horizon, droppedLimits) {
             node.latestCause = rule.cause(rule.source);
             node.latestFromHorizon = rule.source?.latestFromHorizon ?? false;
             node.latestRule = rule;
-            node.latestUpdates++;
+            node.latestDrops++;
             changed = true;
-            if (node.latestUpdates > updateCap)
-                return cycleBehind(node, nodes.length);
+            if (node.latestDrops <= dropCap) continue;
+            const cycle = cycleBehind(node, nodes.length);
+            if (!cycle) return undefined;
+            const settled =
+                settledCycles < nodes.length && settledLatest(state, cycle);
+            if (!settled) return cycle;
+            settledCycles++;
+            cycle[0].source.latest = settled;
+            for (const each of nodes) each.latestDrops = 0;
         }
     }
     return undefined;
@@ -248,8 +324,9 @@ const sideOf = (node) => {
 };
 
 /**
- * The window of every PlannedSlot of the ordered entries of `sequence`
- * (`state.order()`): an earliest pass with the pushing rules, then latest
+ * The window of every PlannedSlot of the entries in `sequence.order`, with
+ * `sequence` from `state.order()`; cycle members and blocked entries get
+ * none. An earliest pass with the pushing rules, then latest
  * passes with the pulling rules until no conflict cycle remains. Conflict
  * policy A: the `latest` anchors of a conflict cycle are dropped.
  * @returns {{ windows: Map<string, { start: object, end: object }>, droppedLimits: Set<object>, problems: object[] }}
@@ -262,7 +339,7 @@ export function computeWindows(state, sequence) {
     const problems = [];
     const horizon = horizonOf(state, nodes);
     while (horizon) {
-        const cycle = latestPass(nodes, horizon, droppedLimits);
+        const cycle = latestPass(state, nodes, horizon, droppedLimits);
         if (!cycle) break;
         problems.push(conflictProblem(state, cycle));
         const dropping = cycle.filter((rule) => rule.list === 'latest');

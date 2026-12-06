@@ -6,6 +6,24 @@ import { computeWindows } from '../../src/core/windows.js';
 
 const at = (iso) => Temporal.Instant.from(iso);
 const day = (md) => at(`2026-${md}T00:00:00Z`);
+const office = TimeSet.weekly(
+    Object.fromEntries(
+        ['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [
+            d,
+            [['09:00', '17:00']],
+        ]),
+    ),
+    'UTC',
+);
+const officeOptions = {
+    availability: office,
+    timeSets: new Map([['office', office]]),
+};
+const inOffice = (limit, gap) => ({
+    ...limit,
+    gap: Temporal.Duration.from(gap),
+    gapIn: 'office',
+});
 
 const anchor = (ref, edge, gap = 'PT0S', side = 'after') => ({
     ref,
@@ -140,15 +158,6 @@ describe('computeWindows', () => {
     });
 
     test('measures effort in availability', () => {
-        const office = TimeSet.weekly(
-            Object.fromEntries(
-                ['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [
-                    d,
-                    [['09:00', '17:00']],
-                ]),
-            ),
-            'UTC',
-        );
         const { windows } = windowsOf(
             [
                 entry('A', {
@@ -156,7 +165,7 @@ describe('computeWindows', () => {
                     effort: 'PT16H',
                 }),
             ],
-            { availability: office },
+            officeOptions,
         );
         expect(windows.get('A#0').end.earliest).toEqual(
             at('2026-03-09T17:00:00Z'),
@@ -194,6 +203,95 @@ describe('computeWindows', () => {
             expect(windows.get('D#0').start.earliest).toEqual(day('03-03'));
             expect(windows.get('D#0').end.latest).toBeNull();
         });
+    });
+
+    test('a before anchor in latest subtracts its gap', () => {
+        const { windows } = windowsOf([
+            entry('A', {
+                start: { earliest: [day('03-02')] },
+                end: { latest: [day('03-03')] },
+            }),
+            entry('B', {
+                start: {
+                    earliest: [day('03-01')],
+                    latest: [endOf('A', 'P1D', 'before')],
+                },
+            }),
+        ]);
+        expect(windows.get('B#0').start.latest).toEqual(day('03-02'));
+    });
+
+    test('a before anchor in earliest pulls its anchor edge by the gap', () => {
+        const { windows } = windowsOf([
+            entry('A', { start: { earliest: [day('03-02')] } }),
+            entry('B', {
+                start: { earliest: [endOf('A', 'P1D', 'before')] },
+                end: { latest: [day('03-05')] },
+            }),
+        ]);
+        expect(windows.get('A#0').end.latest).toEqual(day('03-05'));
+    });
+
+    test('measures a gap in its TimeSet in both passes', () => {
+        const { windows } = windowsOf(
+            [
+                entry('A', {
+                    start: { earliest: [at('2026-03-06T09:00:00Z')] },
+                    effort: 'PT8H',
+                }),
+                entry('B', {
+                    start: { earliest: [inOffice(endOf('A'), 'PT8H')] },
+                    end: { latest: [at('2026-03-10T17:00:00Z')] },
+                    effort: 'PT8H',
+                }),
+            ],
+            { timeSets: officeOptions.timeSets },
+        );
+        expect(windows.get('B#0').start.earliest).toEqual(
+            at('2026-03-09T17:00:00Z'),
+        );
+        expect(windows.get('A#0').end.latest).toEqual(
+            at('2026-03-09T09:00:00Z'),
+        );
+    });
+
+    test('a cycle that settles with availability is no conflict', () => {
+        const { problems, droppedLimits } = windowsOf(
+            [
+                entry('A', {
+                    start: { earliest: [at('2026-03-02T09:30:00Z')] },
+                    effort: 'PT8H',
+                }),
+                entry('E', {
+                    start: { earliest: [inOffice(endOf('A'), 'PT3H')] },
+                    end: { latest: [endOf('A', 'PT120H')] },
+                    effort: 'PT24H',
+                }),
+            ],
+            officeOptions,
+        );
+        expect(problems).toEqual([]);
+        expect(droppedLimits.size).toBe(0);
+    });
+
+    test('a conflict cycle shows with effort in availability', () => {
+        const translateLatest = endOf('A', 'P2D');
+        const { problems, droppedLimits } = windowsOf(
+            [
+                entry('A', {
+                    start: { earliest: [at('2026-03-02T09:00:00Z')] },
+                    effort: 'PT8H',
+                }),
+                entry('D', {
+                    start: { earliest: [endOf('A')] },
+                    end: { latest: [translateLatest] },
+                    effort: 'PT24H',
+                }),
+            ],
+            officeOptions,
+        );
+        expect(problems.map(({ code }) => code)).toEqual(['conflict']);
+        expect([...droppedLimits]).toEqual([translateLatest]);
     });
 
     test('a fixed latest before the earliest is no conflict', () => {

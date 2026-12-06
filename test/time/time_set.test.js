@@ -455,3 +455,24 @@ describe('TimeSet.takeBefore', () => {
         ).toEqual([{ start: first.start, end }]);
     });
 });
+
+describe('TimeSet.period', () => {
+    const weekdays = TimeSet.weekly({ mon: [['09:00', '17:00']] }, 'UTC');
+
+    test('is zero for always and never, a week for weekly sets', () => {
+        expect(TimeSet.always.period.sign).toBe(0);
+        expect(TimeSet.never.period.sign).toBe(0);
+        expect(weekdays.period.total('hours')).toBe(168);
+        expect(
+            weekdays
+                .union(TimeSet.always)
+                .difference(weekdays)
+                .period.total('hours'),
+        ).toBe(168);
+    });
+
+    test('is null with explicit Intervals', () => {
+        expect(A.period).toBeNull();
+        expect(weekdays.difference(A).period).toBeNull();
+    });
+});
