@@ -36,6 +36,11 @@
                 max-width: 70ch;
             }
 
+            .problems {
+                margin: 0.5rem 0 0;
+                font-size: 0.85rem;
+            }
+
             .chart {
                 border: 1px dotted currentColor;
                 border-radius: 4px;
@@ -165,10 +170,10 @@
                             },
                             {
                                 id: 'D',
-                                name: 'Translate (late)',
+                                name: 'Translate',
                                 start: { earliest: 'A.end' },
                                 end: { latest: '2d after A.end' },
-                                effort: '3d',
+                                effort: '4d',
                             },
                             {
                                 id: 'M',
@@ -183,20 +188,20 @@
                 {
                     id: 'progress',
                     title: 'Progress and now',
-                    text: 'The now line splits the effort: the done effort stays where it was, the remaining effort lies after now. A task that has not started, although its earliest start has passed, starts at now.',
+                    text: 'Progress splits the effort into done and remaining effort; nothing moves to now. Remaining effort that lies before the now line is overdue: it is shaded from the end of the done part to now and labelled (for example "2d overdue"), and the chart reports it as a problem.',
                     stateSpec: {
                         entries: [
                             {
                                 id: 'half',
                                 name: 'Half done',
-                                start: { earliest: day(-2) },
+                                start: { earliest: day(-1) },
                                 effort: '4d',
-                                progress: 50,
+                                progress: 25,
                             },
                             {
                                 id: 'late-start',
                                 name: 'Not started',
-                                start: { earliest: day(-2) },
+                                start: { earliest: day(-1) },
                                 effort: '2d',
                             },
                             {
@@ -210,6 +215,52 @@
                         ],
                     },
                     options: {},
+                },
+                {
+                    id: 'conflict',
+                    title: 'Conflict',
+                    text: 'Translate starts after Draft ends, must end 2d after Draft ends and needs 4d, so its limits cannot all hold. Earliest limits win: Translate is late against its latest end, Draft is not affected, and the chart reports the conflict and the miss below.',
+                    stateSpec: {
+                        entries: [
+                            {
+                                id: 'draft',
+                                name: 'Draft',
+                                start: { earliest: day(1) },
+                                effort: '2d',
+                            },
+                            {
+                                id: 'translate',
+                                name: 'Translate',
+                                start: { earliest: 'draft.end' },
+                                end: { latest: '2d after draft.end' },
+                                effort: '4d',
+                            },
+                        ],
+                    },
+                    options: {},
+                },
+                {
+                    id: 'overdue-effort',
+                    title: 'Overdue effort',
+                    text: 'Here now is set (the option `now`) six days ahead. Setup is half done and its remaining effort is scheduled right after the done part, so the part before now is overdue effort, shaded and labelled. Record progress or move the task later to clear it.',
+                    stateSpec: {
+                        entries: [
+                            {
+                                id: 'setup',
+                                name: 'Setup',
+                                start: { earliest: day(-1) },
+                                effort: '8d',
+                                progress: 50,
+                            },
+                            {
+                                id: 'rollout',
+                                name: 'Rollout',
+                                start: { earliest: 'setup.end' },
+                                effort: '1d',
+                            },
+                        ],
+                    },
+                    options: { now: day(6), scroll_to: day(-1) },
                 },
                 {
                     id: 'dragging',
@@ -244,15 +295,26 @@
             const container = document.getElementById('sections');
             for (const { id, title, text, stateSpec, options } of sections) {
                 const section = document.createElement('section');
-                section.innerHTML = `<h2></h2><p></p><div class="chart" id="${id}"></div>`;
+                section.innerHTML = `<h2></h2><p></p><div class="chart" id="${id}"></div><ul class="problems"></ul>`;
                 section.querySelector('h2').textContent = title;
                 section.querySelector('p').textContent = text;
                 container.append(section);
                 const gantt = new Gantt(
                     section.querySelector('.chart'),
-                    stateSpec,
+                    { entries: [] },
                     options,
                 );
+                const list = section.querySelector('.problems');
+                const showProblems = (problems) =>
+                    list.replaceChildren(
+                        ...problems.map((problem) => {
+                            const item = document.createElement('li');
+                            item.textContent = `${problem.code}: ${problem.message}`;
+                            return item;
+                        }),
+                    );
+                gantt.on('change', ({ problems }) => showProblems(problems));
+                showProblems(gantt.setState(stateSpec).problems);
                 gantt.on('reject', ({ rejection }) =>
                     console.warn(rejection.message),
                 );

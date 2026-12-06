@@ -249,6 +249,7 @@ The direction is agreed; each step is decided in its own design. Built in four s
 3. Done: references and constraint propagation. Design: [specs/2026-12-05-propagation-design.md](specs/2026-12-05-propagation-design.md). The step 2 design's non-goal "the Scheduler placing only the remaining effort after progress (step 3)" moved to step 4, then to the refinement step (see "Only remaining effort is placed from now on").
 4. Paused: contexts with capacity, and placement. The chart is usable as it is; the missing features should come from using it, so a refinement step came first.
 5. Done: refinement: now, remaining effort, sequential PlannedSlots, labelled marks, interactive dragging, scroll range, DOM tests, demo. Design: [specs/2026-12-06-refinement-design.md](specs/2026-12-06-refinement-design.md). The Terms of steps 1–3 hold.
+6. Done (project 1 of the range model): limits and windows. Design: [specs/2026-12-06-windows-design.md](specs/2026-12-06-windows-design.md). Projects 2 (editing and visuals) and 3 (preferences and policies) follow.
 
 - **Temporal only inside.** Readable values (`'2d'`, date-only) are converted by the spec layer, in both directions; engines never see strings.
 - **Entries with PlannedSlots and ScheduledSlots, split by writer.** An entry is one chart row. `planned` (user via Planner only): PlannedSlots with effort, `from` / `until`, constraints, preferences. `scheduled` (Scheduler only): ScheduledSlots (`start`, `end`), each pointing to its PlannedSlot. The renderer reads `scheduled` and turns drags into `planned` edits. An entry crossing unavailable time gets several ScheduledSlots; the renderer draws the gaps.
@@ -348,12 +349,16 @@ The library's CSS is not wrapped in `@layer`.
 
 ### The side decides: `from` is the earliest start, `until` the latest end
 
+- Status: superseded by edge limits (`start` / `end` with `earliest` / `latest`); see "Edges and sides name the limits".
+
 Every bound in `from` bounds the start from below, every bound in `until` the end from above, whether it is a fixed time or a reference. A task with a `from` is placed as early as possible, a task with only an `until` as late as possible; a group spans exactly its bounds.
 
 - Why: one rule for fixed times and references; an entry with references on both sides still has one position.
 - Rejected: the bound's type decides (a reference positions, a fixed time only bounds; the earlier notes): an entry with references on both sides gets two positions.
 
 ### Offsets are elapsed time
+
+- Status: superseded by gaps (see "Gaps instead of offsets"); a gap without `in` is still elapsed time.
 
 `'A.end + 2d'` is 48 h after A's end, also across a weekend. Offsets are added with `addNanoseconds(instant, durationNanoseconds(offset))`. An offset in months or years is `invalid-spec` in the spec and `non-exact-offset` (bound unusable) for one built in code.
 
@@ -362,12 +367,16 @@ Every bound in `from` bounds the start from below, every bound in `until` the en
 
 ### Entry ids are restricted; blanks around the offset sign are required
 
+- Status: the id restriction stands; the offset syntax is superseded by anchor strings (`'1d after design.end'`).
+
 Ids match `/^[A-Za-z0-9_-]+$/`; a reference is `<id>[.start|.end][ (+|-) <duration>]`. `A-2d` is the id `A-2d`, `A - 2d` an offset.
 
 - Why: ids without blanks or dots make the split unambiguous while keeping hyphenated slugs and UUIDs valid. The demo's `'Task 0'` ids became `task-0`.
 - Rejected: free-form ids with quoting in references (a grammar nobody writes by hand); signs without blanks (`A-2d` would be ambiguous with hyphenated ids); object-only references in the spec (unreadable).
 
 ### Three phases; no phase feeds an earlier one
+
+- Status: superseded by windows and placement ("Window passes", "Placement inside the window"); the propagator functions moved to `windows.js` and `limits.js`.
 
 The Scheduler runs a forward pass (earliest start, own latest end, a first placement), a backward pass (latest end from dependents, latest start) and a final placement, each once over the reference order. The rules are functions in `core/propagators.js`. An `until` reference to an entry placed as late as possible resolves, in the forward pass, against its position from its own `until` only.
 
@@ -385,12 +394,16 @@ Every loop in `schedule()` runs over a finite list (entries in reference order, 
 
 ### A group passes its dependents' limits through to its children
 
+- Status: superseded; a group is a lock on edges of other entries and has no rule of its own.
+
 A group passes on to the targets of its `until` references (minus their offsets) the earliest of its fixed `until` bounds and its dependents' limits, so a dependent's limit on group P reaches C. It does not pass its resolved `until` references, and its `from` references impose nothing. A group's slack is `null`.
 
 - Why: a group follows its children; its resolved `until` references are the children's own ends, and passing them back would make every child critical.
 - Rejected: giving groups their own slack (derived from children, it would repeat theirs); passing every `until` bound (every child critical).
 
 ### A `.start` reference imposes no latest end on a group
+
+- Status: superseded with the three phases.
 
 A dependent's `from: P.start` limits a task's or milestone's first PlannedSlot (it must start by then), but not a group's: a group's latest end is passed to its children, and a limit on its start says nothing about its end.
 
@@ -399,11 +412,15 @@ A dependent's `from: P.start` limits a task's or milestone's first PlannedSlot (
 
 ### The Scheduler's final placement re-resolves a group's `until`
 
+- Status: superseded; placement resolves a group's limits against scheduled edges ("Placement inside the window").
+
 Phase 3 places a group between its re-resolved `from` and `until` bounds, so it follows a child that the final placement moved earlier. Tasks and milestones with `from` keep the `until` resolved in phase 1 for `late`, as the spec rules.
 
 - Rejected: the phase-1 own latest end for groups too (the group would end after its moved child).
 
 ### Bound problems come from phase 1
+
+- Status: superseded; anchor problems come from `anchorProblems` in `scheduler.js`, placement problems from placement.
 
 Bound problems (`unknown-ref`, `non-exact-offset`) come from phase 1, where each bound resolves once; placement problems (`missing-bound`, `late`, ...) from phase 3 only. A reference offset in months or years (built in code; the spec rejects it) makes its bound unusable. An entry that is not placed gets `latestEnd` and `slack` `null`.
 
@@ -412,6 +429,8 @@ Bound problems (`unknown-ref`, `non-exact-offset`) come from phase 1, where each
 
 ### No fallback to placement as late as possible when `from` is unusable
 
+- Status: superseded; the placing side follows the limits present (`missing-limit` when none).
+
 An entry with `from` bounds of which none resolves (unknown, cyclic, non-exact offset) gets `missing-bound` and is not placed; the same for `until` on an entry without `from`.
 
 - Why: placing a `from`-anchored entry as late as possible would silently change what the user asked for; a missing bar with a problem is honest.
@@ -419,11 +438,15 @@ An entry with `from` bounds of which none resolves (unknown, cyclic, non-exact o
 
 ### A limit that moves with its target does not limit it
 
+- Status: superseded by conflict cycles and policy A ("Conflict policy A"), the cleaner model rejected here.
+
 D with `from: A.end`, `until: A.end + 2d` and 3d of effort can never meet its `until`, whatever A does: the limit D would pass back to A moves with A's end. Passing it on anyway marked A late "for D", with a hover text suggesting to move A earlier, which cannot help. So each limit carries the entries it moves with (those its `until` references and, transitively, the entries they follow through `from` references), and phase 2 imposes no limit on an entry it moves with. The miss stays D's own `late` problem. A limit passed along a chain still reaches entries in between that do not move it (C in A → C → D).
 
 Rejected: difference constraints over all bounds (a simple temporal network), which would find such contradictions as negative cycles and blame them exactly. It is the cleaner model, but belongs to the arbitration policies step, which revisits how bounds interact.
 
 ### Only remaining effort is placed from now on
+
+- Status: superseded by "Now is not a limit yet": nothing moves to now; remaining effort before now is flagged as overdue effort.
 
 `progress` splits an entry's effort into done effort, consumed in PlannedSlot order, and remaining effort; the Scheduler places the remaining effort no earlier than now (`State#now`, the clock when `null`). This replaces the step 3 decision to leave it to step 4.
 
@@ -451,6 +474,8 @@ Arrows, the overdue shade and the label after the bar use the diamond's box (hal
 - Why: both stay one `rect`, so Bar's position updates and drag preview keep working unchanged.
 
 ### Overdue time is shaded in the bar, not marked with `!`
+
+- Status: renamed; the mark is called late ("Overdue renamed late") and starts at the earlier of the window's latest end and the missed own limit ("The late mark").
 
 A bar that ends after its `latestEnd` is shaded from `latestEnd` to its end, with a line at `latestEnd`; a milestone gets the band up to its instant. While dragging, the line stays and the shade follows the bar's end.
 
@@ -564,3 +589,67 @@ The late mark starts at the earlier of the window's `end.latest` (when the last 
 
 - Why: `changed` keeps one meaning, entries whose schedule changed.
 - Rejected: all ids in `changed` (it would mean two things and consumers would get spurious move handling); a dedicated `now` event (can be added if a second consumer appears).
+
+### Edges and sides name the limits
+
+An entry has `start` and `end`; each takes `earliest` and/or `latest` (one limit or a list) or `at` (a lock: both the same). A limit is a time or an anchor `{ after | before: '<id>.start|end', gap? }`, with string forms `'design.end'`, `'1d after design.end'`.
+
+- Why: the field names say which edge is limited and from which side, with no vocabulary to learn (bound, reference, offset), and the same fields serve tasks, milestones and groups. A bare id keeps the usual meaning: after the other entry's end, before the other entry's start.
+- Rejected: keeping `from` / `until` and adding keys for the other edges (two vocabularies, `from` meaning "earliest start" only by convention); `notBefore` / `notAfter` (the edge stays implicit).
+- Retired: `from`, `until`, `<id>.end + 2d`; no aliases, since backward compatibility is not required. `invalid-spec` names the new fields.
+
+### Gaps instead of offsets
+
+An anchor has a non-negative `gap`, in calendar time or in a named TimeSet (`gap: { duration: '1d', in: 'office' }`), and `after` or `before` says which way it lies. `after A` with `earliest` means E ≥ A + gap, `before A` E ≥ A − gap; with `latest`, E ≤ A + gap and E ≤ A − gap.
+
+- Why: a sign on an offset made `+2d` in an `until` mean the opposite of in a `from`; a word and a non-negative gap read the same everywhere. A gap in a TimeSet is the one way to count working time between two entries.
+- Rejected: signed offsets (the confusion above); preference offsets (a soft gap; belongs to project 3 with `prefer`); gaps in months or years (no fixed length: `non-exact-gap`).
+
+### The window is a computed layer; the entry stores only `scheduled` and `window`
+
+Planned (user), window (computed: earliest and latest of every edge, with causes) and scheduled (a position inside the window) are three layers. The Scheduler writes `scheduled` and `window` and nothing else; slack, critical, late and overdue effort derive from them (`derived.js`).
+
+- Why: one source of truth; the window answers "what can this entry do" for the chart and later for dragging, and any derived value stays consistent with it.
+- Rejected: stored `slack`, `latestEnd` and `latestEndSetBy` fields (three values that must agree with each other and with `scheduled`).
+
+### Monotone propagation until nothing changes
+
+The windows come from rules that only raise an earliest or lower a latest, applied until nothing changes, in both directions (details: "Window passes").
+
+- Why: exact with availability, where effort and gaps in TimeSets are monotone but not linear, and one mechanism replaces the one-way phases and the special cases they needed (`movesWith`, pushing work to now).
+- Rejected: a plain Simple Temporal Network on calendar time (windows would contradict placement wherever availability has gaps); keeping the three phases and adding `start.latest` and `end.earliest` (still one-directional, with a special case per new kind of limit).
+
+### Conflict policy A: earliest limits win, latest limits give way
+
+Limits that leave a window empty are a `conflict`. Policy A decides it: an anchor in a `latest` list never pushes its target later, it only limits the entry that holds it. The Scheduler reports `conflict` (limits named by `describeLimit`), drops the `latest` anchors in the cycle and reruns the pass; the holder is then `late` against each dropped limit. Example: Translate starts after Draft ends, must end 2d after Draft ends and needs 3d; Draft's window is untouched and Translate is late.
+
+- Why: a deadline of a dependent should not move the work it depends on; the user sees the miss on the entry that cannot make it.
+- Rejected for now: flagging all limits equally (no bar is placed predictably); a strength per limit (needs `prefer` and precedence, project 3, where the policy becomes configurable).
+
+### Now is not a limit yet
+
+Now only marks overdue effort (remaining effort scheduled before now, the problem `overdue-effort` and the overdue mark); it does not move or limit anything. Pushing remaining effort to now becomes a policy in project 3.
+
+- Why: placing by limits alone keeps the schedule independent of the clock, so equal specs give equal charts and a new now changes marks, not positions (see "A new now redraws all bars"). This replaces "Only remaining effort is placed from now on".
+- Rejected: keeping the push in placement (a special case that decided conflicts implicitly and made every load depend on the clock).
+
+### Slack is `earlier` and `later`
+
+`slackOf` returns `{ earlier, later }`: the distance from the window's earliest start to the scheduled start and from the scheduled end to the window's latest end. Critical means `later` is zero or negative; the chart draws `later` as `+2d slack`.
+
+- Why: both directions of freedom fall out of the window, and the names say which way the entry can move.
+- Rejected names: float (jargon, and ambiguous between total and free), idle, leeway, room.
+
+### "Overdue" renamed "late"
+
+The shade past a latest limit is `late` (classes, helpers, theme variable `--g-late-color`, problem `late`), and "overdue" is kept for remaining effort before now (`overdue-effort`).
+
+- Why: the problem code was already `late`; "overdue" now names the other, clock-related idea and the two marks must not share a word.
+- Rejected: calling both overdue (the marks mean different things and have different fixes: shorten or move earlier versus record progress or move later).
+
+### The superseded arbitration options
+
+The arbitration-policies design (`specs/2026-12-06-arbitration-policies-design.md`, with its plan) is superseded by the windows design and kept for its option analysis. It proposed Scheduler options (`overdueEffort`: `'pushToNow'` or `'flag'`; `chooseLatestEndBy`; `placeWithoutFrom`) and Planner options (`dragUnstartedBeforeNow`, `dragReferencing`, `resizeKeeps`) on top of the three phases. Not built as options: overdue effort is flagged (the `'flag'` value) without an option, and the rest wait for the policies of project 3 on top of windows.
+
+- Why: the options patched the one-directional phases, and the range model decides conflicts by one named rule (policy A) instead; the overdue-effort part and the rename to late carried over.
+- Rejected: building the options on the old phases first (the work would be thrown away by the window model).
