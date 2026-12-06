@@ -15,6 +15,14 @@ import { scheduledEnd, scheduledStart } from './scheduled.js';
 export const isFixed = (limit) => limit instanceof Temporal.Instant;
 
 /**
+ * An entry with an earliest limit on its first start or its last end; a
+ * task or milestone with one is placed as early as possible.
+ */
+export const hasEarliestLimit = (entry) =>
+    entry.planned[0].start.earliest.length > 0 ||
+    entry.planned.at(-1).end.earliest.length > 0;
+
+/**
  * The anchors in the `lists` of every edge of every PlannedSlot of an
  * entry.
  * @param {('earliest' | 'latest')[]} lists

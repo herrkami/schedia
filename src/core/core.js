@@ -47,20 +47,21 @@ export class Core {
     }
 
     /**
-     * The edit clamped to its limit and the entries it would reschedule,
-     * with their new values. Changes nothing and emits no event.
+     * The edit clamped by `Planner#clamp`, the clamp's cause, and the entries
+     * it would reschedule with their new `scheduled` and `window`. Changes
+     * nothing and emits no event.
+     * @returns {{ granted: true, edit: object, cause: object | null, entries: Map<string, { scheduled: object[], window: object }> } | { granted: false, rejection: object }}
      */
     preview(edit) {
-        // The real State's now, so entries differ only by the edit.
-        const now = this.now();
-        const clamped = this.#planner.clamp(edit, now);
+        const clamped = this.#planner.clamp(edit);
         if (clamped.granted === false) return clamped;
         const copy = this.state.copy();
         const planner = new Planner(copy);
         planner.setSnap(this.#planner.snapDuration);
         const result = planner.apply(clamped.edit);
         if (!result.granted) return result;
-        const { changed } = schedule(copy, now);
+        // The real State's now, so entries differ only by the edit.
+        const { changed } = schedule(copy, this.now());
         const entries = new Map(
             [...changed].map((id) => {
                 const { scheduled, window } = copy.entry(id);

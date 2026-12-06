@@ -287,6 +287,18 @@ describe('dragging previews', () => {
         expect(events).toEqual([]);
     });
 
+    test('a bar dragged before now does not stop there', () => {
+        const { wrapper, xOf, barOf, drag } = mountChain(chain, {
+            now: '2026-03-06',
+        });
+        const grab = xOf('2026-03-02T12:00');
+        const release = drag(barOf('A'), grab, xOf('2026-03-01T12:00'));
+
+        expect(barOf('A').getX()).toBeCloseTo(xOf('2026-03-01T00:00'));
+        expect(wrapper.querySelector('.drag-limit')).toBe(null);
+        release();
+    });
+
     test('the drag limit links to the edge it refers to and marks that bar', () => {
         const { wrapper, xOf, barOf, drag } = mountChain();
         const grab = xOf('2026-03-04T12:00');
@@ -426,7 +438,7 @@ describe('dragging previews', () => {
         expect(wrapper.querySelector('.drag-limit')).not.toBe(null);
 
         gantt.chart.render();
-        expect(gantt.chart.bars._$limit).toBe(null);
+        expect(gantt.chart.bars._$dragCause).toBe(null);
         gantt.chart.$svg.dispatchEvent(pointer('mousemove', grab));
         release();
         expect(events).toEqual([]);

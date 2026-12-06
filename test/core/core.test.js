@@ -599,7 +599,7 @@ describe('Core preview', () => {
             from: at('2026-03-04T00:00Z'),
         });
         expect(preview.granted).toBe(true);
-        expect(preview.limit).toBeNull();
+        expect(preview.cause).toBeNull();
         expect([...preview.entries.keys()].sort()).toEqual(['A', 'B']);
         expect(preview.entries.get('A').scheduled[0].start.toString()).toBe(
             '2026-03-04T00:00:00Z',
@@ -622,9 +622,27 @@ describe('Core preview', () => {
             from: at('2026-03-01T00:00Z'),
         });
         expect(preview.edit.from.toString()).toBe('2026-03-04T00:00:00Z');
-        expect(preview.limit.description).toBe('A.end');
+        expect(preview.cause.limit).toBe(
+            core.state.entry('B').planned[0].start.earliest[1],
+        );
+        expect(preview.cause.instant.toString()).toBe('2026-03-04T00:00:00Z');
         expect(preview.entries.get('B').scheduled[0].start).toEqual(
             at('2026-03-04T00:00Z'),
+        );
+    });
+
+    test('previews a move before now unclamped', () => {
+        const core = new Core({ now: at('2026-03-10T00:00Z') });
+        core.load({ entries: [entry(A)] });
+        const preview = core.preview({
+            type: 'move',
+            id: 'A',
+            from: at('2026-03-03T00:00Z'),
+        });
+        expect(preview.cause).toBeNull();
+        expect(preview.edit.from.toString()).toBe('2026-03-03T00:00:00Z');
+        expect(preview.entries.get('A').scheduled[0].start.toString()).toBe(
+            '2026-03-03T00:00:00Z',
         );
     });
 

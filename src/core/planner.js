@@ -8,10 +8,10 @@ import {
     nanosecondsBetween,
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
-import { effortSplit } from './progress.js';
 import {
     anchorsOf,
     describeLimit,
+    hasEarliestLimit,
     isFixed,
     isUsableGap,
     resolveAnchor,
@@ -82,14 +82,31 @@ function withFixed(limits, instant) {
     return [...rest.slice(0, first), instant, ...rest.slice(first)];
 }
 
+const fixedOf = (limits) => limits.filter(isFixed);
+
+// An edge whose earliest and latest lists hold the same fixed instants.
+function isFixedLock({ earliest, latest }) {
+    const [fixedEarliest, fixedLatest] = [fixedOf(earliest), fixedOf(latest)];
+    return (
+        fixedEarliest.length > 0 &&
+        fixedEarliest.length === fixedLatest.length &&
+        fixedEarliest.every((instant, i) => instant.equals(fixedLatest[i]))
+    );
+}
+
+// `edge` with its fixed earliest limits replaced by `instant`, and its fixed
+// latest ones too if the edge is a lock.
+function withFixedEarliest(edge, instant) {
+    const moved = { ...edge, earliest: withFixed(edge.earliest, instant) };
+    if (isFixedLock(edge)) moved.latest = withFixed(edge.latest, instant);
+    return moved;
+}
+
 const withoutAnchorsTo = (edge, id) => {
     const kept = (limits) =>
         limits.filter((limit) => isFixed(limit) || limit.ref !== id);
     return { earliest: kept(edge.earliest), latest: kept(edge.latest) };
 };
-
-const hasDoneEffort = (entry) =>
-    [...effortSplit(entry).values()].some(({ done }) => done.sign > 0);
 
 const withLatestEnd = (planned, instant) => ({
     ...planned,
@@ -143,18 +160,17 @@ export class Planner {
     }
 
     /**
-     * The edit with the start of a `move` or `resize` raised to its limit and
-     * a resize kept at least one snap step long; instants come snapped. The
-     * limit is the latest `start.earliest` anchor and, for a task with no
-     * done effort, now. Rejections that clamping cannot avoid come from
-     * `apply`.
-     * @returns {{ edit: object, limit: { instant: Temporal.Instant, description: string, anchor: object | null } | null } | { granted: false, rejection: object }}
+     * The edit with the start of a `move` or `resize` raised to the latest
+     * resolved anchor in the first start's `earliest` list, its cause, and a
+     * resize kept at least one snap step long; instants come snapped. Now
+     * stops nothing. Rejections that clamping cannot avoid come from `apply`.
+     * @returns {{ edit: object, cause: { instant: Temporal.Instant, limit: object } | null } | { granted: false, rejection: object }}
      */
-    clamp(edit, now) {
+    clamp(edit) {
         const invalid = this.#invalid(edit);
         if (invalid) return invalid;
         if (edit.type !== 'move' && edit.type !== 'resize') {
-            return { edit, limit: null };
+            return { edit, cause: null };
         }
         const entry = this.state.entry(edit.id);
         const span =
@@ -167,14 +183,14 @@ export class Planner {
             if (Temporal.Instant.compare(clamped.from, latestStart) > 0)
                 clamped.from = latestStart;
         }
-        let limit = null;
-        const startLimit = clamped.from && this.#startLimit(entry, now);
+        let cause = null;
+        const latestAnchor = clamped.from && this.#latestAnchor(entry);
         if (
-            startLimit &&
-            Temporal.Instant.compare(clamped.from, startLimit.instant) < 0
+            latestAnchor &&
+            Temporal.Instant.compare(clamped.from, latestAnchor.instant) < 0
         ) {
-            limit = startLimit;
-            clamped.from = this.#snapNotBefore(startLimit.instant);
+            cause = latestAnchor;
+            clamped.from = this.#snapNotBefore(latestAnchor.instant);
         }
         const start = clamped.from ?? span?.start;
         if (clamped.end && start) {
@@ -182,41 +198,35 @@ export class Planner {
             if (Temporal.Instant.compare(clamped.end, earliestEnd) < 0)
                 clamped.end = earliestEnd;
         }
-        return { edit: clamped, limit };
+        return { edit: clamped, cause };
     }
 
-    // The latest of the `start.earliest` anchors and, for a task with no
-    // done effort, now; an anchor wins a tie.
-    #startLimit(entry, now) {
-        const limits = this.#anchorInstants(entry).map(
-            ({ anchor, instant }) => ({
-                instant,
-                description: describeLimit(anchor, this.state.timeZone),
-                anchor,
-            }),
-        );
-        if (entry.kind === 'task' && !hasDoneEffort(entry))
-            limits.push({ instant: now, description: 'now', anchor: null });
-        return limits.reduce(
-            (latest, limit) =>
+    /** @returns {{ instant: Temporal.Instant, limit: object } | null} the first on a tie */
+    #latestAnchor(entry) {
+        return this.#resolvedAnchors(entry).reduce(
+            (latest, anchor) =>
                 !latest ||
-                Temporal.Instant.compare(limit.instant, latest.instant) > 0
-                    ? limit
+                Temporal.Instant.compare(anchor.instant, latest.instant) > 0
+                    ? anchor
                     : latest,
             null,
         );
     }
 
-    /** @returns {{ anchor: object, instant: Temporal.Instant }[]} */
-    #anchorInstants(entry) {
-        const instants = [];
-        for (const anchor of entry.planned[0]?.start.earliest ?? []) {
-            if (isFixed(anchor) || !isUsableGap(anchor, this.state)) continue;
-            const target = this.state.entry(anchor.ref);
-            const instant = target && resolveAnchor(target, anchor, this.state);
-            if (instant) instants.push({ anchor, instant });
+    /**
+     * The anchors in the first start's `earliest` list with the instants
+     * they resolve to; unresolved ones are left out.
+     * @returns {{ instant: Temporal.Instant, limit: object }[]}
+     */
+    #resolvedAnchors(entry) {
+        const anchors = [];
+        for (const limit of entry.planned[0]?.start.earliest ?? []) {
+            if (isFixed(limit) || !isUsableGap(limit, this.state)) continue;
+            const target = this.state.entry(limit.ref);
+            const instant = target && resolveAnchor(target, limit, this.state);
+            if (instant) anchors.push({ instant, limit });
         }
-        return instants;
+        return anchors;
     }
 
     // One snap step later (direction 1) or earlier (-1).
@@ -354,9 +364,9 @@ export class Planner {
         return { granted: true, changed };
     }
 
-    // `start` is snapped. A group follows its children; a milestone or an
-    // entry placed as late as possible is moved through its fixed
-    // `end.latest`.
+    // `start` is snapped. A group follows its children; an entry without
+    // earliest limits, placed as late as possible, is moved through its
+    // fixed `end.latest`.
     #move(entry, start) {
         const { id } = entry;
         if (entry.kind === 'group') {
@@ -364,9 +374,8 @@ export class Planner {
                 id,
             ]);
         }
+        if (hasEarliestLimit(entry)) return this.#reposition(entry, start);
         const [firstPlanned] = entry.planned;
-        if (firstPlanned.start.earliest.length > 0)
-            return this.#reposition(entry, start);
         let end = start;
         if (entry.kind === 'task') {
             const span = plannedSpan(entry, firstPlanned.id);
@@ -392,22 +401,19 @@ export class Planner {
     #reposition(entry, start, effort) {
         const { id } = entry;
         const [firstPlanned] = entry.planned;
-        for (const { anchor, instant } of this.#anchorInstants(entry)) {
+        for (const { instant, limit } of this.#resolvedAnchors(entry)) {
             if (Temporal.Instant.compare(start, instant) < 0) {
                 return reject(
                     'before-anchor',
-                    `${id} cannot start before ${describeLimit(anchor, this.state.timeZone)}`,
-                    [id, anchor.ref],
+                    `${id} cannot start before ${describeLimit(limit, this.state.timeZone)}`,
+                    [id, limit.ref],
                 );
             }
         }
         this.state.replace(
             withFirstPlanned(entry, {
                 ...firstPlanned,
-                start: {
-                    ...firstPlanned.start,
-                    earliest: withFixed(firstPlanned.start.earliest, start),
-                },
+                start: withFixedEarliest(firstPlanned.start, start),
                 effort: effort ?? firstPlanned.effort,
             }),
         );
@@ -417,9 +423,9 @@ export class Planner {
     // Changes planned[0]'s effort by the available time each dragged edge
     // travels, not by the span: a started task's span may hold a gap before
     // now. Without a span, the effort is the available time between the
-    // edges. The given instants are snapped. An entry placed as late as
-    // possible keeps no `start.earliest` and takes a new end as its fixed
-    // `end.latest`.
+    // edges. The given instants are snapped. An entry without earliest
+    // limits, placed as late as possible, gets none and takes a new end as
+    // its fixed `end.latest`.
     #resize(entry, { id, from, end }) {
         if (entry.kind !== 'task') {
             return reject(
@@ -449,7 +455,7 @@ export class Planner {
               )
             : this.state.availability.measure(newStart, newEnd);
         if (effort.sign <= 0) return this.#nonPositive(id);
-        if (firstPlanned.start.earliest.length === 0) {
+        if (!hasEarliestLimit(entry)) {
             const resized = { ...firstPlanned, effort };
             this.state.replace(
                 withFirstPlanned(

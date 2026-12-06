@@ -56,7 +56,7 @@ export default class Bars {
         this._dragState = null;
         // Ids of the bars drawn from the current preview.
         this._previewed = new Set();
-        this._$limit = null;
+        this._$dragCause = null;
     }
 
     /**
@@ -115,8 +115,8 @@ export default class Bars {
         this._bars = [];
         this._byEntryId.clear();
         this._previewed.clear();
-        this._$limit?.remove();
-        this._$limit = null;
+        this._$dragCause?.remove();
+        this._$dragCause = null;
         this._dragState = null;
         this._hideCause();
     }
@@ -285,7 +285,7 @@ export default class Bars {
     }
 
     /**
-     * Draws the previewed entries and the limit; bars no longer in the
+     * Draws the previewed entries and the clamp's cause; bars no longer in the
      * preview return to the State. `null` returns every bar.
      * @private
      */
@@ -303,48 +303,46 @@ export default class Bars {
             this.get(id)?.showPreview(entryValues);
         }
         this._previewed = new Set(values.keys());
-        this._drawLimit(preview?.limit, bar);
+        this._drawDragCause(preview?.cause, bar);
     }
 
     /**
-     * The limit line in the dragged bar's row, labelled with its anchor by
-     * entry names, or `now`.
+     * The line at the anchor that stops the drag, in the dragged bar's row,
+     * labelled with the anchor by entry names and linked to the anchored
+     * edge.
      * @private
      */
-    _drawLimit(limit, bar) {
-        this._$limit?.remove();
-        this._$limit = null;
+    _drawDragCause(cause, bar) {
+        this._$dragCause?.remove();
+        this._$dragCause = null;
         this._hideCause();
-        if (!limit) return;
-        const x = this.chart.viewport.dateToX(limit.instant);
-        if (limit.anchor)
-            this._showCause(bar, x, {
-                id: limit.anchor.ref,
-                edge: limit.anchor.edge,
-            });
+        if (!cause) return;
+        const x = this.chart.viewport.dateToX(cause.instant);
+        this._showCause(bar, x, {
+            id: cause.limit.ref,
+            edge: cause.limit.edge,
+        });
         const y = bar.getY();
         const reach = this.chart.options.padding / 2;
-        this._$limit = createSVG('g', { append_to: this._layer });
+        this._$dragCause = createSVG('g', { append_to: this._layer });
         createSVG('line', {
             x1: x,
             x2: x,
             y1: y - reach,
             y2: y + bar.getHeight() + reach,
             class: 'drag-limit',
-            append_to: this._$limit,
+            append_to: this._$dragCause,
         });
         createSVG('text', {
             x: x + LABEL_GAP,
             y: y - LABEL_GAP,
             class: 'drag-limit-label',
-            append_to: this._$limit,
-        }).textContent = limit.anchor
-            ? describeLimit(
-                  limit.anchor,
-                  this.chart.timeZone,
-                  entryNames(this.core.state),
-              )
-            : limit.description;
+            append_to: this._$dragCause,
+        }).textContent = describeLimit(
+            cause.limit,
+            this.chart.timeZone,
+            entryNames(this.core.state),
+        );
     }
 
     /**

@@ -3,7 +3,8 @@ import { Planner } from '../../src/core/planner.js';
 import { State } from '../../src/core/state.js';
 import { schedule } from '../../src/core/scheduler.js';
 import { TimeSet } from '../../src/time/time_set.js';
-import { parseEntry } from '../../src/spec/index.js';
+import { formatEntry, parseEntry } from '../../src/spec/index.js';
+import { describeLimit } from '../../src/core/limits.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
 // Before every test date.
@@ -458,6 +459,91 @@ describe('Planner kinds and gaps', () => {
         );
     });
 
+    test('move replaces the fixed earliest start and keeps its anchors', () => {
+        const { state, planner } = kindSetup(
+            { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' },
+            {
+                id: 'B',
+                start: { earliest: ['A.end', '2026-03-01', '2026-03-02'] },
+                end: { latest: '2026-03-20' },
+                effort: '1d',
+            },
+            { id: 'C', start: { earliest: 'A.end' }, effort: '1d' },
+        );
+        planner.apply(move('B', '2026-03-10T00:00Z'));
+        planner.apply(move('C', '2026-03-10T00:00Z'));
+        expect(formatEntry(state.entry('B'), 'UTC').start).toEqual({
+            earliest: ['A.end', '2026-03-10'],
+        });
+        expect(formatEntry(state.entry('B'), 'UTC').end).toEqual({
+            latest: '2026-03-20',
+        });
+        expect(formatEntry(state.entry('C'), 'UTC').start).toEqual({
+            earliest: ['2026-03-10', 'A.end'],
+        });
+    });
+
+    test('move of an entry with only an earliest end writes its earliest start', () => {
+        const { state, planner } = kindSetup({
+            id: 'E',
+            end: { earliest: '2026-03-04' },
+            effort: '2d',
+        });
+        expect(planner.apply(move('E', '2026-03-10T00:00Z')).granted).toBe(
+            true,
+        );
+        expect(formatEntry(state.entry('E'), 'UTC')).toMatchObject({
+            start: { earliest: '2026-03-10' },
+            end: { earliest: '2026-03-04' },
+        });
+    });
+
+    test('move and resize keep a locked start', () => {
+        const { state, planner } = kindSetup({
+            id: 'L',
+            start: { at: '2026-03-02' },
+            effort: '2d',
+        });
+        planner.apply(move('L', '2026-03-05T00:00Z'));
+        expect(formatEntry(state.entry('L'), 'UTC').start).toEqual({
+            at: '2026-03-05',
+        });
+        schedule(state);
+        planner.apply({
+            type: 'resize',
+            id: 'L',
+            from: at('2026-03-04T00:00Z'),
+        });
+        const entry = formatEntry(state.entry('L'), 'UTC');
+        expect(entry.start).toEqual({ at: '2026-03-04' });
+        expect(entry.effort).toBe('3d');
+    });
+
+    test('remove drops anchors to the entry from all four lists', () => {
+        const { state, planner } = kindSetup(
+            { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' },
+            {
+                id: 'B',
+                start: {
+                    earliest: ['2026-03-01', 'A.end'],
+                    latest: ['A.end', '2026-03-09'],
+                },
+                end: {
+                    earliest: ['A.start', '2026-03-02'],
+                    latest: ['1d before A.start', '2026-03-10'],
+                },
+                effort: '1d',
+            },
+        );
+        expect(planner.apply({ type: 'remove', id: 'A' }).changed).toEqual(
+            new Set(['A', 'B']),
+        );
+        expect(formatEntry(state.entry('B'), 'UTC')).toMatchObject({
+            start: { earliest: '2026-03-01', latest: '2026-03-09' },
+            end: { earliest: '2026-03-02', latest: '2026-03-10' },
+        });
+    });
+
     test('remove drops the anchor with a gap and keeps other limits', () => {
         const { state, planner } = kindSetup(
             { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' },
@@ -486,101 +572,99 @@ describe('Planner clamp', () => {
     const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '3d' };
     const B = { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' };
     const moveB = { type: 'move', id: 'B', from: at('2026-03-02T00:00Z') };
-
-    test('raises a move to the latest start.earliest anchor', () => {
-        const { planner } = clampSetup(A, B);
-        const { edit, limit } = planner.clamp(moveB, NOW);
-        expect(iso(edit.from)).toBe('2026-03-06T00:00:00Z');
-        expect(iso(limit.instant)).toBe('2026-03-06T00:00:00Z');
-        expect(limit.description).toBe('1d after A.end');
-        expect(planner.apply(edit).granted).toBe(true);
+    const causeOf = ({ cause }) => ({
+        instant: iso(cause.instant),
+        limit: describeLimit(cause.limit, 'UTC'),
     });
 
-    test('raises a move to now when now is later than the anchor', () => {
-        const { planner } = clampSetup(A, B);
-        const now = at('2026-03-08T00:00Z');
-        const { edit, limit } = planner.clamp(moveB, now);
-        expect(iso(edit.from)).toBe('2026-03-08T00:00:00Z');
-        expect(limit).toEqual({
-            instant: now,
-            description: 'now',
-            anchor: null,
-        });
-    });
-
-    test('an entry with done effort is not raised to now', () => {
-        const { planner } = clampSetup(A, { ...B, progress: 50 });
-        const now = at('2026-03-08T00:00Z');
-        const later = {
-            ...moveB,
-            from: at('2026-03-07T00:00Z'),
-        };
-        expect(planner.clamp(later, now)).toEqual({ edit: later, limit: null });
-        expect(planner.clamp(moveB, now).limit.description).toBe(
-            '1d after A.end',
+    test('raises a move to the start.earliest anchor, its cause', () => {
+        const { state, planner } = clampSetup(A, B);
+        const clamped = planner.clamp(moveB);
+        expect(iso(clamped.edit.from)).toBe('2026-03-06T00:00:00Z');
+        expect(clamped.cause.limit).toBe(
+            state.entry('B').planned[0].start.earliest[0],
         );
+        expect(causeOf(clamped)).toEqual({
+            instant: '2026-03-06T00:00:00Z',
+            limit: '1d after A.end',
+        });
+        expect(planner.apply(clamped.edit).granted).toBe(true);
     });
 
-    test('a milestone ignores now', () => {
-        const { planner } = clampSetup({
-            id: 'M',
-            kind: 'milestone',
-            start: { earliest: '2026-03-02' },
-        });
-        const now = at('2026-03-11T00:00Z');
-        const move = { type: 'move', id: 'M', from: at('2026-03-03T00:00Z') };
-        expect(planner.clamp(move, now)).toEqual({ edit: move, limit: null });
-    });
-
-    test('raises the start of a move without an earliest start to now', () => {
-        const { planner } = clampSetup({
-            id: 'C',
-            end: { latest: '2026-03-10' },
-            effort: '2d',
-        });
-        const now = at('2026-03-05T00:00Z');
-        const { edit, limit } = planner.clamp(
-            { type: 'move', id: 'C', from: at('2026-03-02T00:00Z') },
-            now,
+    test('stops at the latest of the start.earliest anchors', () => {
+        const { planner } = clampSetup(
+            A,
+            { id: 'C', start: { earliest: '2026-03-02' }, effort: '1d' },
+            {
+                id: 'B',
+                start: { earliest: ['C.end', '2026-03-01', '1d after A.end'] },
+                effort: '1d',
+            },
         );
-        expect(iso(edit.from)).toBe('2026-03-05T00:00:00Z');
-        expect(limit.description).toBe('now');
+        expect(causeOf(planner.clamp(moveB))).toEqual({
+            instant: '2026-03-06T00:00:00Z',
+            limit: '1d after A.end',
+        });
     });
 
-    test('a limit between snap steps clamps to the next step', () => {
-        const { planner } = clampSetup(A, B);
-        const now = at('2026-03-08T10:00Z');
-        const { edit, limit } = planner.clamp(moveB, now);
-        expect(iso(edit.from)).toBe('2026-03-09T00:00:00Z');
-        expect(limit).toEqual({
-            instant: now,
-            description: 'now',
-            anchor: null,
+    test('does not stop at now', () => {
+        const state = new State({ now: at('2026-03-08T00:00Z') });
+        state.replaceAll(
+            [
+                A,
+                B,
+                { id: 'C', end: { latest: '2026-03-20' }, effort: '2d' },
+            ].map((spec) => parseEntry(spec, 'UTC').entry),
+        );
+        schedule(state);
+        const planner = new Planner(state);
+        const beforeNow = { ...moveB, from: at('2026-03-07T00:00Z') };
+        expect(planner.clamp(beforeNow)).toEqual({
+            edit: beforeNow,
+            cause: null,
+        });
+        const moveC = { type: 'move', id: 'C', from: at('2026-03-02T00:00Z') };
+        expect(planner.clamp(moveC)).toEqual({ edit: moveC, cause: null });
+    });
+
+    test('an anchor between snap steps clamps to the next step', () => {
+        const { planner } = clampSetup(A, {
+            ...B,
+            start: { earliest: '10h after A.end' },
+        });
+        const clamped = planner.clamp(moveB);
+        expect(iso(clamped.edit.from)).toBe('2026-03-06T00:00:00Z');
+        expect(causeOf(clamped)).toEqual({
+            instant: '2026-03-05T10:00:00Z',
+            limit: '10h after A.end',
         });
     });
 
     test('a resize start is raised to the anchor', () => {
         const { planner } = clampSetup(A, { ...B, effort: '3d' });
-        const { edit, limit } = planner.clamp(
-            { type: 'resize', id: 'B', from: at('2026-03-03T00:00Z') },
-            NOW,
-        );
-        expect(iso(edit.from)).toBe('2026-03-06T00:00:00Z');
-        expect(limit.description).toBe('1d after A.end');
+        const clamped = planner.clamp({
+            type: 'resize',
+            id: 'B',
+            from: at('2026-03-03T00:00Z'),
+        });
+        expect(iso(clamped.edit.from)).toBe('2026-03-06T00:00:00Z');
+        expect(causeOf(clamped).limit).toBe('1d after A.end');
     });
 
     test('a resize keeps at least one snap step', () => {
         const { planner } = clampSetup(A);
-        const toEnd = planner.clamp(
-            { type: 'resize', id: 'A', end: at('2026-03-01T00:00Z') },
-            NOW,
-        );
+        const toEnd = planner.clamp({
+            type: 'resize',
+            id: 'A',
+            end: at('2026-03-01T00:00Z'),
+        });
         expect(iso(toEnd.edit.end)).toBe('2026-03-03T00:00:00Z');
-        expect(toEnd.limit).toBeNull();
-        const toStart = planner.clamp(
-            { type: 'resize', id: 'A', from: at('2026-03-09T00:00Z') },
-            NOW,
-        );
+        expect(toEnd.cause).toBeNull();
+        const toStart = planner.clamp({
+            type: 'resize',
+            id: 'A',
+            from: at('2026-03-09T00:00Z'),
+        });
         expect(iso(toStart.edit.from)).toBe('2026-03-04T00:00:00Z');
         expect(planner.apply(toStart.edit).granted).toBe(true);
     });
@@ -588,20 +672,20 @@ describe('Planner clamp', () => {
     test('rejections that cannot be clamped pass through', () => {
         const { state, planner } = clampSetup(A);
         expect(
-            planner.clamp({ type: 'move', id: 'X', from: NOW }, NOW),
+            planner.clamp({ type: 'move', id: 'X', from: NOW }),
         ).toMatchObject({
             granted: false,
             rejection: { code: 'unknown-entry' },
         });
-        expect(planner.clamp({ type: 'move', id: 'A' }, NOW)).toMatchObject({
+        expect(planner.clamp({ type: 'move', id: 'A' })).toMatchObject({
             granted: false,
             rejection: { code: 'invalid-edit' },
         });
-        expect(planner.clamp(null, NOW).granted).toBe(false);
+        expect(planner.clamp(null).granted).toBe(false);
         const progress = { type: 'progress', id: 'A', progress: 75 };
-        expect(planner.clamp(progress, NOW)).toEqual({
+        expect(planner.clamp(progress)).toEqual({
             edit: progress,
-            limit: null,
+            cause: null,
         });
         expect(state.entry('A').progress).toBe(0);
     });
