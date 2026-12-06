@@ -2,6 +2,7 @@ import { createSVG } from './svg_utils';
 import Bar, { LABEL_GAP } from './bar';
 import { describeLimit, scheduledEnd, scheduledStart } from '../core/index.js';
 import { entryNames } from './slack.js';
+import { Motion } from './motion.js';
 
 /**
  * Bars - Collection manager for Bar objects
@@ -17,6 +18,7 @@ export default class Bars {
         this.core = chart.core;
         this._bars = [];
         this._byEntryId = new Map();
+        this.motion = new Motion(chart);
 
         this._layer = null;
 
@@ -48,13 +50,19 @@ export default class Bars {
      * @param {Iterable<string>} ids
      */
     refresh(ids) {
-        for (const id of ids) {
+        const unshifted = this.motion.cancel();
+        for (const id of new Set([...ids, ...unshifted])) {
             const bar = this.get(id);
             const entry = this.core.state.entry(id);
             if (!bar || !entry) continue;
             bar.entry = entry;
             bar.reposition();
         }
+    }
+
+    /** Shows the bar of `id` at `offsets` from its place, as in `Bar#showOffset`. */
+    setDragOffset(id, offsets) {
+        this.motion.set(id, offsets);
     }
 
     /**
@@ -78,6 +86,7 @@ export default class Bars {
      * Clear all bars
      */
     clear() {
+        this.motion.cancel();
         this._bars = [];
         this._byEntryId.clear();
         this._previewed.clear();

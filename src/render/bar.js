@@ -26,6 +26,7 @@ const GROUP_BAR_HEIGHT_RATIO = 0.3;
 const SLACK_TICK_HALF_HEIGHT = 4;
 const LATE_LIMIT_REACH = 8;
 export const LABEL_GAP = 3;
+export const NO_OFFSET = Object.freeze({ start: 0, end: 0, progress: 0 });
 
 /**
  * Swaps the classes `previous` for those in the space-separated `next`.
@@ -75,6 +76,7 @@ export default class Bar {
         this.entry = entry;
         this.row = row;
         this.arrows = [];
+        this.offset = NO_OFFSET;
 
         this.prepareHelpers();
         this.prepareWrappers();
@@ -700,7 +702,25 @@ export default class Bar {
      */
     reposition(missedLatest) {
         this.drawSchedulingMarks(missedLatest);
-        this.updateBarPosition({ x: this.getX(), width: this.getWidth() });
+        this.drawShown();
+    }
+
+    /**
+     * Draws the bar with its start edge, end edge and progress end shifted
+     * by the px in `offset` from where they are drawn at rest (a move is
+     * `start = end`); `{}` returns to rest. The rest position stays the entry's.
+     */
+    showOffset({ start = 0, end = 0, progress = 0 }) {
+        this.offset = { start, end, progress };
+        this.drawShown();
+    }
+
+    drawShown() {
+        const { start, end } = this.offset;
+        this.updateBarPosition({
+            x: this.getX() + start,
+            width: this.getWidth() + end - start,
+        });
     }
 
     /** `x` and `width` span the entry's time; a milestone keeps its diamond's size. */
@@ -745,7 +765,11 @@ export default class Bar {
         if (!this.$bar_progress || this.chart.options.readonly) return;
 
         this.$bar_progress.setAttribute('x', this.$bar.getX());
-        this.$bar_progress.setAttribute('width', this.getProgressWidth());
+        const { start, progress } = this.offset;
+        this.$bar_progress.setAttribute(
+            'width',
+            Math.max(0, this.getProgressWidth() + progress - start),
+        );
     }
 
     updateLabelPosition() {
