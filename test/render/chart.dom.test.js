@@ -320,7 +320,11 @@ describe('dragging previews', () => {
     }
 
     test('a bar dragged past its limit stops there with the limit labelled', () => {
-        const { wrapper, events, xOf, barOf, startOf, drag } = mountChain();
+        // The magnetic drag's rubber band is in the input tests.
+        const { wrapper, events, xOf, barOf, startOf, drag } = mountChain(
+            chain,
+            { drag_snap: 'step' },
+        );
         const grab = xOf('2026-03-04T12:00');
         const release = drag(
             barOf('B'),

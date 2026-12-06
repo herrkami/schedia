@@ -112,6 +112,7 @@ export default class Bars {
         this._byEntryId.clear();
         this._previewed.clear();
         this._shownSpans.clear();
+        this._draggedId = null;
         this._$dragCause?.remove();
         this._$dragCause = null;
         this.hideCause();

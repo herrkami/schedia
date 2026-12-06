@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { dragEdit, isClick } from '../../src/input/drag.js';
+import { dragEdit, isClick, shownOffset } from '../../src/input/drag.js';
+import { rubber } from '../../src/input/feel.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
 const at = (iso) => Temporal.Instant.from(iso);
@@ -79,5 +80,25 @@ describe('dragEdit for progress', () => {
             null,
         );
         expect(dragEdit('progress', { id: 'G', kind: 'group' }, 40)).toBe(null);
+    });
+});
+
+describe('shownOffset', () => {
+    test('is the distance from the drawn x while not clamped', () => {
+        expect(
+            shownOffset({ x: 130, drawnX: 100, clamped: false, rubber: true }),
+        ).toBe(30);
+    });
+
+    test('is damped while clamped, with the rubber band', () => {
+        expect(
+            shownOffset({ x: 10, drawnX: 100, clamped: true, rubber: true }),
+        ).toBe(rubber(-90));
+    });
+
+    test('is 0 while clamped, without the rubber band', () => {
+        expect(
+            shownOffset({ x: 10, drawnX: 100, clamped: true, rubber: false }),
+        ).toBe(0);
     });
 });
