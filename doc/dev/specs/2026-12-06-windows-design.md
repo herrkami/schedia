@@ -77,7 +77,7 @@ Rules on edge values. *Pushing* rules raise an earliest; *pulling* rules lower a
 | own `latest` limit | — | E.latest ≤ limit |
 | anchor in `earliest` | E.earliest ≥ A.earliest ± g | A.latest ≤ E.latest ∓ g |
 | anchor in `latest` | — (conflict policy A) | E.latest ≤ A.latest ± g |
-| effort | end.earliest ≥ start.earliest + effort | start.latest ≤ end.latest − effort |
+| effort | end.earliest ≥ start.earliest + effort; start.earliest ≥ end.earliest − effort (end is a function of start, so an own `end.earliest` holds) | start.latest ≤ end.latest − effort |
 | PlannedSlot sequence | next.start.earliest ≥ previous.end.earliest | previous.end.latest ≤ next.start.latest |
 
 Effort is measured in availability (`take` / `takeBefore`), gaps in their TimeSet or calendar time.
@@ -98,10 +98,10 @@ Now is not a limit in this project. It only marks overdue effort; pushing to now
 
 In reference order (pushing rules), each entry's PlannedSlots one after another, as today's final phase:
 
-- A task or milestone with an earliest limit on its first start: as early as possible from its start's earliest, where anchors resolve against the **scheduled** edges of their anchor entries.
+- A task or milestone with an earliest limit on its first start or its last end: as early as possible from its start's earliest (an own `end.earliest` raises the start so the end holds), where anchors resolve against the **scheduled** edges of their anchor entries.
 - Without one: as late as possible from its end's latest (today's rule, until project 3 makes it a policy).
 - A task's done part comes first, its remaining effort directly after; nothing moves to now.
-- A group spans from the latest of its resolved start `earliest` limits to the earliest of its resolved end `latest` limits (anchors resolved against scheduled edges), ignoring availability, as today. A group with a fixed latest end besides its child writes `end: { earliest: 'launch.end', latest: ['launch.end', '2026-12-17'] }`; the anchor in `earliest` pulls the fixed date onto the child.
+- A group spans from the latest of its resolved start `earliest` limits to the earliest of its resolved end `latest` limits, but not before the latest of its resolved end `earliest` limits (policy A: earliest limits win; a missed end `latest` is `late`). Anchors resolve against scheduled edges; availability is ignored, as today. A group with a fixed latest end besides its child writes `end: { earliest: 'launch.end', latest: ['launch.end', '2026-12-17'] }`; the anchor in `earliest` pulls the fixed date onto the child.
 - An entry anchored to an entry placed as late as possible follows that entry's scheduled position.
 
 Placement problems:
