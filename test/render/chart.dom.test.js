@@ -286,6 +286,52 @@ describe('dragging previews', () => {
         expect(gantt.getState().entries[0].effort).toBe('5d');
     });
 
+    test('grabbing the slack line starts no drag', () => {
+        const slack = {
+            timeZone: 'UTC',
+            entries: [
+                {
+                    id: 'S',
+                    from: '2026-03-02',
+                    effort: '2d',
+                    until: '2026-03-10',
+                },
+            ],
+        };
+        const { wrapper, events, xOf, barOf, startOf, drag } =
+            mountChain(slack);
+        const line = wrapper.querySelector(
+            '.bar-wrapper[data-id="S"] .slack-line',
+        );
+        const grab = xOf('2026-03-06T00:00');
+        drag(
+            line,
+            grab,
+            grab + xOf('2026-03-03T00:00') - xOf('2026-03-02T00:00'),
+        )();
+
+        expect(barOf('S').getX()).toBeCloseTo(xOf('2026-03-02T00:00'));
+        expect(startOf('S')).toBe('2026-03-02T00:00:00Z');
+        expect(events).toEqual([]);
+    });
+
+    test('a render mid-drag drops the drag and its limit line', () => {
+        const { gantt, wrapper, events, xOf, barOf, drag } = mountChain();
+        const grab = xOf('2026-03-04T12:00');
+        const release = drag(
+            barOf('B'),
+            grab,
+            grab + xOf('2026-03-02T00:00') - xOf('2026-03-04T00:00'),
+        );
+        expect(wrapper.querySelector('.drag-limit')).not.toBe(null);
+
+        gantt.chart.render();
+        expect(gantt.chart.bars._$limit).toBe(null);
+        gantt.chart.$svg.dispatchEvent(pointer('mousemove', grab));
+        release();
+        expect(events).toEqual([]);
+    });
+
     test('dependents move along before release', () => {
         const { wrapper, events, xOf, barOf, startOf, drag } = mountChain();
         const handle = wrapper.querySelector(

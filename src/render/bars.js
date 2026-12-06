@@ -113,6 +113,9 @@ export default class Bars {
         this._bars = [];
         this._byEntryId.clear();
         this._previewed.clear();
+        this._$limit?.remove();
+        this._$limit = null;
+        this._dragState = null;
     }
 
     /**
@@ -149,6 +152,8 @@ export default class Bars {
      */
     bindDragEvents(svg) {
         $.on(svg, 'mousedown', '.bar-wrapper, .handle', (e, element) => {
+            // The slack line catches the pointer only for its hover text.
+            if (e.target.closest('.slack')) return;
             this._startDrag(e, element);
         });
 
