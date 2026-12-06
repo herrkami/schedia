@@ -441,4 +441,16 @@
         font-weight: 700;
         pointer-events: none;
     }
+
+    & .cause-link {
+        stroke: var(--g-cause-color);
+        stroke-width: 1.5;
+        stroke-dasharray: 4 3;
+        pointer-events: none;
+    }
+
+    & .bar-wrapper.cause .bar {
+        stroke: var(--g-cause-color);
+        stroke-width: 2;
+    }
 }

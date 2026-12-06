@@ -217,7 +217,7 @@ describe('dragging previews', () => {
     const chain = {
         timeZone: 'UTC',
         entries: [
-            { id: 'A', from: '2026-03-02', effort: '2d' },
+            { id: 'A', name: 'Draft', from: '2026-03-02', effort: '2d' },
             { id: 'B', from: 'A.end', effort: '2d' },
         ],
     };
@@ -257,7 +257,7 @@ describe('dragging previews', () => {
 
         expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-04T00:00'));
         expect(wrapper.querySelector('.drag-limit-label').textContent).toBe(
-            'A.end',
+            'end of Draft',
         );
         expect(
             parseFloat(wrapper.querySelector('.drag-limit').getAttribute('x1')),
@@ -268,6 +268,68 @@ describe('dragging previews', () => {
         expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-04T00:00'));
         expect(wrapper.querySelector('.drag-limit')).toBe(null);
         expect(events).toEqual([]);
+    });
+
+    test('the drag limit links to the edge it refers to and marks that bar', () => {
+        const { wrapper, xOf, barOf, drag } = mountChain();
+        const grab = xOf('2026-03-04T12:00');
+        const release = drag(barOf('B'), grab, xOf('2026-03-01T00:00'));
+
+        const link = wrapper.querySelector('.cause-link');
+        expect(parseFloat(link.getAttribute('x2'))).toBeCloseTo(
+            xOf('2026-03-04T00:00'),
+        );
+        expect(
+            wrapper
+                .querySelector('.bar-wrapper[data-id="A"]')
+                .classList.contains('cause'),
+        ).toBe(true);
+        release();
+
+        expect(wrapper.querySelector('.cause-link')).toBe(null);
+        expect(wrapper.querySelector('.bar-wrapper.cause')).toBe(null);
+    });
+
+    test('hovering an overdue mark links to the dependent that sets it', () => {
+        const spec = {
+            timeZone: 'UTC',
+            entries: [
+                { id: 'A', name: 'Draft', from: '2026-03-02', effort: '2d' },
+                {
+                    id: 'B',
+                    name: 'Review',
+                    from: 'A.end',
+                    effort: '2d',
+                    until: '2026-03-05',
+                },
+            ],
+        };
+        const { wrapper, xOf } = mountChain(spec);
+        const overdue = wrapper.querySelector(
+            '.bar-wrapper[data-id="A"] .overdue',
+        );
+        expect(
+            wrapper.querySelector(
+                '.bar-wrapper[data-id="A"] .overdue-bound-label',
+            ).textContent,
+        ).toBe('for Review');
+
+        overdue.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        const link = wrapper.querySelector('.cause-link');
+        expect(parseFloat(link.getAttribute('x1'))).toBeCloseTo(
+            xOf('2026-03-03T00:00'),
+        );
+        expect(parseFloat(link.getAttribute('x2'))).toBeCloseTo(
+            xOf('2026-03-04T00:00'),
+        );
+        expect(
+            wrapper
+                .querySelector('.bar-wrapper[data-id="B"]')
+                .classList.contains('cause'),
+        ).toBe(true);
+
+        overdue.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+        expect(wrapper.querySelector('.cause-link')).toBe(null);
     });
 
     test('a started task resized at its start keeps its gap out of the effort', () => {

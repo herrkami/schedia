@@ -393,6 +393,7 @@ export default class Gantt {
 
         // Bar drag/resize
         chart.bars.bindDragEvents(chart.$svg);
+        chart.bars.bindCauseEvents(chart.$svg);
 
         // Scroll behavior — buffer-managed element lifecycle
         chart.bindBufferScroll();

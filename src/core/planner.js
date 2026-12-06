@@ -132,7 +132,7 @@ export class Planner {
      * a resize kept at least one snap step long; instants come snapped. The
      * limit is the latest `from` reference and, for a task with no done
      * effort, now. Rejections that clamping cannot avoid come from `apply`.
-     * @returns {{ edit: object, limit: { instant: Temporal.Instant, description: string } | null } | { granted: false, rejection: object }}
+     * @returns {{ edit: object, limit: { instant: Temporal.Instant, description: string, bound: object | null } | null } | { granted: false, rejection: object }}
      */
     clamp(edit, now) {
         const invalid = this.#invalid(edit);
@@ -176,10 +176,11 @@ export class Planner {
             ({ bound, instant }) => ({
                 instant,
                 description: describeBound(bound, this.state.timeZone),
+                bound,
             }),
         );
         if (entry.kind === 'task' && !hasDoneEffort(entry))
-            limits.push({ instant: now, description: 'now' });
+            limits.push({ instant: now, description: 'now', bound: null });
         return limits.reduce(
             (latest, limit) =>
                 !latest ||

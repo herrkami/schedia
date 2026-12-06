@@ -10,8 +10,11 @@ import {
     slackLine,
 } from '../../src/render/slack.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
+import { describeBound } from '../../src/core/index.js';
 
 const at = (iso) => Temporal.Instant.from(iso);
+const names = { M: 'Delivery', C: 'Cover' };
+const nameOf = (id) => names[id] ?? id;
 const hours = (h) => Temporal.Duration.from({ hours: h });
 const toX = (instant) => instant.epochMilliseconds / 3_600_000;
 
@@ -127,18 +130,42 @@ describe('labels', () => {
         for (const slack of [null, days(0), days(2)]) {
             const entry = { ...entryWith({ slack, latestEnd }), id: 'P' };
             expect(overdueLabel(entry)).toBe('1d late');
-            expect(overdueHint(entry, 'UTC')).toContain('P ends 1d after');
+            expect(overdueHint(entry, 'UTC', nameOf)).toContain(
+                'P ends 1d after',
+            );
         }
     });
 
-    test('latestEndLabel names an until bound or a dependent', () => {
+    test('latestEndLabel names an until bound or a dependent by name', () => {
         expect(
-            latestEndLabel({ latestEndSetBy: { until: untilBound } }, 'UTC'),
-        ).toBe('until M.start');
+            latestEndLabel(
+                { latestEndSetBy: { until: untilBound } },
+                'UTC',
+                nameOf,
+            ),
+        ).toBe('until start of Delivery');
         expect(
-            latestEndLabel({ latestEndSetBy: { dependent: 'C' } }, 'UTC'),
-        ).toBe('for C');
-        expect(latestEndLabel({ latestEndSetBy: null }, 'UTC')).toBe(null);
+            latestEndLabel(
+                { latestEndSetBy: { dependent: 'C' } },
+                'UTC',
+                nameOf,
+            ),
+        ).toBe('for Cover');
+        expect(latestEndLabel({ latestEndSetBy: null }, 'UTC', nameOf)).toBe(
+            null,
+        );
+    });
+
+    test('describeBound with names names the referenced entry, keeping the offset', () => {
+        const bound = {
+            ref: 'M',
+            at: 'end',
+            offset: Temporal.Duration.from({ days: -2 }),
+        };
+        expect(describeBound(bound, 'UTC', nameOf)).toBe(
+            'end of Delivery - 2d',
+        );
+        expect(describeBound(bound, 'UTC')).toBe('M.end - 2d');
     });
 });
 
@@ -160,14 +187,15 @@ describe('hints', () => {
             name: 'Polish',
             latestEndSetBy: { until: untilBound },
         };
-        expect(overdueHint(entry, 'UTC')).toBe(
-            'Polish ends 1d after its latest end (until M.start): shorten it or move it earlier.',
+        expect(overdueHint(entry, 'UTC', nameOf)).toBe(
+            'Polish ends 1d after its latest end (until start of Delivery): shorten it or move it earlier.',
         );
         expect(
             overdueHint(
                 { ...entry, latestEndSetBy: { dependent: 'C' } },
                 'UTC',
+                nameOf,
             ),
-        ).toContain('(for C)');
+        ).toContain('(for Cover)');
     });
 });

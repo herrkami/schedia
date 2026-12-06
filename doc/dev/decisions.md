@@ -507,6 +507,12 @@ The slack line carries `+2d slack` and ends in a tick at `latestEnd`; the overdu
 - Rejected: reserving room for a label and flagging the entry when it does not fit (changes the layout by label length); hover-only cards (hidden until hovered, no overview of a chart).
 - Ruling: the overdue label uses `display: none` because its width is measured again on every drag step and its element is kept; the slack label is only drawn on a render, so removing it is enough.
 
+### Labels name entries; a link points to the cause
+
+Labels and hover texts named bounds as a spec writes them (`A.end + 2d`), but ids are not visible in the chart. They now use entry names (`until end of Draft + 2d`, `for Review`); problem messages and `limit.description` keep the spec form for API users, and the Planner's limit carries its `bound` so the renderer can name it. Hovering an overdue mark, and dragging against a reference limit, draws a dashed link to the edge that sets the limit and outlines that bar, so the cause is found without reading.
+
+Rejected: only names (still a search in a large chart), only the link (no text to read in a screenshot), `Name.end` (names contain spaces and brackets).
+
 ### The demo uses only the public API
 
 `index.html` builds its dates relative to the current local day, so now is meaningful, and imports only what the public API exports.

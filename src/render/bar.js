@@ -3,6 +3,7 @@ import { scheduledEnd, scheduledStart } from '../core/index.js';
 import { progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
 import {
+    entryNames,
     isCritical,
     latestEndLabel,
     overdueFrom,
@@ -402,8 +403,9 @@ export default class Bar {
             append_to: this.$overdue,
         });
         const { timeZone } = this.chart;
+        const nameOf = entryNames(this.chart.core.state);
         createSVG('title', { append_to: this.$overdue }).textContent =
-            overdueHint(this.entry, timeZone);
+            overdueHint(this.entry, timeZone, nameOf);
         const text = overdueLabel(this.entry);
         if (text) {
             createSVG('text', {
@@ -413,7 +415,7 @@ export default class Bar {
                 append_to: this.$overdue,
             }).textContent = text;
         }
-        const cause = latestEndLabel(this.entry, timeZone);
+        const cause = latestEndLabel(this.entry, timeZone, nameOf);
         if (cause) {
             createSVG('text', {
                 x: x + LABEL_GAP,

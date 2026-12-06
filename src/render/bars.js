@@ -1,6 +1,8 @@
 import { $, createSVG } from './svg_utils';
 import Bar, { DRAG_THRESHOLD_PX, LABEL_GAP } from './bar';
+import { describeBound, scheduledEnd, scheduledStart } from '../core/index.js';
 import { progressAt } from './progress.js';
+import { entryNames, latestEndCause, overdueFrom } from './slack.js';
 
 /** Groups follow their children; milestones have no duration or progress to drag. */
 export function canDrag(type, entry) {
@@ -116,6 +118,7 @@ export default class Bars {
         this._$limit?.remove();
         this._$limit = null;
         this._dragState = null;
+        this._hideCause();
     }
 
     /**
@@ -304,14 +307,21 @@ export default class Bars {
     }
 
     /**
-     * The limit line in the dragged bar's row, labelled with its description.
+     * The limit line in the dragged bar's row, labelled with its bound by
+     * entry names, or `now`.
      * @private
      */
     _drawLimit(limit, bar) {
         this._$limit?.remove();
         this._$limit = null;
+        this._hideCause();
         if (!limit) return;
         const x = this.chart.viewport.dateToX(limit.instant);
+        if (limit.bound)
+            this._showCause(bar, x, {
+                id: limit.bound.ref,
+                at: limit.bound.at,
+            });
         const y = bar.getY();
         const reach = this.chart.options.padding / 2;
         this._$limit = createSVG('g', { append_to: this._layer });
@@ -328,7 +338,68 @@ export default class Bars {
             y: y - LABEL_GAP,
             class: 'drag-limit-label',
             append_to: this._$limit,
-        }).textContent = limit.description;
+        }).textContent = limit.bound
+            ? describeBound(
+                  limit.bound,
+                  this.chart.timeZone,
+                  entryNames(this.core.state),
+              )
+            : limit.description;
+    }
+
+    /**
+     * Links `x` in `bar`'s row to the `at` edge of entry `id` with a
+     * `.cause-link` line and marks that entry's bar with `cause`.
+     * @private
+     */
+    _showCause(bar, x, { id, at }) {
+        this._hideCause();
+        const target = this.get(id);
+        const entry = this.core.state.entry(id);
+        const edge =
+            entry &&
+            (at === 'start' ? scheduledStart(entry) : scheduledEnd(entry));
+        if (!target || !edge) return;
+        const middle = (b) => b.getY() + b.getHeight() / 2;
+        this._$cause = createSVG('line', {
+            x1: x,
+            y1: middle(bar),
+            x2: this.chart.viewport.dateToX(edge),
+            y2: middle(target),
+            class: 'cause-link',
+            append_to: this._layer,
+        });
+        target.group.classList.add('cause');
+        this._causeBar = target;
+    }
+
+    /** @private */
+    _hideCause() {
+        this._$cause?.remove();
+        this._$cause = null;
+        this._causeBar?.group.classList.remove('cause');
+        this._causeBar = null;
+    }
+
+    /**
+     * Hovering an overdue mark links its latest end to the entry that sets it.
+     * @param {SVGElement} svg
+     */
+    bindCauseEvents(svg) {
+        $.on(svg, 'mouseover', '.overdue', (e, overdue) => {
+            if (this._dragState) return;
+            const id = $.closest('.bar-wrapper', overdue)?.getAttribute(
+                'data-id',
+            );
+            const bar = id && this.get(id);
+            const cause = bar && latestEndCause(bar.entry);
+            const from = bar && overdueFrom(bar.entry);
+            if (cause && from)
+                this._showCause(bar, this.chart.viewport.dateToX(from), cause);
+        });
+        $.on(svg, 'mouseout', '.overdue', () => {
+            if (!this._dragState) this._hideCause();
+        });
     }
 
     /**

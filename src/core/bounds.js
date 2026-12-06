@@ -9,10 +9,15 @@ import {
 /** A fixed bound, as opposed to a reference. */
 export const isFixed = (bound) => bound instanceof Temporal.Instant;
 
-/** A bound as a spec writes it, e.g. for a problem message. */
-export function describeBound(bound, timeZone) {
+/**
+ * A bound as a spec writes it (`A.end + 2d`), e.g. for a problem message;
+ * given `nameOf` (entry id to name), as a label (`end of Draft + 2d`).
+ */
+export function describeBound(bound, timeZone, nameOf) {
     if (isFixed(bound)) return formatTime(bound, timeZone);
-    const text = `${bound.ref}.${bound.at}`;
+    const text = nameOf
+        ? `${bound.at} of ${nameOf(bound.ref)}`
+        : `${bound.ref}.${bound.at}`;
     if (!bound.offset || bound.offset.sign === 0) return text;
     const sign = bound.offset.sign < 0 ? '-' : '+';
     return `${text} ${sign} ${formatEffort(bound.offset.abs())}`;

@@ -46,21 +46,45 @@ export function overdueLabel(entry) {
     return late ? `${shortDuration(late)} late` : null;
 }
 
-/** What sets the latestEnd: `until <bound>` or `for <dependent id>`, else null. */
-export function latestEndLabel(entry, timeZone) {
+/**
+ * What sets the latestEnd, by entry names: `until end of Draft + 2d` or
+ * `for Review`, else null.
+ * @param {(id: string) => string} nameOf entry id to name
+ */
+export function latestEndLabel(entry, timeZone, nameOf) {
     const setBy = entry.latestEndSetBy;
-    if (setBy?.until) return `until ${describeBound(setBy.until, timeZone)}`;
-    if (setBy?.dependent) return `for ${setBy.dependent}`;
+    if (setBy?.until)
+        return `until ${describeBound(setBy.until, timeZone, nameOf)}`;
+    if (setBy?.dependent) return `for ${nameOf(setBy.dependent)}`;
     return null;
 }
 
-const nameOf = (entry) => entry.name ?? entry.id;
-
-export function slackHint(entry) {
-    return `${nameOf(entry)} can start up to ${shortDuration(entry.slack)} later without missing an until.`;
+/**
+ * The entry edge that sets the latestEnd, for a link to it: the referenced
+ * edge of an `until` reference, the start of a limiting dependent; null for
+ * a fixed `until` or none.
+ * @returns {{ id: string, at: 'start' | 'end' } | null}
+ */
+export function latestEndCause(entry) {
+    const setBy = entry.latestEndSetBy;
+    if (setBy?.until?.ref) return { id: setBy.until.ref, at: setBy.until.at };
+    if (setBy?.dependent) return { id: setBy.dependent, at: 'start' };
+    return null;
 }
 
-export function overdueHint(entry, timeZone) {
-    const cause = latestEndLabel(entry, timeZone);
-    return `${nameOf(entry)} ends ${shortDuration(overdueBy(entry))} after its latest end${cause ? ` (${cause})` : ''}: shorten it or move it earlier.`;
+const displayName = (entry) => entry.name || entry.id;
+
+/** Entry id to its name, for labels; the id when it has none. */
+export const entryNames = (state) => (id) => {
+    const entry = state.entry(id);
+    return entry ? displayName(entry) : id;
+};
+
+export function slackHint(entry) {
+    return `${displayName(entry)} can start up to ${shortDuration(entry.slack)} later without missing an until.`;
+}
+
+export function overdueHint(entry, timeZone, nameOf) {
+    const cause = latestEndLabel(entry, timeZone, nameOf);
+    return `${displayName(entry)} ends ${shortDuration(overdueBy(entry))} after its latest end${cause ? ` (${cause})` : ''}: shorten it or move it earlier.`;
 }

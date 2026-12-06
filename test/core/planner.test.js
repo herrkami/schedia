@@ -478,7 +478,11 @@ describe('Planner clamp', () => {
         const now = at('2026-03-08T00:00Z');
         const { edit, limit } = planner.clamp(moveB, now);
         expect(iso(edit.from)).toBe('2026-03-08T00:00:00Z');
-        expect(limit).toEqual({ instant: now, description: 'now' });
+        expect(limit).toEqual({
+            instant: now,
+            description: 'now',
+            bound: null,
+        });
     });
 
     test('an entry with done effort is not raised to now', () => {
@@ -520,7 +524,11 @@ describe('Planner clamp', () => {
         const now = at('2026-03-08T10:00Z');
         const { edit, limit } = planner.clamp(moveB, now);
         expect(iso(edit.from)).toBe('2026-03-09T00:00:00Z');
-        expect(limit).toEqual({ instant: now, description: 'now' });
+        expect(limit).toEqual({
+            instant: now,
+            description: 'now',
+            bound: null,
+        });
     });
 
     test('a resize start is raised to the reference', () => {
