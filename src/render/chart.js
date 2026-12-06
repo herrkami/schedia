@@ -12,6 +12,7 @@ import Bars from './bars';
 import Grid from './grid';
 import Popup from './popup';
 import Viewport from './viewport';
+import { motionOptions } from './motion';
 
 const NO_LAYOUT_MARGIN_PX = 1000;
 
@@ -133,6 +134,14 @@ export default class Chart {
     // =========================================================================
     // CHART SETUP
     // =========================================================================
+
+    /** Drag feel for the current options; reads the media query on each call. */
+    motionOptions() {
+        const reducedMotion =
+            typeof matchMedia === 'function' &&
+            matchMedia('(prefers-reduced-motion: reduce)').matches;
+        return motionOptions(this.options, reducedMotion);
+    }
 
     /**
      * Set up all chart components

@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { springSettled, springStep } from '../../src/render/motion.js';
+import {
+    motionOptions,
+    springSettled,
+    springStep,
+} from '../../src/render/motion.js';
 
 describe('springStep', () => {
     test('settles within 30 frames with a slight overshoot', () => {
@@ -29,5 +33,25 @@ describe('springStep', () => {
         const rest = { offset: 0, velocity: 0 };
         expect(springSettled(rest)).toBe(true);
         expect(springStep(rest, 16)).toEqual(rest);
+    });
+});
+
+describe('motionOptions', () => {
+    const options = { drag_snap: 'magnetic', drag_rubber: true, glide: true };
+
+    test('reduced motion steps and stops gliding', () => {
+        expect(motionOptions(options, true)).toEqual({
+            snap: 'step',
+            rubber: true,
+            glide: false,
+        });
+    });
+
+    test('passes the options through otherwise', () => {
+        expect(motionOptions(options, false)).toEqual({
+            snap: 'magnetic',
+            rubber: true,
+            glide: true,
+        });
     });
 });

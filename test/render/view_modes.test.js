@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { Temporal } from '../../src/time/temporal_utils.js';
-import { DEFAULT_VIEW_MODES } from '../../src/render/view_modes';
+import {
+    DEFAULT_OPTIONS,
+    DEFAULT_VIEW_MODES,
+} from '../../src/render/view_modes';
 
 const berlin = 'Europe/Berlin';
 const day = DEFAULT_VIEW_MODES.find((mode) => mode.name === 'Day');
@@ -16,5 +19,16 @@ describe('view modes read the given time zone', () => {
     test('day labels use the zone date', () => {
         expect(day.minor_label(berlinMonday, null, 'en', berlin)).toBe('2');
         expect(day.major_label(berlinMonday, null, 'en', berlin)).toBe('March');
+    });
+});
+
+describe('drag feel defaults', () => {
+    test('are present', () => {
+        expect(DEFAULT_OPTIONS).toMatchObject({
+            drag_snap: 'magnetic',
+            drag_rubber: true,
+            glide: true,
+            scrollbars: false,
+        });
     });
 });

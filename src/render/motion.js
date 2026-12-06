@@ -26,6 +26,15 @@ export function springSettled({ offset, velocity }) {
     );
 }
 
+/** Drag feel from the facade options; reduced motion steps and stops gliding. */
+export function motionOptions(options, reducedMotion) {
+    return {
+        snap: reducedMotion ? 'step' : options.drag_snap,
+        rubber: options.drag_rubber,
+        glide: reducedMotion ? false : options.glide,
+    };
+}
+
 const FIRST_FRAME_MS = 16;
 const OFFSET_KEYS = ['start', 'end', 'progress'];
 

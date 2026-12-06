@@ -225,6 +225,10 @@ const DEFAULT_OPTIONS = {
     date_format: 'YYYY-MM-DD HH:mm',
     date_labels_major_height: 45,
     date_labels_minor_height: 30,
+    drag_snap: 'magnetic', // 'magnetic' | 'step'
+    drag_rubber: true,
+    glide: true,
+    scrollbars: false,
     snap_at: null,
     bounds: null, // null = infinite scrolling; use { min: '-2d', max: '+5d' } for relative bounds
     highlights: [], // [{ timeSet: id, color, label? }]

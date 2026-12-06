@@ -828,3 +828,27 @@ describe('overdue effort mark', () => {
         expect(rect.getWidth()).toBeGreaterThan(0);
     });
 });
+
+describe('chart motionOptions', () => {
+    test('reads the current options and the media query on each call', () => {
+        const { gantt } = mountGantt(stateSpec);
+        expect(gantt.chart.motionOptions()).toEqual({
+            snap: 'magnetic',
+            rubber: true,
+            glide: true,
+        });
+
+        gantt.updateOptions({ drag_rubber: false });
+        expect(gantt.chart.motionOptions().rubber).toBe(false);
+
+        vi.stubGlobal('matchMedia', () => ({ matches: true }));
+        try {
+            expect(gantt.chart.motionOptions()).toMatchObject({
+                snap: 'step',
+                glide: false,
+            });
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+});
