@@ -538,7 +538,12 @@ describe('dragging previews', () => {
     });
 
     test('dependents move along before release', () => {
-        const { wrapper, events, xOf, barOf, startOf, drag } = mountChain();
+        const { wrapper, events, xOf, barOf, startOf, drag } = mountChain(
+            chain,
+            {
+                glide: false,
+            },
+        );
         const handle = wrapper.querySelector(
             '.bar-wrapper[data-id="A"] .handle.right',
         );
@@ -561,7 +566,9 @@ describe('dragging previews', () => {
     });
 
     test('bars a drag no longer affects return to the State', () => {
-        const { gantt, xOf, barOf, drag } = mountChain();
+        const { gantt, xOf, barOf, drag } = mountChain(chain, {
+            glide: false,
+        });
         const grab = xOf('2026-03-02T12:00');
         drag(
             barOf('A'),

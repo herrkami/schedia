@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { mountGantt } from './dom.js';
 
 const stateSpec = {
@@ -142,4 +142,100 @@ test('a move carries the progress end; a progress offset moves only it', () => {
     expect(progress.getX()).toBe(x);
     expect(progress.getEndX()).toBe(endX + 20);
     expect(bar('A').getX()).toBe(x);
+});
+
+describe('glide previews', () => {
+    const chain = {
+        timeZone: 'UTC',
+        entries: [
+            {
+                id: 'A',
+                name: 'A',
+                start: { earliest: '2026-03-02' },
+                effort: '2d',
+            },
+            { id: 'B', start: { earliest: 'A.end' }, effort: '2d' },
+            { id: 'M', kind: 'milestone', start: { earliest: 'B.end' } },
+        ],
+    };
+    const moveA = (gantt, days) => {
+        const from = gantt.core.state
+            .entry('A')
+            .scheduled[0].start.add({ hours: 24 * days });
+        return gantt.core.preview({ type: 'move', id: 'A', from });
+    };
+    function mountChain(options) {
+        const { gantt, wrapper } = mountGantt(chain, options);
+        frames.length = 0;
+        const x = (id) =>
+            wrapper.querySelector(`.bar-wrapper[data-id="${id}"] .bar`).getX();
+        return { gantt, bars: gantt.chart.bars, x };
+    }
+
+    test('a bar the preview moves starts at its old x and glides to the new', () => {
+        const { gantt, bars, x } = mountChain();
+        const [oldB, oldM] = [x('B'), x('M')];
+        bars.showPreview(moveA(gantt, 1), 'A');
+        const day =
+            gantt.chart.viewport.dateToX(
+                gantt.core.state
+                    .entry('A')
+                    .scheduled[0].start.add({ hours: 24 }),
+            ) -
+            gantt.chart.viewport.dateToX(
+                gantt.core.state.entry('A').scheduled[0].start,
+            );
+        expect(x('B')).toBeCloseTo(oldB);
+        expect(x('M')).toBeCloseTo(oldM);
+        runFrames(100);
+        expect(x('B')).toBeCloseTo(oldB + day);
+        expect(x('M')).toBeCloseTo(oldM + day);
+        expect(bars.motion.running).toBe(false);
+    });
+
+    test('the dragged bar does not glide', () => {
+        const { gantt, bars, x } = mountChain();
+        const oldA = x('A');
+        bars.showPreview(moveA(gantt, 1), 'A');
+        expect(x('A')).toBeGreaterThan(oldA);
+        bars.showPreview(moveA(gantt, 2), 'A');
+        expect(bars.motion._moving.has('A')).toBe(false);
+    });
+
+    test('with glide off the bars are at the new place at once', () => {
+        const { gantt, bars, x } = mountChain({ glide: false });
+        const oldB = x('B');
+        bars.showPreview(moveA(gantt, 1), 'A');
+        expect(x('B')).toBeGreaterThan(oldB);
+        expect(bars.motion.running).toBe(false);
+    });
+
+    test('ending a preview glides bars back from where it showed them', () => {
+        const { gantt, bars, x } = mountChain();
+        const oldB = x('B');
+        bars.showPreview(moveA(gantt, 1), 'A');
+        runFrames(100);
+        const previewB = x('B');
+        bars.endPreview([]);
+        expect(x('B')).toBeCloseTo(previewB);
+        runFrames(100);
+        expect(x('B')).toBeCloseTo(oldB);
+    });
+
+    test('a granted release glides the bars the change event redrew', () => {
+        const { gantt, bars, x } = mountChain();
+        const oldB = x('B');
+        const preview = moveA(gantt, 1);
+        bars.showPreview(preview, 'A');
+        runFrames(100);
+        const previewB = x('B');
+        const result = gantt.core.request(preview.edit);
+        expect(x('B')).toBeCloseTo(previewB);
+        bars.endPreview(result.changed);
+        expect(x('B')).toBeCloseTo(previewB);
+        expect(x('B')).toBeGreaterThan(oldB);
+        runFrames(100);
+        expect(x('B')).toBeCloseTo(previewB);
+        expect(bars.motion.running).toBe(false);
+    });
 });

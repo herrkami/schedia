@@ -4,6 +4,11 @@ import { describeLimit, scheduledEnd, scheduledStart } from '../core/index.js';
 import { entryNames } from './slack.js';
 import { Motion } from './motion.js';
 
+const restSpan = (bar) => ({
+    start: bar.getX(),
+    end: bar.getX() + bar.getWidth(),
+});
+
 /**
  * Bars - Collection manager for Bar objects
  *
@@ -24,6 +29,9 @@ export default class Bars {
 
         // Ids of the bars drawn from the current preview.
         this._previewed = new Set();
+        // Rest span of each previewed bar as the last preview drew it.
+        this._previewSpans = new Map();
+        this._draggedId = null;
         this._$dragCause = null;
     }
 
@@ -94,6 +102,7 @@ export default class Bars {
         this._bars = [];
         this._byEntryId.clear();
         this._previewed.clear();
+        this._previewSpans.clear();
         this._$dragCause?.remove();
         this._$dragCause = null;
         this.hideCause();
@@ -130,28 +139,66 @@ export default class Bars {
     /**
      * Draws the previewed entries and the clamp's cause in the row of the
      * dragged entry `draggedId`; bars no longer in the preview return to the
-     * State. `null` returns every bar.
+     * State. `null` returns every bar. Bars other than the dragged one
+     * glide from where they were shown.
      */
     showPreview(preview, draggedId) {
+        if (draggedId) this._draggedId = draggedId;
         const values = new Map(preview?.entries);
         if (preview?.edit.type === 'progress') {
             const { id, progress } = preview.edit;
             values.set(id, { ...values.get(id), progress });
         }
         for (const id of this._previewed) {
-            if (!values.has(id)) this.get(id)?.showPreview(null);
+            if (!values.has(id)) this._drawGliding(id, null);
         }
         for (const [id, entryValues] of values) {
-            this.get(id)?.showPreview(entryValues);
+            this._drawGliding(id, entryValues);
         }
         this._previewed = new Set(values.keys());
         this._drawDragCause(preview?.cause, this.get(draggedId));
     }
 
-    /** Ends a preview; bars of the `redrawn` ids already show the State. */
+    /**
+     * Ends a preview; bars of the `redrawn` ids already show the State, and
+     * glide from where the preview last drew them.
+     */
     endPreview(redrawn) {
-        for (const id of redrawn) this._previewed.delete(id);
+        for (const id of redrawn) {
+            this._previewed.delete(id);
+            const bar = this.get(id);
+            const from = this._previewSpans.get(id);
+            if (bar && from) this._glideFrom(bar, from, from);
+        }
         this.showPreview(null);
+        this._previewSpans.clear();
+        this._draggedId = null;
+    }
+
+    _drawGliding(id, values) {
+        const bar = this.get(id);
+        if (!bar) return;
+        const { start, end } = bar.shownOffset;
+        const rest = restSpan(bar);
+        const shown = { start: rest.start + start, end: rest.end + end };
+        bar.showPreview(values);
+        if (values) this._previewSpans.set(id, restSpan(bar));
+        this._glideFrom(bar, rest, shown);
+    }
+
+    /** Glides `bar` from the `shown` span if its rest moved from `rest`. */
+    _glideFrom(bar, rest, shown) {
+        const now = restSpan(bar);
+        if (
+            bar.entry.id === this._draggedId ||
+            !this.chart.motionOptions().glide ||
+            (now.start === rest.start && now.end === rest.end)
+        )
+            return;
+        this.motion.glide(bar.entry.id, {
+            start: shown.start - now.start,
+            end: shown.end - now.end,
+        });
     }
 
     /**
