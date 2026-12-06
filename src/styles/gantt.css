@@ -186,6 +186,14 @@
         z-index: 999;
     }
 
+    & .now-label {
+        position: absolute;
+        left: 4px;
+        top: 0;
+        font-size: 10px;
+        color: var(--g-text-color);
+    }
+
     & .current-ball-highlight {
         position: absolute;
         background: var(--g-today-highlight);
@@ -382,6 +390,18 @@
     & .slack-line {
         stroke: var(--g-slack-line-color);
         stroke-width: 2;
+        stroke-dasharray: 4 3;
+    }
+
+    & .slack-tick {
+        stroke: var(--g-slack-line-color);
+        stroke-width: 2;
+    }
+
+    & .slack-label {
+        fill: var(--g-slack-line-color);
+        font-size: 10px;
+        text-anchor: middle;
         pointer-events: none;
     }
 
@@ -394,5 +414,18 @@
         stroke: var(--g-critical-color);
         stroke-width: 2;
         pointer-events: none;
+    }
+
+    & .overdue-label,
+    & .overdue-bound-label {
+        fill: var(--g-critical-color);
+        font-size: 10px;
+        pointer-events: none;
+    }
+
+    & .overdue-label {
+        font-weight: 700;
+        text-anchor: middle;
+        dominant-baseline: central;
     }
 }

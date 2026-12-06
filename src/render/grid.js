@@ -541,7 +541,7 @@ export default class Grid {
             chart.options.date_labels_major_height +
             10;
 
-        const now = Temporal.Now.instant();
+        const now = this.core.now();
 
         // Check against date limits if they exist
         const { minDate, maxDate } = this.chart.dateLimits;
@@ -570,6 +570,11 @@ export default class Grid {
             appendTo: this.$container,
         });
 
+        this._createElement({
+            classes: 'now-label',
+            appendTo: this.chart.$current_highlight,
+        }).textContent = 'now';
+
         this.chart.$current_ball_highlight = this._createElement({
             top: headerHeight - 6,
             left: left - 2.5,
@@ -587,7 +592,7 @@ export default class Grid {
     getClosestGridDate() {
         const chart = this.chart;
         const { timeZone } = chart;
-        const now = Temporal.Now.instant();
+        const now = this.core.now();
 
         // Check against date limits if they exist
         const { minDate, maxDate } = this.chart.dateLimits;

@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import {
     isCritical,
+    latestEndLabel,
+    overdueHint,
+    overdueLabel,
+    slackHint,
+    slackLabel,
     lateness,
     overdueFrom,
     slackLine,
@@ -104,5 +109,59 @@ describe('overdueFrom', () => {
         expect(
             overdueFrom({ scheduled: [], latestEnd: at('2026-03-03T01:00Z') }),
         ).toBe(null);
+    });
+});
+
+const days = (d) => Temporal.Duration.from({ hours: 24 * d });
+const untilBound = { ref: 'M', at: 'start', offset: null };
+
+describe('labels', () => {
+    test('slackLabel shows positive slack only', () => {
+        expect(slackLabel({ slack: days(2) })).toBe('+2d slack');
+        expect(slackLabel({ slack: days(0) })).toBe(null);
+        expect(slackLabel({ slack: days(-1) })).toBe(null);
+        expect(slackLabel({ slack: null })).toBe(null);
+    });
+
+    test('overdueLabel shows the lateness', () => {
+        expect(overdueLabel({ slack: days(-1) })).toBe('1d late');
+        expect(overdueLabel({ slack: days(1) })).toBe(null);
+    });
+
+    test('latestEndLabel names an until bound or a dependent', () => {
+        expect(
+            latestEndLabel({ latestEndSetBy: { until: untilBound } }, 'UTC'),
+        ).toBe('until M.start');
+        expect(
+            latestEndLabel({ latestEndSetBy: { dependent: 'C' } }, 'UTC'),
+        ).toBe('for C');
+        expect(latestEndLabel({ latestEndSetBy: null }, 'UTC')).toBe(null);
+    });
+});
+
+describe('hints', () => {
+    test('slackHint says how much later the entry can start', () => {
+        expect(slackHint({ id: 'R', name: 'Review', slack: days(2) })).toBe(
+            'Review can start up to 2d later without missing an until.',
+        );
+        expect(slackHint({ id: 'R', slack: days(2) })).toMatch(/^R can start/);
+    });
+
+    test('overdueHint names the cause of the latest end', () => {
+        const entry = {
+            id: 'P',
+            name: 'Polish',
+            slack: days(-1),
+            latestEndSetBy: { until: untilBound },
+        };
+        expect(overdueHint(entry, 'UTC')).toBe(
+            'Polish ends 1d after its latest end (until M.start): shorten it or move it earlier.',
+        );
+        expect(
+            overdueHint(
+                { ...entry, latestEndSetBy: { dependent: 'C' } },
+                'UTC',
+            ),
+        ).toContain('(for C)');
     });
 });

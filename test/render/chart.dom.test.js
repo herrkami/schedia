@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, vi } from 'vitest';
 import { mountGantt } from './dom.js';
+import { Temporal } from '../../src/time/temporal_utils.js';
 
 const stateSpec = {
     timeZone: 'UTC',
@@ -110,5 +111,63 @@ describe('option now', () => {
             },
         ]);
         warn.mockRestore();
+    });
+});
+
+describe('now line and labelled marks', () => {
+    const marks = {
+        timeZone: 'UTC',
+        entries: [
+            {
+                id: 'L',
+                name: 'Late',
+                from: '2026-03-02',
+                effort: '5d',
+                until: '2026-03-04',
+            },
+            {
+                id: 'S',
+                name: 'Slack',
+                from: '2026-03-02',
+                effort: '2d',
+                until: '2026-03-10',
+            },
+        ],
+    };
+
+    test('the now line sits at now and is labelled', () => {
+        const { gantt, wrapper } = mountGantt(marks, { now: '2026-03-03' });
+        const line = wrapper.querySelector('.current-highlight');
+        const left = gantt.chart.viewport.dateToX(
+            Temporal.Instant.from('2026-03-03T00:00:00Z'),
+        );
+        expect(parseFloat(line.style.left)).toBeCloseTo(left);
+        expect(line.querySelector('.now-label').textContent).toBe('now');
+    });
+
+    test('an overdue entry shows its lateness and what sets its latest end', () => {
+        const { wrapper } = mountGantt(marks, { now: '2026-03-02' });
+        const bar = wrapper.querySelector('.bar-wrapper[data-id="L"]');
+        expect(bar.querySelector('.overdue-label').textContent).toMatch(
+            / late$/,
+        );
+        expect(bar.querySelector('.overdue-bound-label').textContent).toMatch(
+            /^until /,
+        );
+    });
+
+    test('a slack entry ends its slack line in a tick at the latest end', () => {
+        const { gantt, wrapper } = mountGantt(marks, { now: '2026-03-02' });
+        const bar = wrapper.querySelector('.bar-wrapper[data-id="S"]');
+        const tick = bar.querySelector('.slack-tick');
+        const latestEnd = gantt.core.state.entries.find(
+            (e) => e.id === 'S',
+        ).latestEnd;
+        expect(parseFloat(tick.getAttribute('x1'))).toBeCloseTo(
+            gantt.chart.viewport.dateToX(latestEnd),
+        );
+        expect(bar.querySelector('.slack-label').textContent).toMatch(
+            /^\+.* slack$/,
+        );
     });
 });

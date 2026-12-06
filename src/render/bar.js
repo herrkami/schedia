@@ -2,10 +2,21 @@ import { $, createSVG, animateSVG } from './svg_utils';
 import { scheduledEnd, scheduledStart } from '../core/index.js';
 import { progressAt, progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
-import { isCritical, lateness, overdueFrom, slackLine } from './slack.js';
-import { formatDuration } from '../time/temporal_utils.js';
+import {
+    isCritical,
+    latestEndLabel,
+    overdueFrom,
+    overdueHint,
+    overdueLabel,
+    slackHint,
+    slackLabel,
+    slackLine,
+} from './slack.js';
 
 const GROUP_BAR_HEIGHT_RATIO = 0.3;
+const SLACK_TICK_HALF_HEIGHT = 4;
+const OVERDUE_BOUND_REACH = 8;
+const LABEL_GAP = 3;
 
 /** Pointer travel beyond which a press is a drag, not a click. */
 export const DRAG_THRESHOLD_PX = 10;
@@ -325,16 +336,42 @@ export default class Bar {
         const line = slackLine(entry, (instant) =>
             this.chart.viewport.dateToX(instant),
         );
-        if (line) {
-            createSVG('line', {
-                ...line,
-                y1: bottomY,
-                y2: bottomY,
-                class: 'slack-line',
-                append_to: this.$marks,
-            });
-        }
+        if (line) this.drawSlack(line, bottomY);
         this.drawOverdue();
+    }
+
+    drawSlack({ x1, x2 }, y) {
+        const slack = createSVG('g', {
+            class: 'slack',
+            append_to: this.$marks,
+        });
+        createSVG('title', { append_to: slack }).textContent = slackHint(
+            this.entry,
+        );
+        createSVG('line', {
+            x1,
+            x2,
+            y1: y,
+            y2: y,
+            class: 'slack-line',
+            append_to: slack,
+        });
+        createSVG('line', {
+            x1: x2,
+            x2,
+            y1: y - SLACK_TICK_HALF_HEIGHT,
+            y2: y + SLACK_TICK_HALF_HEIGHT,
+            class: 'slack-tick',
+            append_to: slack,
+        });
+        const label = createSVG('text', {
+            x: (x1 + x2) / 2,
+            y: y - SLACK_TICK_HALF_HEIGHT,
+            class: 'slack-label',
+            append_to: slack,
+        });
+        label.textContent = slackLabel(this.entry);
+        if (label.getBBox().width > x2 - x1) label.remove();
     }
 
     /**
@@ -359,15 +396,28 @@ export default class Bar {
         createSVG('line', {
             x1: x,
             x2: x,
-            y1: y,
+            y1: y - OVERDUE_BOUND_REACH,
             y2: y + height,
             class: 'overdue-bound',
             append_to: this.$overdue,
         });
-        const late = lateness(this.entry);
-        if (late) {
-            createSVG('title', { append_to: this.$overdue }).textContent =
-                `${formatDuration(late, { shortForm: true })} late`;
+        const { timeZone } = this.chart;
+        createSVG('title', { append_to: this.$overdue }).textContent =
+            overdueHint(this.entry, timeZone);
+        createSVG('text', {
+            x: 0,
+            y: y + height / 2,
+            class: 'overdue-label',
+            append_to: this.$overdue,
+        }).textContent = overdueLabel(this.entry);
+        const cause = latestEndLabel(this.entry, timeZone);
+        if (cause) {
+            createSVG('text', {
+                x: x + LABEL_GAP,
+                y: y - OVERDUE_BOUND_REACH,
+                class: 'overdue-bound-label',
+                append_to: this.$overdue,
+            }).textContent = cause;
         }
         this.updateOverdue();
     }
@@ -380,7 +430,14 @@ export default class Bar {
             this.entry.kind === 'milestone'
                 ? box.x + box.width / 2
                 : box.x + box.width;
-        shade.setAttribute('width', Math.max(0, endX - shade.getX()));
+        const width = Math.max(0, endX - shade.getX());
+        shade.setAttribute('width', width);
+        const label = this.$overdue.querySelector('.overdue-label');
+        label.setAttribute('x', shade.getX() + width / 2);
+        label.setAttribute(
+            'display',
+            label.getBBox().width + 2 * LABEL_GAP > width ? 'none' : 'inline',
+        );
     }
 
     gapIntervals() {

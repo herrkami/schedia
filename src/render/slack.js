@@ -1,5 +1,5 @@
-import { scheduledEnd } from '../core/index.js';
-import { Temporal } from '../time/temporal_utils.js';
+import { describeBound, scheduledEnd } from '../core/index.js';
+import { Temporal, formatDuration } from '../time/temporal_utils.js';
 
 /** From the entry's end to its latestEnd, or null unless slack is positive. */
 export function slackLine(entry, toX) {
@@ -25,4 +25,39 @@ export function overdueFrom(entry) {
     const { latestEnd } = entry;
     if (!end || !latestEnd) return null;
     return Temporal.Instant.compare(end, latestEnd) > 0 ? latestEnd : null;
+}
+
+const shortDuration = (duration) =>
+    formatDuration(duration, { shortForm: true });
+
+/** `+2d slack` for positive slack, else null. */
+export function slackLabel(entry) {
+    return entry.slack?.sign > 0
+        ? `+${shortDuration(entry.slack)} slack`
+        : null;
+}
+
+/** `1d late` for an entry ending after its latestEnd, else null. */
+export function overdueLabel(entry) {
+    const late = lateness(entry);
+    return late ? `${shortDuration(late)} late` : null;
+}
+
+/** What sets the latestEnd: `until <bound>` or `for <dependent id>`, else null. */
+export function latestEndLabel(entry, timeZone) {
+    const setBy = entry.latestEndSetBy;
+    if (setBy?.until) return `until ${describeBound(setBy.until, timeZone)}`;
+    if (setBy?.dependent) return `for ${setBy.dependent}`;
+    return null;
+}
+
+const nameOf = (entry) => entry.name ?? entry.id;
+
+export function slackHint(entry) {
+    return `${nameOf(entry)} can start up to ${shortDuration(entry.slack)} later without missing an until.`;
+}
+
+export function overdueHint(entry, timeZone) {
+    const cause = latestEndLabel(entry, timeZone);
+    return `${nameOf(entry)} ends ${shortDuration(lateness(entry))} after its latest end${cause ? ` (${cause})` : ''}: shorten it or move it earlier.`;
 }

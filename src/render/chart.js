@@ -191,7 +191,7 @@ export default class Chart {
 
     /** The core's extent, or now for both ends when there are no entries. */
     extentOrNow() {
-        const now = Temporal.Now.instant();
+        const now = this.core.now();
         return this.core.extent() ?? { start: now, end: now };
     }
 
