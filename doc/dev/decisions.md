@@ -612,7 +612,9 @@ The latest pass has the twin of the pushing effort rule: `end.latest ≤ start.l
 
 - Why: the end is the start plus the effort, so the start's latest limits the end; without the rule such an entry passed validation and was then `missing-limit` while its window showed the limit. It also tightens windows wherever a `start.latest` (own or pulled by a dependent's `earliest` anchor on the start) is tighter than the end's own latest, and it finds conflicts through a `start.latest` that were missed before.
 - Not for groups: a group's end follows its children, not its start plus an effort, as in the pushing rule.
-- Known limit: a `start.latest` in unavailable time gives an end whose backward placement starts at the next available instant, after the limit, so the entry is reported `late` against its own `start.latest` (the latest real start lies just before the gap and is not an instant placement produces).
+- A task's `start.latest` is missed (`late`) only when available time lies between the limit and the scheduled start. Milestones and groups keep the calendar comparison; the message duration stays calendar time, like an end's.
+- Why: a gap before the start is equivalent to starting at the limit in work time. A `start.latest` in unavailable time (or at the end of availability) gives an end whose backward placement starts at the next available instant, after the limit, which is as early as the task can start.
+- Rejected: rounding `start.latest` back in the window rule: there is no clean target, because availability is half-open and the result would be a 1 ns ScheduledSlot.
 - Rejected: tightening `missing-limit` to require an earliest limit or an `end.latest` (forbids a readable spec, "start this by Friday", that the window model can place).
 
 ### Edges and sides name the limits

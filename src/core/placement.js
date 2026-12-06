@@ -170,11 +170,12 @@ function placeGroup(entry, planned, limits) {
 }
 
 /** The limits in `limits` that resolve to an instant before `instant`. */
-function missedBy(instant, limits, resolve) {
+function missedBy(instant, limits, resolve, isMissed = () => true) {
     return limits.flatMap((limit) => {
         const limitInstant = resolve(limit);
         return limitInstant &&
-            Temporal.Instant.compare(instant, limitInstant) > 0
+            Temporal.Instant.compare(instant, limitInstant) > 0 &&
+            isMissed(limitInstant)
             ? [{ limit, instant: limitInstant }]
             : [];
     });
@@ -195,10 +196,19 @@ export function lateProblems(state, entry, resolve) {
     return entry.planned.flatMap((planned) => {
         const span = plannedSpan(entry, planned.id);
         if (!span) return [];
+        // A task's start limit counts as missed only when available time
+        // lies between it and the start.
+        const hasAvailableTime = (limitInstant) =>
+            entry.kind !== 'task' ||
+            state.availability.measure(limitInstant, span.start).sign > 0;
         return [
-            ...missedBy(span.start, planned.start.latest, resolve).map(
-                (missed) =>
-                    lateProblem(state, entry, 'starts', span.start, missed),
+            ...missedBy(
+                span.start,
+                planned.start.latest,
+                resolve,
+                hasAvailableTime,
+            ).map((missed) =>
+                lateProblem(state, entry, 'starts', span.start, missed),
             ),
             ...missedBy(span.end, planned.end.latest, resolve).map((missed) =>
                 lateProblem(state, entry, 'ends', span.end, missed),

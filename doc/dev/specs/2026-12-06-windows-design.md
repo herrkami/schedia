@@ -107,7 +107,7 @@ In reference order — the order of the pushing rules, i.e. anchors in `earliest
 
 Placement problems:
 
-- `late`: an edge scheduled after its window's latest. One problem per missed own `latest` limit, including dropped conflict anchors. Messages: `<id> ends 1d after its limit 1d before launch.start` and `<id> starts …`.
+- `late`: an edge scheduled after its window's latest. One problem per missed own `latest` limit, including dropped conflict anchors. Messages: `<id> ends 1d after its limit 1d before launch.start` and `<id> starts …`. A task's start counts as missed only when available time lies between the limit and the start (a gap before the start equals starting at the limit in work time); milestones and groups compare calendar instants. Durations in messages are calendar time.
 - `overdue-effort`: `<id> has <duration> of remaining effort before now`, `ids: [id]`.
 - `no-available-time`, `non-positive-effort`, `non-exact-effort` as today.
 

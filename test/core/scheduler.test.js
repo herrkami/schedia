@@ -585,6 +585,66 @@ describe('schedule gaps', () => {
             expect(endLatestOf(state, 'A')).toEqual(at('2026-03-06T16:00:00Z'));
         });
 
+        describe('a start latest in unavailable time', () => {
+            const officeState = (entries) => {
+                const state = new State({
+                    now: NOW,
+                    timeZone: 'UTC',
+                    availability: office,
+                });
+                state.replaceAll(entries);
+                return { state, ...schedule(state) };
+            };
+            const task = (startLatest, kind = 'task') =>
+                entry('T', {
+                    kind,
+                    effort: kind === 'task' ? 'PT4H' : 'PT0S',
+                    start: { latest: [at(startLatest)] },
+                });
+
+            test.each(['2026-03-04T17:00:00Z', '2026-03-04T18:00:00Z'])(
+                'at %s is not late for a task placed after the gap',
+                (limit) => {
+                    const { state, problems } = officeState([task(limit)]);
+                    expect(span(state, 'T')).toEqual([
+                        '2026-03-05T09:00:00Z',
+                        '2026-03-05T13:00:00Z',
+                    ]);
+                    expect(problems).toEqual([]);
+                },
+            );
+
+            test('a limit before available time is still late', () => {
+                const { problems } = officeState([
+                    entry('T', {
+                        effort: 'PT4H',
+                        start: {
+                            earliest: [at('2026-03-05T09:00:00Z')],
+                            latest: [at('2026-03-04T10:00:00Z')],
+                        },
+                    }),
+                ]);
+                expect(problems).toContainEqual(
+                    expect.objectContaining({ code: 'late', ids: ['T'] }),
+                );
+            });
+
+            test('a milestone keeps the calendar comparison', () => {
+                const { problems } = officeState([
+                    entry('M', {
+                        kind: 'milestone',
+                        start: {
+                            earliest: [at('2026-03-05T09:00:00Z')],
+                            latest: [at('2026-03-04T18:00:00Z')],
+                        },
+                    }),
+                ]);
+                expect(problems).toContainEqual(
+                    expect.objectContaining({ code: 'late', ids: ['M'] }),
+                );
+            });
+        });
+
         test('an unknown TimeSet is a problem and the limit is unusable', () => {
             const { state, problems } = runWithOffice([
                 a(),
