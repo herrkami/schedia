@@ -50,18 +50,21 @@
         </main>
         <script type="module">
             import Gantt from './src/index.js';
-            import { Temporal } from './src/time/temporal_utils.js';
 
             // Dates are relative to the current day, so that now (the clock;
             // the option `now` stays unset) falls inside every chart.
-            const day = (n) =>
-                Temporal.Now.plainDateISO('UTC').add({ days: n }).toString();
+            const day = (n) => {
+                const date = new Date();
+                date.setDate(date.getDate() + n);
+                const pad = (value) => String(value).padStart(2, '0');
+                return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+            };
 
             const sections = [
                 {
                     id: 'entries',
                     title: 'Entries and kinds',
-                    text: 'A task has an effort, a milestone sits at one point in time, and a group spans from one time to another, here from its first child to its last. Arrows follow the references between entries.',
+                    text: 'A task has an effort, a milestone sits at one point in time, and a group spans from one reference to another, here from the start of the first task to the milestone. Arrows follow the references between entries.',
                     stateSpec: {
                         entries: [
                             {
@@ -236,7 +239,6 @@
                 },
             ];
 
-            // render
             const container = document.getElementById('sections');
             for (const { id, title, text, stateSpec, options } of sections) {
                 const section = document.createElement('section');
