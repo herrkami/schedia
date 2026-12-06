@@ -557,3 +557,10 @@ The late mark starts at the earlier of the window's `end.latest` (when the last 
 
 - Why: the window's `end.latest` is null or loose when a conflict anchor was dropped, so the mark would be missing while a `late` problem is reported; the earlier instant is where the entry first misses a limit and shows the largest lateness. Render calls the core helper, which shares `missedBy` with `lateProblems`, so the mark and the problems agree and render holds no scheduler rule.
 - Rejected: the later of the two (hides the first miss); computing the miss in render (duplicates the scheduler's `late` rule).
+
+### A new now redraws all bars
+
+`Core#setNow` emits its change event with an internal `nowSet: true`; the facade strips it before emitting and redraws the marks of all bars, since overdue effort changes with now while `scheduled` and `window` do not.
+
+- Why: `changed` keeps one meaning, entries whose schedule changed.
+- Rejected: all ids in `changed` (it would mean two things and consumers would get spurious move handling); a dedicated `now` event (can be added if a second consumer appears).

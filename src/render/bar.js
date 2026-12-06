@@ -498,7 +498,8 @@ export default class Bar {
             const nameTo = nameFrom + name.getBBox().width;
             fits = centre + half < nameFrom || centre - half > nameTo;
         }
-        label.setAttribute('display', fits ? 'inline' : 'none');
+        // Not `display: none`: a display:none element has no box to measure.
+        label.setAttribute('visibility', fits ? 'visible' : 'hidden');
     }
 
     updateLate() {
@@ -830,7 +831,6 @@ export default class Bar {
                 imgMask?.setAttribute('x', newImgX);
             }
         }
-        this.updateOverdueLabel();
         this.updateOverdueLabel();
     }
 

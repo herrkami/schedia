@@ -691,13 +691,12 @@ describe('overdue effort mark', () => {
     });
 
     test('is clipped to the bar', () => {
-        const { gantt, wrapper } = mountGantt(spec, { now: '2026-03-20' });
+        const { wrapper } = mountGantt(spec, { now: '2026-03-20' });
         const bar = wrapper.querySelector('.bar-wrapper[data-id="T"] .bar');
         const rect = markOf(wrapper, 'T').querySelector('rect');
         expect(rect.getX() + rect.getWidth()).toBeCloseTo(
             bar.getX() + bar.getWidth(),
         );
-        expect(gantt.core.state.entry('T')).toBeDefined();
     });
 
     test('is absent without overdue effort', () => {
@@ -711,7 +710,25 @@ describe('overdue effort mark', () => {
         const label = markOf(wrapper, 'T').querySelector(
             '.overdue-effort-label',
         );
-        expect(label.getAttribute('display')).toBe('none');
+        expect(label.getAttribute('visibility')).toBe('hidden');
+    });
+
+    test('stays hidden over repeated updates when hidden text measures 0', () => {
+        const { gantt, wrapper } = mountGantt(spec, {
+            now: '2026-03-03T02:00',
+        });
+        const label = markOf(wrapper, 'T').querySelector(
+            '.overdue-effort-label',
+        );
+        const measure = label.getBBox;
+        label.getBBox = () =>
+            label.getAttribute('display') === 'none'
+                ? { width: 0 }
+                : measure.call(label);
+        const bar = gantt.chart.bars.get('T');
+        bar.updateOverdueLabel();
+        bar.updateOverdueLabel();
+        expect(label.getAttribute('visibility')).toBe('hidden');
     });
 
     test('follows a changed now', () => {

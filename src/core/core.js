@@ -71,7 +71,11 @@ export class Core {
         return { granted: true, ...clamped, entries };
     }
 
-    /** Sets now, or returns to the clock with null, and reschedules. */
+    /**
+     * Sets now, or returns to the clock with null, and reschedules.
+     * The change event carries `nowSet: true`, for the facade only: overdue
+     * effort changes with now while `changed` stays empty.
+     */
     setNow(instant) {
         this.state.now = instant;
         const { changed, problems } = schedule(this.state);
