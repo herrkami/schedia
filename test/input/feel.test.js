@@ -1,28 +1,38 @@
 import { describe, expect, test } from 'vitest';
-import { magnetic, rubber, snapPitchPx } from '../../src/input/feel.js';
+import { magnetic, rubber, snapStepPx } from '../../src/input/feel.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
 describe('magnetic', () => {
-    const g = 200;
-    const p = 40;
+    const snapX = 200;
+    const stepPx = 40;
 
     test('fixed at the snap point and at the half-way point', () => {
-        expect(magnetic(g, g, p)).toBe(g);
-        expect(magnetic(g + p / 2, g, p)).toBeCloseTo(g + p / 2, 9);
-        expect(magnetic(g - p / 2, g, p)).toBeCloseTo(g - p / 2, 9);
+        expect(magnetic(snapX, snapX, stepPx)).toBe(snapX);
+        expect(magnetic(snapX + stepPx / 2, snapX, stepPx)).toBeCloseTo(
+            snapX + stepPx / 2,
+            9,
+        );
+        expect(magnetic(snapX - stepPx / 2, snapX, stepPx)).toBeCloseTo(
+            snapX - stepPx / 2,
+            9,
+        );
     });
 
     test('is monotone between the half-way points', () => {
         let last = -Infinity;
         for (let i = 0; i < 50; i++) {
-            const shown = magnetic(g - p / 2 + (i * p) / 49, g, p);
+            const shown = magnetic(
+                snapX - stepPx / 2 + (i * stepPx) / 49,
+                snapX,
+                stepPx,
+            );
             expect(shown).toBeGreaterThan(last);
             last = shown;
         }
     });
 
     test('barely moves near the snap point', () => {
-        expect(magnetic(g + 0.5, g, p) - g).toBeLessThan(0.05);
+        expect(magnetic(snapX + 0.5, snapX, stepPx) - snapX).toBeLessThan(0.05);
     });
 });
 
@@ -46,15 +56,15 @@ describe('rubber', () => {
     });
 });
 
-describe('snapPitchPx', () => {
+describe('snapStepPx', () => {
     test('returns the distance between snap points', () => {
         const dayMs = 86400000;
         const xToSnapped = (px) =>
             Temporal.Instant.fromEpochMilliseconds(
                 Math.round(px / 45) * 45 * dayMs,
             );
-        expect(Math.abs(snapPitchPx(xToSnapped, 90) - 45)).toBeLessThanOrEqual(
-            1,
+        expect(Math.abs(snapStepPx(xToSnapped, 90) - 45)).toBeLessThanOrEqual(
+            0.5,
         );
     });
 });

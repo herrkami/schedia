@@ -1,23 +1,23 @@
 export const RUBBER_REACH_PX = 120;
-export const RUBBER_C = 0.55;
+export const RUBBER_STIFFNESS = 0.55;
 
-/** The shown x for pointer `x` near snap point `g` with snap step `p` (all px): sticky at `g`, free at the half-way points. */
-export function magnetic(x, g, p) {
-    const t = (x - g) / p;
-    return g + p * (t - Math.sin(2 * Math.PI * t) / (2 * Math.PI));
+/** The shown x for pointer `x` near snap point `snapX` with snap step `stepPx` (all px): sticky at `snapX`, free at the half-way points. */
+export function magnetic(x, snapX, stepPx) {
+    const t = (x - snapX) / stepPx;
+    return snapX + stepPx * (t - Math.sin(2 * Math.PI * t) / (2 * Math.PI));
 }
 
-/** Damps an overshoot `d` past a limit; approaches `RUBBER_REACH_PX` asymptotically. */
+/** Damps an overshoot `d` past where the slack ends; approaches `RUBBER_REACH_PX` asymptotically. */
 export function rubber(d) {
     const a = Math.abs(d);
     return (
-        (Math.sign(d) * RUBBER_REACH_PX * RUBBER_C * a) /
-        (RUBBER_REACH_PX + RUBBER_C * a)
+        (Math.sign(d) * RUBBER_REACH_PX * RUBBER_STIFFNESS * a) /
+        (RUBBER_REACH_PX + RUBBER_STIFFNESS * a)
     );
 }
 
 /** The snap step in px at snap point `gx`; `xToSnapped(px)` returns the snapped Instant. */
-export function snapPitchPx(xToSnapped, gx) {
+export function snapStepPx(xToSnapped, gx) {
     const snapPoint = xToSnapped(gx);
     const stays = (distance) => xToSnapped(gx + distance).equals(snapPoint);
     let hi = 1;
@@ -29,5 +29,5 @@ export function snapPitchPx(xToSnapped, gx) {
         else hi = mid;
     }
     // Nearest snapping flips half-way to the next point.
-    return 2 * hi;
+    return hi + lo;
 }
