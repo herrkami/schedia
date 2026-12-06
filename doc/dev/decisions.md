@@ -92,6 +92,7 @@ E.g. bar drag is handled in Bars, which calls `chart.viewport` and `chart.core`.
 - Bars no longer subscribe to core `change`. The facade calls `chart.refresh(changed)`, except while a `load` or a structural edit is followed by a full render, so bars are not moved twice (and never onto stale rows).
 - The `popup` function and its action callbacks now receive the Chart, not the Gantt (public behaviour change).
 - Rejected: a `load` flag in the core's `change` payload (leaks a renderer concern into the core).
+
 ### Planner writes `planned`, Scheduler writes `scheduled`
 
 Bar reads positions from Viewport and never changes entries. A drag becomes a request to the Planner, the only writer of `planned` and `progress`; the Scheduler is the only writer of `scheduled`.
@@ -171,7 +172,7 @@ A `TimeSet` is an immutable tree of weekly patterns, interval lists and union / 
 `availability` in the StateSpec is a ref (id, `always`, `never` or inline spec) into `timeSets`; the Scheduler places every effort into it.
 
 - Why: one rule for the whole chart is the smallest thing that covers weekends and office hours.
-- Rejected: an inline Scheduler option (not part of the State, so `getState` would lose it); a reference per entry (no use case yet); contexts (step 4 of the roadmap will supersede this).
+- Rejected: an inline Scheduler option (not part of the State, so `getState` would lose it); a reference per entry (no use case yet); contexts (step 4 of the roadmap, paused, would supersede this).
 
 ### Operands of a TimeSetSpec are refs: an id, `always`, `never` or an inline spec
 
@@ -246,14 +247,15 @@ The direction is agreed; each step is decided in its own design. Built in four s
 1. Done: restructure into spec layer, State, Planner, Scheduler and renderer with planned/scheduled as the interfaces; scheduler trivial. Design: [specs/2026-12-04-core-split-design.md](specs/2026-12-04-core-split-design.md).
 2. Done: time sets; renderer highlights move onto them. Design: [specs/2026-12-05-time-sets-design.md](specs/2026-12-05-time-sets-design.md).
 3. Done: references and constraint propagation. Design: [specs/2026-12-05-propagation-design.md](specs/2026-12-05-propagation-design.md). The step 2 design's non-goal "the Scheduler placing only the remaining effort after progress (step 3)" moved to step 4 (see below).
-4. Contexts with capacity, and placement.
+4. Paused: contexts with capacity, and placement. The chart is usable as it is; the missing features should come from using it, so a refinement step came first.
+5. Done: refinement: now, remaining effort, sequential PlannedSlots, labelled marks, interactive dragging, scroll range, DOM tests, demo. Design: [specs/2026-12-06-refinement-design.md](specs/2026-12-06-refinement-design.md). Step 4's Terms hold.
 
 - **Temporal only inside.** Readable values (`'2d'`, date-only) are converted by the spec layer, in both directions; engines never see strings.
 - **Entries with PlannedSlots and ScheduledSlots, split by writer.** An entry is one chart row. `planned` (user via Planner only): PlannedSlots with effort, `from` / `until`, constraints, preferences. `scheduled` (Scheduler only): ScheduledSlots (`start`, `end`), each pointing to its PlannedSlot. The renderer reads `scheduled` and turns drags into `planned` edits. An entry crossing unavailable time gets several ScheduledSlots; the renderer draws the gaps.
 - **Spec** is the readable, JSON-safe form (`StateSpec`, `EntrySpec`) and mirrors the State; the spec layer converts it. No Frappe input format.
 - **State** is everything the core knows (entries, `timeZone`, later contexts and time sets). Rejected: "Model" (it describes, it does not model; the rules are in Planner and Scheduler), `SpecState` (the spec is the State's readable snapshot, not its source), `Plan` / `Schedule` (clash with `planned` / `scheduled`).
 - **`timeZone` is State-wide** (default UTC); _calendar_ means only Temporal's calendar system, never availability.
-- **Progress is a recorded fact**, neither planned nor scheduled. The Scheduler currently places the whole effort; placing only the remaining effort comes with step 4.
+- **Progress is a recorded fact**, neither planned nor scheduled. The Scheduler places only the remaining effort, from now on (see Propagation).
 - **`kind`**: `task`, `group` (spans its children via references, uses no capacity), `milestone`. Explicit, not inferred from zero effort.
 - **Arrows come from references** in `from` / `until` (`'A.end'` in the spec); arrows are derived from them.
 - **Time set**: a set of intervals, possibly recurring, in a time zone; `contains(t)`, `intervals(from, to)`, union / intersection / difference. Replaces per-day predicates (`isIgnored`, `isHighlighted`) at any resolution. Highlights are named time sets with a display role only.
@@ -302,7 +304,14 @@ Unit tests live in `test/` and run with Vitest. GitHub Actions runs lint, format
 
 - Why: Vitest reuses the Vite toolchain and runs the ES modules in `src/` without extra config.
 - Rejected: `node:test` (needs a resolve hook for the extensionless imports in `src/`). Jest (separate transform setup for ES modules).
-- Next: DOM tests (Viewport, Grid) via jsdom or Vitest browser mode, decided when the first one is written.
+
+### happy-dom for DOM tests
+
+Renderer tests are files named `*.dom.test.js` that opt into happy-dom with `// @vitest-environment happy-dom`; the rest of the suite runs in Node. `test/render/dom.js` stubs what happy-dom lacks (`getBBox` measures text as a fixed-width run, no layout).
+
+- Why: the marks, the now line, the popup and the drag preview are DOM behaviour that pure-function tests did not cover; happy-dom is light and fast.
+- Rejected: jsdom (heavier, slower, no SVG advantage here); Vitest browser mode (a real browser in CI for what stubs cover).
+- Limit: no layout, so tests of what fits a bar or a line stub widths; real layout is checked in the demo.
 
 ## Styling
 
@@ -412,12 +421,12 @@ An entry with `from` bounds of which none resolves (unknown, cyclic, non-exact o
 
 `progress` splits an entry's effort into done effort, consumed in PlannedSlot order, and remaining effort; the Scheduler places the remaining effort no earlier than now (`State#now`, the clock when `null`). This replaces the step 3 decision to leave it to step 4.
 
-- A done part and the remaining effort that touch form one ScheduledSlot, as one `take` would give; a gap between them is an ordinary gap.
+- Ruling: a done part and the remaining effort that touch merge into one ScheduledSlot, as one `take` would give; a gap between them is an ordinary gap.
 - Without `from`, remaining efforts are placed backwards from the latest end, last to first; those starting before now or the previous PlannedSlot's end then move forward to start there, so the PlannedSlots stay in order and do not overlap. Each is `late` against its own `until` bounds.
 - In the backward pass a PlannedSlot ends by the next one's latest start; for slack, a PlannedSlot with `from` starts no earlier than the previous one's end.
-- The facade option `now` that does not parse is the load problem `invalid-option`; the chart then uses the clock.
+- The sequential rule is its own decision below; the effort split is `effortSplit` in `progress.js`.
 - Why: the chart should say what is left to do and whether it still fits; the refinement step brings now forward without step 4's preferences.
-- Rejected: placing each remaining effort without `from` at now on its own (PlannedSlots of one entry would overlap); keeping the done part as its own ScheduledSlot when it touches the remaining effort (no visible difference, and it would change every started bar).
+- Rejected: placing done and remaining effort without a now (progress would change nothing about the plan, and a half-done task from last week would never be late); placing each remaining effort without `from` at now on its own (PlannedSlots of one entry would overlap); keeping the done part as its own ScheduledSlot when it touches the remaining effort (no visible difference, and it would change every started bar).
 
 ### Planner moves by kind
 
@@ -456,3 +465,63 @@ While dragging, `Bars` draws only what `core.preview` returns: the dragged bar a
 
 - Why: the bar never jumps on release, because what is drawn is what the request will grant; one code path for move, resize and progress.
 - Rejected: shifting the bar geometrically and previewing only dependents (the bar would not stop at its limit); throttling every preview to one per animation frame (not needed below a frame, and previews already run once per snapped position only).
+
+### now is on the State, not in the spec
+
+`State#now` is an `Instant` or `null` (the clock at each `schedule` run). `Core#setNow(instant | null)` sets it and reschedules like an edit; `Core#now()` is `state.now` or the clock. The facade option `now` (an Instant or a time string in the State's time zone) calls `setNow` before the first load and in `updateOptions`; `now: null` means the clock. `State#scheduledAt` is the now of the last schedule run.
+
+- Why: now is not user data; it is a view of the plan at a moment, so `getState` and the StateSpec stay free of it, and tests set it without touching the clock. One now serves scheduling, the now line and `scrollToNow`.
+- Rejected: a field in the StateSpec (it would be saved and reloaded as if it were part of the plan); reading the clock inside the Scheduler (tests could not pin it); rescheduling on a timer (non-goal: nothing changes as time passes until an edit, a load or `setNow`).
+
+### Problem code `invalid-option`
+
+A facade option `now` that does not parse gives the load problem `invalid-option` and the chart uses the clock. `updateOptions({ now })` applies the value, with the same problem when it does not parse.
+
+- Why: an option is not a spec, but an invalid one should be reported like invalid input, not thrown or silently ignored.
+- Rejected: throwing (invalid input yields problems, never exceptions).
+
+### An entry's PlannedSlots are placed one after another
+
+With `from`, a PlannedSlot starts no earlier than the previous one ends; without `from`, they are placed backwards and a PlannedSlot ends by the next one's latest start. A remaining effort pushed forward by now keeps this order.
+
+- Why: PlannedSlots of one entry are the same work in parts; overlapping parts made an entry without `from` overlap itself.
+- Rejected: placing each PlannedSlot on its own (the old overlap).
+- Known gap: an entry that mixes PlannedSlots with and without `from` is unsupported; they form two independent chains, which may overlap.
+
+### Marks are labelled; hover text says what to do
+
+The slack line carries `+2d slack` and ends in a tick at `latestEnd`; the overdue shade carries `1d late`; the line at `latestEnd` reaches above the bar and names what sets it (`until Thu`, `for C`), recorded per entry by the Scheduler as `latestEndSetBy`. A label that does not fit is left out (the slack label is removed, the overdue label is hidden with `display: none` and reappears while a drag makes room), and the hover text, one sentence per mark, still says it.
+
+- Why: the marks needed explaining; naming the cause (the immediate one, a group's limit names the group) says what to change.
+- Rejected: reserving room for a label and flagging the entry when it does not fit (changes the layout by label length); hover-only cards (hidden until hovered, no overview of a chart).
+- Ruling: the overdue label uses `display: none` because its width is measured again on every drag step and its element is kept; the slack label is only drawn on a render, so removing it is enough.
+
+### Preview lives in the core
+
+`Core#preview(edit)` clamps the edit with `Planner#clamp`, applies it to `State#copy()` (shallow entries), schedules the copy and returns `{ edit, limit, entries }` or a rejection; it changes nothing and emits no event. `Bars` draws the result and sends the clamped edit once on release.
+
+- Why: the Planner and the Scheduler stay the only places for edit and placement rules; the host sees one edit per drag.
+- Rejected: real edits while dragging (a burst of `change` events and intermediate edits, and cancelling needs an undo); clamping and moving dependents in the renderer (copies Planner and Scheduler rules into it, against the layering).
+
+### A drag stops at its limit and shows the consequences live
+
+The dragged bar stops at the limit (latest `from` reference, or now for an entry with no done effort); dependents and new lateness are drawn while dragging. `until` bounds never clamp: lateness is allowed and shows as overdue.
+
+- Why: no verdict after the fact; what is drawn is what the release will grant.
+- Rejected: showing a verdict and snapping the bar back (a jump back, the problem to solve).
+- Ruling: the limit line sits at `limit.instant`, while the dragged bar sits at the snapped edit position (the first snap boundary at or after the limit).
+- Ruling: no `requestAnimationFrame` throttle for the drag preview. Measured cost: 0.5 to 1 ms in the demo, about 25 ms for a 300 entry chain. Revisit for large charts.
+
+### The scroll range is fitted to the extent; an endless axis is deferred
+
+See "Sized SVG with native scrolling". The range follows the entries, now and `bounds`, so the chart scrolls as far as its content reaches.
+
+- Why: the fixed range cut off charts far from the anchor; an endless axis and zooming are a later renderer step.
+- Rejected: an endless axis in this step (non-goal).
+
+### The demo uses only the public API
+
+`index.html` builds its dates relative to the current local day, so now is meaningful, and imports only what the public API exports.
+
+- Why: it doubles as a check that the public API suffices; relative dates keep its progress and overdue marks meaningful on any day.
+- Rejected: fixed dates (the demo would age into a chart of the past).
