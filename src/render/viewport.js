@@ -16,6 +16,8 @@ import { Temporal, add } from '../time/temporal_utils';
  * Viewport owns coordinate conversion and buffer range decisions.
  * Grid is a consumer — it creates/removes elements on command.
  */
+const MIN_SIDE_PX = 10000;
+
 export default class Viewport {
     /**
      * @param {Object} options
@@ -30,7 +32,8 @@ export default class Viewport {
             throw new Error('Viewport requires an anchorDate');
         }
         this.anchorDate = options.anchorDate;
-        this.svgCenterPx = options.svgCenterPx ?? 10000;
+        this.svgCenterPx = options.svgCenterPx ?? MIN_SIDE_PX;
+        this.svgWidthPx = this.svgCenterPx * 2;
 
         this.columnWidthPx = options.columnWidthPx || 45;
         this.stepInterval = options.stepInterval || 1;
@@ -107,11 +110,36 @@ export default class Viewport {
     }
 
     /**
-     * Get the total SVG width (fixed large value for scroll room)
-     * @returns {number}
+     * Size the SVG so that start and end lie at least marginPx inside it,
+     * with at least MIN_SIDE_PX on each side of the anchor.
+     * @param {Temporal.Instant} start
+     * @param {Temporal.Instant} end
+     * @param {number} marginPx
      */
+    fitRange(start, end, marginPx) {
+        const offsetPx = (instant) =>
+            (instant.epochMilliseconds - this.anchorDate.epochMilliseconds) /
+            this.msPerPixel;
+        const leftPx = Math.max(MIN_SIDE_PX, marginPx - offsetPx(start));
+        const rightPx = Math.max(MIN_SIDE_PX, marginPx + offsetPx(end));
+        this.svgCenterPx = Math.ceil(leftPx);
+        this.svgWidthPx = this.svgCenterPx + Math.ceil(rightPx);
+    }
+
+    /**
+     * Whether start and end lie at least marginPx inside the SVG.
+     * @returns {boolean}
+     */
+    covers(start, end, marginPx) {
+        return (
+            this.dateToX(start) >= marginPx &&
+            this.dateToX(end) <= this.svgWidthPx - marginPx
+        );
+    }
+
+    /** @returns {number} */
     getSvgWidthPx() {
-        return this.svgCenterPx * 2;
+        return this.svgWidthPx;
     }
 
     // =========================================================================

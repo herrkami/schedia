@@ -87,7 +87,7 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 #### Viewport: coordinate authority
 
 - `dateToX(instant)`, `xToDate(px)`.
-- Coordinates: `anchorDate` (earliest scheduled start, floored to the step unit) maps to `svgCenterPx` (10 000). The SVG is a fixed `2 × svgCenterPx` wide; native scrolling stays untouched.
+- Coordinates: `anchorDate` (earliest scheduled start, floored to the step unit) maps to `svgCenterPx` (at least 10 000). `fitRange` sizes the SVG at render so the extent, now and the bounds lie at least a container width inside it, at least 10 000 px per side; native scrolling stays untouched.
 - Scale: `msPerPixel` from column width and step (`setScale`).
 - Buffer policy: the pixel range `[scrollLeft − margin, scrollLeft + clientWidth + margin]` (margin = 2 × clientWidth) that should hold grid elements; `needsBufferUpdate` triggers when less than half a viewport of margin remains.
 

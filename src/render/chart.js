@@ -24,6 +24,8 @@ import Viewport from './viewport';
  * The Chart decides what to render and manages scroll behavior.
  * The Viewport only handles coordinate conversion.
  */
+const NO_LAYOUT_MARGIN_PX = 1000;
+
 export default class Chart {
     /**
      * @param {Object} deps
@@ -177,6 +179,8 @@ export default class Chart {
             stepUnit: options.stepUnit,
         });
 
+        this.fitScrollRange();
+
         // Set up grid
         this.setupGrid(options.viewMode);
 
@@ -193,6 +197,37 @@ export default class Chart {
     extentOrNow() {
         const now = this.core.now();
         return this.core.extent() ?? { start: now, end: now };
+    }
+
+    /** Earliest and latest of the extent, now and the date limits. */
+    scrollRangeEnds() {
+        const { start, end } = this.extentOrNow();
+        const { minDate, maxDate } = this.dateLimits;
+        const instants = [start, end, this.core.now(), minDate, maxDate].filter(
+            Boolean,
+        );
+        const compare = Temporal.Instant.compare;
+        return {
+            start: instants.reduce((a, b) => (compare(a, b) <= 0 ? a : b)),
+            end: instants.reduce((a, b) => (compare(a, b) >= 0 ? a : b)),
+        };
+    }
+
+    /** A viewport width of scroll room beyond every end. */
+    scrollMarginPx() {
+        // Zero without layout (tests, detached containers).
+        return this.$container.clientWidth || NO_LAYOUT_MARGIN_PX;
+    }
+
+    fitScrollRange() {
+        const { start, end } = this.scrollRangeEnds();
+        this.viewport.fitRange(start, end, this.scrollMarginPx());
+    }
+
+    /** Whether the scroll range no longer reaches every end with its margin. */
+    scrollRangeOutdated() {
+        const { start, end } = this.scrollRangeEnds();
+        return !this.viewport.covers(start, end, this.scrollMarginPx());
     }
 
     /**

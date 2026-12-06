@@ -140,7 +140,11 @@ export default class Gantt {
                 this.#pendingChange = change;
                 return;
             }
-            this.chart.refresh(payload.changed);
+            if (this.chart.scrollRangeOutdated()) {
+                this.changeViewMode(undefined, true);
+            } else {
+                this.chart.refresh(payload.changed);
+            }
             this.#emit('change', change);
         });
         this.core.on('reject', (payload) => this.#emit('reject', payload));

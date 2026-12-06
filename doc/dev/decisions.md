@@ -216,7 +216,7 @@ The Scheduler asks `availability.take(start, effort, limit)` and gets the Interv
 
 ### Fixed-width SVG with native scrolling
 
-The SVG is `2 × svgCenterPx` wide; the floored earliest task start sits at `svgCenterPx`. The browser's native `overflow: auto` scrolling is untouched.
+The floored earliest task start sits at `svgCenterPx`. The SVG width is set by `Viewport#fitRange` on render: at least 10 000 px per side, more when the extent, now or the bounds need it, plus one container width of margin (1000 px where there is no layout). A `change` whose extent leaves the range minus margin re-renders, keeping the scrolled-to date. The browser's native `overflow: auto` scrolling is untouched. Rejected: an endless axis (non-goal).
 
 - Why: native scroll gives momentum, scrollbars and accessibility for free; growing the SVG during a scroll caused content jumps.
 - Rejected: `viewBox` manipulation with wheel interception (reimplements scrolling). Extending the SVG when nearing an edge (jumps, unbounded DOM).

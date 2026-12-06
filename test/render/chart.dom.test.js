@@ -371,3 +371,36 @@ describe('dragging previews', () => {
         expect(events).toHaveLength(1);
     });
 });
+
+describe('scroll range', () => {
+    const years = {
+        timeZone: 'UTC',
+        entries: [
+            { id: 'A', name: 'A', from: '2026-01-05', effort: '1d' },
+            { id: 'B', name: 'B', from: '2028-01-05', effort: '1d' },
+        ],
+    };
+
+    test('reaches the last end of entries two years apart in Hour view', () => {
+        const { gantt } = mountGantt(years, { view_mode: 'Hour' });
+        const { viewport } = gantt.chart;
+        const end = Temporal.Instant.from('2028-01-06T00:00:00Z');
+        expect(viewport.dateToX(end)).toBeLessThan(viewport.getSvgWidthPx());
+        expect(
+            gantt.chart.$svg
+                .querySelector('.grid-background')
+                .getAttribute('width'),
+        ).toBe(String(viewport.getSvgWidthPx()));
+    });
+
+    test('re-renders when an edit moves an entry past the range', () => {
+        const { gantt } = mountGantt(years, { view_mode: 'Hour' });
+        const before = gantt.chart.viewport.getSvgWidthPx();
+        gantt.request({ type: 'move', id: 'B', from: '2030-01-05' });
+        const { viewport } = gantt.chart;
+        expect(viewport.getSvgWidthPx()).toBeGreaterThan(before);
+        expect(
+            viewport.dateToX(Temporal.Instant.from('2030-01-06T00:00:00Z')),
+        ).toBeLessThan(viewport.getSvgWidthPx());
+    });
+});
