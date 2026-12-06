@@ -30,18 +30,32 @@ export class State {
     #byId = new Map();
     // anchored id -> entries anchored to it, in display order
     #dependentsOf = new Map();
+    // the same through anchors in `earliest` lists only, which alone order
+    #followersOf = new Map();
 
     #reindex() {
         this.#byId = new Map(this.entries.map((e) => [e.id, e]));
-        this.#dependentsOf = new Map();
+        this.#dependentsOf = this.#anchoredBy(anchorsOf);
+        this.#followersOf = this.#anchoredBy((entry) =>
+            anchorsOf(entry, ['earliest']),
+        );
+    }
+
+    #anchoredBy(anchorsOfEntry) {
+        const anchoredBy = new Map();
         for (const entry of this.entries) {
-            for (const { ref } of anchorsOf(entry)) {
+            for (const { ref } of anchorsOfEntry(entry)) {
                 if (!this.#byId.has(ref)) continue;
-                const list = this.#dependentsOf.get(ref) ?? [];
+                const list = anchoredBy.get(ref) ?? [];
                 if (!list.includes(entry)) list.push(entry);
-                this.#dependentsOf.set(ref, list);
+                anchoredBy.set(ref, list);
             }
         }
+        return anchoredBy;
+    }
+
+    #followers(id) {
+        return this.#followersOf.get(id) ?? [];
     }
 
     /**
@@ -87,7 +101,7 @@ export class State {
 
     order() {
         const waiting = new Map(this.entries.map((e) => [e, 0]));
-        for (const list of this.#dependentsOf.values()) {
+        for (const list of this.#followersOf.values()) {
             for (const entry of list)
                 waiting.set(entry, waiting.get(entry) + 1);
         }
@@ -95,10 +109,10 @@ export class State {
         const order = [];
         for (let i = 0; i < ready.length; i++) {
             order.push(ready[i]);
-            for (const dependent of this.dependents(ready[i].id)) {
-                const left = waiting.get(dependent) - 1;
-                waiting.set(dependent, left);
-                if (left === 0) ready.push(dependent);
+            for (const follower of this.#followers(ready[i].id)) {
+                const left = waiting.get(follower) - 1;
+                waiting.set(follower, left);
+                if (left === 0) ready.push(follower);
             }
         }
         const placed = new Set(order);
@@ -116,7 +130,7 @@ export class State {
         for (let again = true; again;) {
             again = false;
             for (const entry of [...remaining]) {
-                if (this.dependents(entry.id).some((d) => remaining.has(d)))
+                if (this.#followers(entry.id).some((d) => remaining.has(d)))
                     continue;
                 remaining.delete(entry);
                 pruned.push(entry);

@@ -14,12 +14,16 @@ import { scheduledEnd, scheduledStart } from './scheduled.js';
 /** A fixed limit, as opposed to an anchor. */
 export const isFixed = (limit) => limit instanceof Temporal.Instant;
 
-/** The anchors of every edge limit of every PlannedSlot of an entry. */
-export function anchorsOf(entry) {
+/**
+ * The anchors in the `lists` of every edge of every PlannedSlot of an
+ * entry.
+ * @param {('earliest' | 'latest')[]} lists
+ */
+export function anchorsOf(entry, lists = ['earliest', 'latest']) {
     const anchors = [];
     for (const planned of entry.planned) {
         for (const edge of [planned.start, planned.end]) {
-            for (const limit of [...edge.earliest, ...edge.latest]) {
+            for (const limit of lists.flatMap((list) => edge[list])) {
                 if (!isFixed(limit))
                     anchors.push({ ref: limit.ref, edge: limit.edge });
             }

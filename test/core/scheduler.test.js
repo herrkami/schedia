@@ -1629,6 +1629,197 @@ describe('window causes', () => {
     });
 });
 
+describe('anchors in latest lists', () => {
+    // A ends before B starts, B starts after A ends.
+    const pair = (bEarliest = []) => [
+        entry('A', {
+            end: { latest: [startOf('B', 'PT0S', 'before')] },
+            effort: 'P2D',
+        }),
+        entry('B', {
+            start: { earliest: [endOf('A'), ...bEarliest] },
+            end: { latest: [day('03-10')] },
+        }),
+    ];
+
+    test('neither order nor form a cycle', () => {
+        const { state, problems } = run(pair());
+        expect(problems).toEqual([]);
+        expect(span(state, 'A')).toEqual([
+            '2026-03-07T00:00:00Z',
+            '2026-03-09T00:00:00Z',
+        ]);
+        expect(span(state, 'B')).toEqual([
+            '2026-03-09T00:00:00Z',
+            '2026-03-10T00:00:00Z',
+        ]);
+        expect(state.entry('A').window).not.toBe(null);
+    });
+
+    test('are checked for late against the final scheduled edges', () => {
+        const [a, b] = pair();
+        a.planned[0].start.earliest = [day('03-08')];
+        a.planned[0].end.latest = [startOf('B', 'P1D', 'before')];
+        const { problems } = run([a, b]);
+        expect(problems.map(({ message }) => message)).toEqual([
+            'A ends 1d after its limit 1d before B.start',
+            'B ends 1d after its limit 2026-03-10',
+        ]);
+    });
+
+    describe('the plan data example', () => {
+        const plan = (launchGap) => [
+            entry('design', { start: { earliest: [day('12-01')] } }),
+            entry('content', {
+                effort: 'P2D',
+                start: { earliest: [endOf('design', 'P1D')] },
+                end: {
+                    latest: [startOf('launch', 'P1D', 'before'), day('12-17')],
+                },
+            }),
+            entry('launch', {
+                kind: 'milestone',
+                start: { earliest: [endOf('content', launchGap)] },
+            }),
+        ];
+
+        test('places content and launch without a cycle', () => {
+            const { state, problems } = run(plan('P1D'));
+            expect(problems).toEqual([]);
+            expect(span(state, 'content')).toEqual([
+                '2026-12-03T00:00:00Z',
+                '2026-12-05T00:00:00Z',
+            ]);
+            expect(span(state, 'launch')[0]).toBe('2026-12-06T00:00:00Z');
+        });
+
+        test('reports content late when launch follows it directly', () => {
+            const { problems } = run(plan('PT0S'));
+            expect(problems.map(({ message }) => message)).toEqual([
+                'content ends 1d after its limit 1d before launch.start',
+            ]);
+        });
+    });
+
+    test('an anchor to an entry placed later resolves against its window', () => {
+        const { state } = run([
+            entry('A', { end: { latest: [startOf('B')] } }),
+            entry('B', {
+                start: { earliest: [day('03-01')] },
+                end: { latest: [day('03-10')] },
+            }),
+        ]);
+        // B's window start latest is 03-09
+        expect(span(state, 'A')[1]).toBe('2026-03-09T00:00:00Z');
+    });
+});
+
+describe('an earliest end limit', () => {
+    test('raises the start so the end holds', () => {
+        const { state, problems } = run([
+            entry('A', {
+                start: { earliest: [day('03-01')] },
+                end: { earliest: [day('03-05')] },
+            }),
+        ]);
+        expect(problems).toEqual([]);
+        expect(span(state, 'A')).toEqual([
+            '2026-03-04T00:00:00Z',
+            '2026-03-05T00:00:00Z',
+        ]);
+        expect(state.entry('A').window.start.earliest).toEqual(day('03-04'));
+    });
+
+    test('alone places a task as early as possible', () => {
+        const { state } = run([
+            entry('A', { end: { earliest: [day('03-05')] }, effort: 'P2D' }),
+        ]);
+        expect(span(state, 'A')).toEqual([
+            '2026-03-03T00:00:00Z',
+            '2026-03-05T00:00:00Z',
+        ]);
+    });
+
+    test('holds through availability', () => {
+        const { state } = withAvailability(
+            [
+                entry('A', {
+                    effort: 'PT8H',
+                    end: { earliest: [at('2026-12-07T13:00Z')] },
+                }),
+            ],
+            weekdays,
+        );
+        // Mon 13:00 minus 8h of office time: Fri 13:00
+        const { scheduled } = state.entry('A');
+        expect(scheduled[0].start).toEqual(at('2026-12-04T13:00Z'));
+        expect(scheduled.at(-1).end).toEqual(at('2026-12-07T13:00Z'));
+    });
+});
+
+describe('a group end', () => {
+    test('does not end before its earliest end and is late against its latest', () => {
+        const { state, problems } = run([
+            entry('C', { start: { earliest: [day('12-02')] }, effort: 'P2D' }),
+            entry('P', {
+                kind: 'group',
+                start: { earliest: [day('12-01')] },
+                end: {
+                    earliest: [endOf('C')],
+                    latest: [endOf('C'), day('12-03')],
+                },
+            }),
+        ]);
+        expect(span(state, 'P')).toEqual([
+            '2026-12-01T00:00:00Z',
+            '2026-12-04T00:00:00Z',
+        ]);
+        expect(problems.map(({ message }) => message)).toEqual([
+            'P ends 1d after its limit 2026-12-03',
+        ]);
+    });
+});
+
+describe('problems are reported once', () => {
+    test('an unusable anchor in a lock', () => {
+        const lock = endOf('X');
+        const { problems } = run([
+            entry('A', {
+                start: { earliest: [day('03-01'), lock], latest: [lock] },
+            }),
+        ]);
+        expect(problems.map(({ code }) => code)).toEqual(['unknown-ref']);
+    });
+
+    test('a missed dropped conflict anchor is late once', () => {
+        const { problems } = run([
+            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
+            entry('D', {
+                start: { earliest: [endOf('A')] },
+                end: { latest: [endOf('A', 'P2D')] },
+                effort: 'P3D',
+            }),
+        ]);
+        expect(problems.filter(({ code }) => code === 'late')).toHaveLength(1);
+    });
+
+    test('an entry without PlannedSlots is skipped', () => {
+        const empty = { ...entry('E'), planned: [] };
+        const { state } = run([empty]);
+        expect(state.entry('E').scheduled).toEqual([]);
+    });
+
+    test('overdue effort is named in whole minutes', () => {
+        const state = new State({ now: at('2026-03-02T00:00:30.5Z') });
+        state.replaceAll([
+            entry('A', { start: { earliest: [day('03-01')] }, effort: 'P2D' }),
+        ]);
+        expect(schedule(state).problems.map(({ message }) => message)).toEqual([
+            'A has 1d of remaining effort before now',
+        ]);
+    });
+});
+
 describe('a conflict between limits', () => {
     const draft = () =>
         entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' });

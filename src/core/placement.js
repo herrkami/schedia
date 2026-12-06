@@ -8,6 +8,7 @@ import {
 import { takeAfter, takeBefore } from './availability.js';
 import { describeLimit } from './limits.js';
 import { SEARCH_LIMIT_YEARS, earliestOf, latestOf } from './propagators.js';
+import { plannedSpan } from './scheduled.js';
 
 const failed = (entry, code, message) => ({
     scheduled: [],
@@ -74,20 +75,36 @@ function placeBefore(state, entry, planned, end) {
     return intervals ? placed(planned, intervals) : noAvailableTime(entry);
 }
 
-/** First to last, each starting no earlier than the previous one ends. */
+/** The start from which `effort` ends at `end`, for an earliest end. */
+function startForEnd(state, entry, planned, end) {
+    if (!end || entry.kind === 'milestone') return end;
+    return takeBefore(state, end, planned.effort)?.[0]?.start ?? end;
+}
+
+function missingEarliest(entry, planned) {
+    const edge = planned.start.earliest.length > 0 ? 'start' : 'end';
+    return failed(
+        entry,
+        'missing-limit',
+        `${entry.id} has no usable earliest ${edge}`,
+    );
+}
+
+/**
+ * First to last, each starting no earlier than the previous one ends and
+ * early enough for its earliest end only if that needs a later start.
+ */
 function placeForward(state, entry, plannedLimits) {
     let previousEnd;
     return plannedLimits.map(({ planned, limits }) => {
-        const start = latestOf([limits.earliestStart, previousEnd]);
-        if (!start)
-            return failed(
-                entry,
-                'missing-limit',
-                `${entry.id} has no usable earliest start`,
-            );
-        const placement =
-            effortFailure(entry, planned) ??
-            placeFrom(state, entry, planned, start);
+        const failure = effortFailure(entry, planned);
+        const start = latestOf([
+            limits.earliestStart,
+            previousEnd,
+            !failure && startForEnd(state, entry, planned, limits.earliestEnd),
+        ]);
+        if (!start) return missingEarliest(entry, planned);
+        const placement = failure ?? placeFrom(state, entry, planned, start);
         previousEnd = placement.scheduled.at(-1)?.end ?? previousEnd;
         return placement;
     });
@@ -110,7 +127,13 @@ function placeBackward(state, entry, plannedLimits) {
         .reverse();
 }
 
-function placeGroup(entry, planned, { earliestStart: start, endLatest: end }) {
+/**
+ * From its earliest start to its latest end, but not before its earliest
+ * end: earliest limits win (conflict policy A).
+ */
+function placeGroup(entry, planned, limits) {
+    const start = limits.earliestStart;
+    const end = latestOf([limits.endLatest, limits.earliestEnd]);
     if (!start || !end)
         return failed(
             entry,
@@ -126,43 +149,71 @@ function placeGroup(entry, planned, { earliestStart: start, endLatest: end }) {
     return placed(planned, [{ start, end }]);
 }
 
-/** One `late` problem per resolved limit that `instant` lies after. */
-function missedLimits(state, entry, verb, instant, resolvedLimits) {
-    return resolvedLimits
-        .filter(
-            (resolved) =>
-                resolved.instant &&
-                Temporal.Instant.compare(instant, resolved.instant) > 0,
+/** One `late` problem per limit in `limits` that `instant` lies after. */
+function missedLimits(state, entry, verb, instant, limits, resolve) {
+    const problems = [];
+    for (const limit of limits) {
+        const limitInstant = resolve(limit);
+        if (
+            !limitInstant ||
+            Temporal.Instant.compare(instant, limitInstant) <= 0
         )
-        .map(({ limit, instant: limitInstant }) => {
-            const excess = formatEffort(
-                nanosecondsToDuration(
-                    nanosecondsBetween(limitInstant, instant),
-                ),
-            );
-            const missed = describeLimit(limit, state.timeZone);
-            return {
-                code: 'late',
-                message: `${entry.id} ${verb} ${excess} after its limit ${missed}`,
-                ids: [entry.id],
-            };
+            continue;
+        const excess = formatEffort(
+            nanosecondsToDuration(nanosecondsBetween(limitInstant, instant)),
+        );
+        problems.push({
+            code: 'late',
+            message: `${entry.id} ${verb} ${excess} after its limit ${describeLimit(limit, state.timeZone)}`,
+            ids: [entry.id],
         });
+    }
+    return problems;
+}
+
+/**
+ * One `late` problem per own `latest` limit a placed PlannedSlot misses,
+ * dropped conflict anchors included.
+ * @param {(limit: object) => Temporal.Instant | undefined} resolve
+ */
+export function lateProblems(state, entry, resolve) {
+    return entry.planned.flatMap((planned) => {
+        const span = plannedSpan(entry, planned.id);
+        if (!span) return [];
+        return [
+            ...missedLimits(
+                state,
+                entry,
+                'starts',
+                span.start,
+                planned.start.latest,
+                resolve,
+            ),
+            ...missedLimits(
+                state,
+                entry,
+                'ends',
+                span.end,
+                planned.end.latest,
+                resolve,
+            ),
+        ];
+    });
 }
 
 /**
  * Places an entry's PlannedSlots one after another: a group spans its
- * limits; a task or milestone with an earliest limit on its first start as
- * early as possible, else as late as possible.
+ * limits; a task or milestone with an earliest limit on its first start or
+ * its last end as early as possible, else as late as possible.
  * @param {(planned: object) => {
  *   earliestStart?: Temporal.Instant,
+ *   earliestEnd?: Temporal.Instant,
  *   endLatest?: Temporal.Instant,
- *   startLatestLimits: { limit: object, instant?: Temporal.Instant }[],
- *   endLatestLimits: { limit: object, instant?: Temporal.Instant }[],
- * }} limitsOf per PlannedSlot: the instants to place from and to, and its
- *   resolved own `latest` limits, each missed one a `late` problem
+ * }} limitsOf per PlannedSlot: the resolved instants to place by
  * @returns {{ scheduled: object[], problems: object[] }}
  */
 export function placeEntry(state, entry, limitsOf) {
+    if (entry.planned.length === 0) return { scheduled: [], problems: [] };
     const plannedLimits = entry.planned.map((planned) => ({
         planned,
         limits: limitsOf(planned),
@@ -172,34 +223,14 @@ export function placeEntry(state, entry, limitsOf) {
         placements = plannedLimits.map(({ planned, limits }) =>
             placeGroup(entry, planned, limits),
         );
-    else if (entry.planned[0].start.earliest.length > 0)
+    else if (
+        entry.planned[0].start.earliest.length > 0 ||
+        entry.planned.at(-1).end.earliest.length > 0
+    )
         placements = placeForward(state, entry, plannedLimits);
     else placements = placeBackward(state, entry, plannedLimits);
-
-    const problems = placements.flatMap((placement, index) => {
-        const { scheduled } = placement;
-        if (scheduled.length === 0) return placement.problems;
-        const { startLatestLimits, endLatestLimits } =
-            plannedLimits[index].limits;
-        return [
-            ...missedLimits(
-                state,
-                entry,
-                'starts',
-                scheduled[0].start,
-                startLatestLimits,
-            ),
-            ...missedLimits(
-                state,
-                entry,
-                'ends',
-                scheduled.at(-1).end,
-                endLatestLimits,
-            ),
-        ];
-    });
     return {
         scheduled: placements.flatMap((placement) => placement.scheduled),
-        problems,
+        problems: placements.flatMap((placement) => placement.problems),
     };
 }

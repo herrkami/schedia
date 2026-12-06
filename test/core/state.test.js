@@ -75,6 +75,19 @@ describe('State.order', () => {
         expect(ids(blocked)).toEqual(['C']);
     });
 
+    test('follows anchors in earliest lists only', () => {
+        const a = entry('A');
+        a.planned[0].end.latest = [anchor('B', 'start')];
+        const state = stateOf(a, entry('B', endOf('A')));
+        const { order, cyclic } = state.order();
+        expect(ids(order)).toEqual(['A', 'B']);
+        expect(cyclic).toEqual([]);
+        expect(state.anchorPairs()).toEqual([
+            { from: 'B', to: 'A' },
+            { from: 'A', to: 'B' },
+        ]);
+    });
+
     test('ignores anchors to unknown entries', () => {
         const state = stateOf(entry('A', endOf('X')));
         expect(ids(state.order().order)).toEqual(['A']);

@@ -342,23 +342,23 @@ export default class Chart {
 
     /**
      * Resolve relative date limits from the entries' extent
-     * @param {Temporal.Instant} earliestStart
-     * @param {Temporal.Instant} latestEnd
+     * @param {Temporal.Instant} extentStart
+     * @param {Temporal.Instant} extentEnd
      */
-    resolveDateLimits(earliestStart, latestEnd) {
+    resolveDateLimits(extentStart, extentEnd) {
         if (!this.dateLimitsConfig) return;
 
         if (this._isRelativeDateLimit(this.dateLimitsConfig.min)) {
             this.dateLimits.minDate = applyRelativeOffset(
                 this.dateLimitsConfig.min,
-                earliestStart,
+                extentStart,
                 this.timeZone,
             );
         }
         if (this._isRelativeDateLimit(this.dateLimitsConfig.max)) {
             this.dateLimits.maxDate = applyRelativeOffset(
                 this.dateLimitsConfig.max,
-                latestEnd,
+                extentEnd,
                 this.timeZone,
             );
         }

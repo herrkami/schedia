@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { State } from '../../src/core/state.js';
-import { placeEntry } from '../../src/core/placement.js';
+import { lateProblems, placeEntry } from '../../src/core/placement.js';
 
 const day = (md) => Temporal.Instant.from(`2026-${md}T00:00:00Z`);
 const P1D = Temporal.Duration.from('P1D');
@@ -25,8 +25,6 @@ describe('placeEntry', () => {
         };
         const limits = {
             endLatest: day('03-20'),
-            startLatestLimits: [],
-            endLatestLimits: [],
         };
 
         const { scheduled, problems } = placeEntry(state, entry, () => limits);
@@ -50,8 +48,6 @@ describe('placeEntry', () => {
         };
         const limitsOf = (planned) => ({
             earliestStart: planned.id === 'X#0' ? day('03-02') : undefined,
-            startLatestLimits: [],
-            endLatestLimits: [],
         });
 
         const { scheduled } = placeEntry(state, entry, limitsOf);
@@ -62,24 +58,35 @@ describe('placeEntry', () => {
         ]);
     });
 
-    test('reports each missed latest limit of a placed PlannedSlot', () => {
+    test('lateProblems reports each missed latest limit once placed', () => {
         const entry = {
             id: 'X',
             kind: 'task',
-            planned: [plannedSlot(0, { earliest: [day('03-02')] })],
+            planned: [
+                {
+                    ...plannedSlot(0, { latest: [day('03-01')] }),
+                    end: { earliest: [], latest: [day('03-02')] },
+                },
+            ],
+            scheduled: [
+                { planned: 'X#0', start: day('03-02'), end: day('03-03') },
+            ],
             progress: 0,
         };
-        const limits = {
-            earliestStart: day('03-02'),
-            startLatestLimits: [{ limit: day('03-01'), instant: day('03-01') }],
-            endLatestLimits: [{ limit: day('03-02'), instant: day('03-02') }],
-        };
 
-        const { problems } = placeEntry(state, entry, () => limits);
+        const problems = lateProblems(state, entry, (limit) => limit);
 
         expect(problems.map(({ message }) => message)).toEqual([
             'X starts 1d after its limit 2026-03-01',
             'X ends 1d after its limit 2026-03-02',
         ]);
+    });
+
+    test('an entry without PlannedSlots places nothing', () => {
+        const entry = { id: 'X', kind: 'task', planned: [], progress: 0 };
+        expect(placeEntry(state, entry, () => ({}))).toEqual({
+            scheduled: [],
+            problems: [],
+        });
     });
 });

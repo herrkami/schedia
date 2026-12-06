@@ -328,6 +328,32 @@ describe('computeWindows', () => {
         expect(windows.get('G#0').end.latest).toEqual(day('03-10'));
     });
 
+    test('an own earliest end raises the earliest start by the effort', () => {
+        const endLimit = day('03-05');
+        const { windows } = windowsOf([
+            entry('A', {
+                start: { earliest: [day('03-01')] },
+                end: { earliest: [endLimit] },
+                effort: 'P2D',
+            }),
+        ]);
+        const { start } = windows.get('A#0');
+        expect(start.earliest).toEqual(day('03-03'));
+        expect(start.earliestCause).toEqual({ limit: endLimit });
+    });
+
+    test('a group start is not raised by its earliest end', () => {
+        const { windows } = windowsOf([
+            entry('C', { start: { earliest: [day('03-02')] } }),
+            entry('G', {
+                kind: 'group',
+                start: { earliest: [day('03-01')] },
+                end: { earliest: [endOf('C')] },
+            }),
+        ]);
+        expect(windows.get('G#0').start.earliest).toEqual(day('03-01'));
+    });
+
     test('a latest without any limit is null, not the horizon', () => {
         const { windows } = windowsOf([
             entry('A', { start: { earliest: [day('03-02')] } }),

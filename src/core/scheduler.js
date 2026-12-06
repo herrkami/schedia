@@ -1,13 +1,18 @@
 import {
     Temporal,
+    durationNanoseconds,
+    exactDuration,
     formatEffort,
     isExactDuration,
+    nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { overdueEffortOf } from './derived.js';
-import { isFixed, resolveAnchor } from './limits.js';
-import { placeEntry } from './placement.js';
+import { isFixed, resolveAnchor, shiftByGap } from './limits.js';
+import { lateProblems, placeEntry } from './placement.js';
 import { earliestOf, latestOf } from './propagators.js';
 import { computeWindows } from './windows.js';
+
+const NANOSECONDS_PER_MINUTE = 60_000_000_000n;
 
 const sameInstant = (a, b) => (a && b ? a.equals(b) : a === b);
 const sameCause = (a, b) =>
@@ -53,16 +58,21 @@ function anchorProblem(state, entry, anchor) {
     return undefined;
 }
 
+/** One problem per unusable anchor; a lock holds the same anchor twice. */
 function anchorProblems(state) {
     const problems = [];
-    for (const entry of state.entries)
+    for (const entry of state.entries) {
+        const messages = new Set();
         for (const planned of entry.planned)
             for (const { earliest, latest } of [planned.start, planned.end])
                 for (const limit of [...earliest, ...latest]) {
                     if (isFixed(limit)) continue;
                     const problem = anchorProblem(state, entry, limit);
-                    if (problem) problems.push(problem);
+                    if (!problem || messages.has(problem.message)) continue;
+                    messages.add(problem.message);
+                    problems.push(problem);
                 }
+    }
     return problems;
 }
 
@@ -73,33 +83,50 @@ function entryWindow(entry, windows) {
     return first && last ? { start: first.start, end: last.end } : null;
 }
 
+/** The instant of `limit` against the scheduled edge of its entry. */
+function scheduledInstant(state, limit) {
+    if (isFixed(limit)) return limit;
+    const target = state.entry(limit.ref);
+    return target && resolveAnchor(target, limit, state);
+}
+
+/** The instant of an anchor against the window's latest of its entry's edge. */
+function windowLatestInstant(state, limit) {
+    const latest = state.entry(limit.ref)?.window?.[limit.edge].latest;
+    return (
+        latest &&
+        shiftByGap(latest, limit, state, limit.side === 'after' ? 1 : -1)
+    );
+}
+
 /**
- * Places every entry in anchor order, its anchors resolved against the
- * scheduled edges of the entries placed before it. Cycle members see only
- * entries placed before them, since they join `placed` together.
+ * Places every entry in anchor order (anchors in `earliest` lists). An
+ * anchor resolves against the scheduled edge of an entry placed before; an
+ * anchor in `latest` to one not placed yet against its window's latest.
+ * Cycle members see only entries placed before them, since they join
+ * `placed` together. `late` is checked once all are placed.
  */
 function placeAll(state, sequence, { windows, droppedLimits }, now) {
     const placed = new Set();
     const problems = [];
-    const resolve = (limit) => {
-        if (isFixed(limit)) return limit;
-        const target = state.entry(limit.ref);
-        return placed.has(target)
-            ? resolveAnchor(target, limit, state)
+    const resolveEarliest = (limit) =>
+        isFixed(limit) || placed.has(state.entry(limit.ref))
+            ? scheduledInstant(state, limit)
             : undefined;
-    };
-    const resolveAll = (limits) =>
-        limits.map((limit) => ({ limit, instant: resolve(limit) }));
+    const resolveLatest = (limit) =>
+        resolveEarliest(limit) ?? windowLatestInstant(state, limit);
 
     const limitsOf = (entry) => (planned) => {
-        const endLatestLimits = resolveAll(planned.end.latest);
         const ownEndLatest = earliestOf(
-            endLatestLimits
-                .filter(({ limit }) => !droppedLimits.has(limit))
-                .map(({ instant }) => instant),
+            planned.end.latest
+                .filter((limit) => !droppedLimits.has(limit))
+                .map(resolveLatest),
         );
         return {
-            earliestStart: latestOf(planned.start.earliest.map(resolve)),
+            earliestStart: latestOf(
+                planned.start.earliest.map(resolveEarliest),
+            ),
+            earliestEnd: latestOf(planned.end.earliest.map(resolveEarliest)),
             endLatest:
                 entry.kind === 'group'
                     ? ownEndLatest
@@ -107,8 +134,6 @@ function placeAll(state, sequence, { windows, droppedLimits }, now) {
                           ownEndLatest,
                           windows.get(planned.id)?.end.latest,
                       ]),
-            startLatestLimits: resolveAll(planned.start.latest),
-            endLatestLimits,
         };
     };
 
@@ -117,10 +142,11 @@ function placeAll(state, sequence, { windows, droppedLimits }, now) {
         entry.scheduled = placement.scheduled;
         problems.push(...placement.problems);
         const overdue = overdueEffortOf(state, entry, now);
-        if (overdue)
+        const minutes = overdue && wholeMinutes(overdue);
+        if (minutes)
             problems.push({
                 code: 'overdue-effort',
-                message: `${entry.id} has ${formatEffort(overdue)} of remaining effort before now`,
+                message: `${entry.id} has ${formatEffort(minutes)} of remaining effort before now`,
                 ids: [entry.id],
             });
     };
@@ -136,7 +162,20 @@ function placeAll(state, sequence, { windows, droppedLimits }, now) {
         place(entry);
         placed.add(entry);
     }
+    for (const entry of [...order, ...members, ...blocked])
+        problems.push(
+            ...lateProblems(state, entry, (limit) =>
+                scheduledInstant(state, limit),
+            ),
+        );
     return problems;
+}
+
+/** `duration` rounded down to whole minutes, or null under a minute. */
+function wholeMinutes(duration) {
+    const nanoseconds = durationNanoseconds(exactDuration(duration));
+    const minutes = nanoseconds - (nanoseconds % NANOSECONDS_PER_MINUTE);
+    return minutes > 0n ? nanosecondsToDuration(minutes) : null;
 }
 
 /**

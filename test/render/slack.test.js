@@ -138,6 +138,7 @@ describe('labels', () => {
             ...entryWith({ endLatest: at('2026-03-02T04:00Z') }),
             id: 'P',
         };
+        expect(overdueLabel(entry)).toBe('1d late');
         expect(overdueHint(entry, 'UTC', nameOf)).toContain('P ends 1d after');
     });
 

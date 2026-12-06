@@ -59,6 +59,7 @@ function edgeGraph(state, order) {
     const nodes = [];
     const entryEdges = new Map();
     for (const entry of order) {
+        if (entry.planned.length === 0) continue;
         const plannedNodes = entry.planned.map((planned) => ({
             start: edgeNode(entry, planned, 'start'),
             end: edgeNode(entry, planned, 'end'),
@@ -128,10 +129,22 @@ function edgeGraph(state, order) {
     return { nodes, anchorEdge };
 }
 
+const raise = (node, value, cause) => {
+    if (
+        value &&
+        (!node.earliest || Temporal.Instant.compare(value, node.earliest) > 0)
+    ) {
+        node.earliest = value;
+        node.earliestCause = cause;
+    }
+};
+
 /**
  * Applies the pushing rules in anchor order, which makes one sweep enough.
  * The first strictly latest candidate wins: own limits in list order, then
- * the previous PlannedSlot's end or the effort.
+ * the previous PlannedSlot's end or the effort. A task's or milestone's end
+ * then raises its start by the effort; a group's end does not follow its
+ * start.
  */
 function earliestPass(state, { nodes, anchorEdge }) {
     for (const node of nodes) {
@@ -151,16 +164,13 @@ function earliestPass(state, { nodes, anchorEdge }) {
                     : effortEnd(state, inner.earliest, node.planned.effort);
             candidates.push({ value, cause: inner.earliestCause });
         }
-        for (const { value, cause } of candidates) {
-            if (
-                value &&
-                (!node.earliest ||
-                    Temporal.Instant.compare(value, node.earliest) > 0)
-            ) {
-                node.earliest = value;
-                node.earliestCause = cause;
-            }
-        }
+        for (const { value, cause } of candidates) raise(node, value, cause);
+        if (node.name === 'end' && node.entry.kind !== 'group' && node.earliest)
+            raise(
+                node.start,
+                effortStart(state, node.earliest, node.planned.effort),
+                node.earliestCause,
+            );
     }
 }
 

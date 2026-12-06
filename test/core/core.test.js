@@ -623,10 +623,9 @@ describe('Core preview', () => {
         });
         expect(preview.edit.from.toString()).toBe('2026-03-04T00:00:00Z');
         expect(preview.limit.description).toBe('A.end');
-        expect(preview.entries.get('B')?.scheduled ?? []).not.toContainEqual(
-            expect.objectContaining({ start: at('2026-03-01T00:00Z') }),
+        expect(preview.entries.get('B').scheduled[0].start).toEqual(
+            at('2026-03-04T00:00Z'),
         );
-        expect(startOf(core, 'B')).toBe('2026-03-04T00:00:00Z');
     });
 
     test('a preview that cannot be granted is a rejection, never a throw', () => {
