@@ -1263,6 +1263,48 @@ describe('schedule windows and slack', () => {
             ]);
         });
 
+        const scheduledSpans = (state, id) =>
+            state.entry(id).scheduled.map((s) => [s.start, s.end].map(String));
+
+        test('an earliest end only on the last PlannedSlot places them back to back before it', () => {
+            const { state, problems } = run([
+                twoPlanned('a', [
+                    { effort: 'P1D', end: { latest: [day('12-20')] } },
+                    { effort: 'P1D', end: { earliest: [day('12-10')] } },
+                ]),
+            ]);
+            expect(problems).toEqual([]);
+            expect(scheduledSpans(state, 'a')).toEqual([
+                [day('12-08').toString(), day('12-09').toString()],
+                [day('12-09').toString(), day('12-10').toString()],
+            ]);
+        });
+
+        test('three PlannedSlots end at the last earliest end, each in availability', () => {
+            const { state, problems } = withAvailability(
+                [
+                    twoPlanned('a', [
+                        { effort: 'PT4H' },
+                        { effort: 'PT8H' },
+                        {
+                            effort: 'PT2H',
+                            end: { earliest: [at('2026-12-08T11:00Z')] },
+                        },
+                    ]),
+                ],
+                weekdays,
+            );
+            expect(problems).toEqual([]);
+            // Tue 09:00-11:00, Mon 09:00-17:00, Fri 13:00-17:00
+            expect(scheduledSpans(state, 'a')).toEqual(
+                [
+                    ['2026-12-04T13:00Z', '2026-12-04T17:00Z'],
+                    ['2026-12-07T09:00Z', '2026-12-07T17:00Z'],
+                    ['2026-12-08T09:00Z', '2026-12-08T11:00Z'],
+                ].map((pair) => pair.map((iso) => at(iso).toString())),
+            );
+        });
+
         test('an entry with an earliest start starts a PlannedSlot after the previous one', () => {
             const { state } = run([
                 twoPlanned('X', [

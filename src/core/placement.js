@@ -91,16 +91,35 @@ function missingEarliest(entry, planned) {
 }
 
 /**
+ * The first start from which the PlannedSlots, back to back, end at the last
+ * one's earliest end; undefined without one or for an unplaceable effort.
+ */
+function firstStartForLastEnd(state, entry, plannedLimits) {
+    let end = plannedLimits.at(-1).limits.earliestEnd;
+    for (const { planned } of plannedLimits.toReversed()) {
+        if (!end || effortFailure(entry, planned)) return undefined;
+        end = startForEnd(state, entry, planned, end);
+    }
+    return end;
+}
+
+/**
  * First to last, each starting no earlier than the previous one ends and
- * early enough for its earliest end only if that needs a later start.
+ * early enough for its earliest end only if that needs a later start. A
+ * first start without earliest limits starts so that the last end meets
+ * its earliest.
  */
 function placeForward(state, entry, plannedLimits) {
+    const firstStart =
+        entry.planned[0].start.earliest.length === 0
+            ? firstStartForLastEnd(state, entry, plannedLimits)
+            : undefined;
     let previousEnd;
-    return plannedLimits.map(({ planned, limits }) => {
+    return plannedLimits.map(({ planned, limits }, index) => {
         const failure = effortFailure(entry, planned);
         const start = latestOf([
             limits.earliestStart,
-            previousEnd,
+            index === 0 ? firstStart : previousEnd,
             !failure && startForEnd(state, entry, planned, limits.earliestEnd),
         ]);
         if (!start) return missingEarliest(entry, planned);
