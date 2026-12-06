@@ -1,5 +1,7 @@
 # Arbitration Policies Implementation Plan
 
+> **Superseded** by `doc/dev/specs/2026-12-06-windows-design.md` (range model first); kept for its option analysis.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make the scheduler's and planner's arbitrations chart-wide options owned by those units, with now no longer outranking bounds by default, and show overdue effort.

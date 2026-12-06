@@ -1,5 +1,7 @@
 # Arbitration policies: design
 
+> **Superseded** by `doc/dev/specs/2026-12-06-windows-design.md` (range model first); kept for its option analysis.
+
 Branch: `refinement`. Follows the refinement step (`2026-12-06-refinement-design.md`).
 
 ## Intent
