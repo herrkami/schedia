@@ -126,7 +126,7 @@ export class Planner {
     /**
      * The edit with the start of a `move` or `resize` raised to its limit and
      * a resize kept at least one snap step long; instants come snapped. The
-     * limit is the latest `from` reference and, for an entry with no done
+     * limit is the latest `from` reference and, for a task with no done
      * effort, now. Rejections that clamping cannot avoid come from `apply`.
      * @returns {{ edit: object, limit: { instant: Temporal.Instant, description: string } | null } | { granted: false, rejection: object }}
      */
@@ -165,7 +165,7 @@ export class Planner {
         return { edit: clamped, limit };
     }
 
-    // The latest of the `from` reference limits and, for an entry with no
+    // The latest of the `from` reference limits and, for a task with no
     // done effort, now; a reference wins a tie.
     #startLimit(entry, now) {
         const limits = this.#referenceLimits(entry).map(
@@ -174,7 +174,7 @@ export class Planner {
                 description: describeBound(bound, this.state.timeZone),
             }),
         );
-        if (!hasDoneEffort(entry))
+        if (entry.kind === 'task' && !hasDoneEffort(entry))
             limits.push({ instant: now, description: 'now' });
         return limits.reduce(
             (latest, limit) =>

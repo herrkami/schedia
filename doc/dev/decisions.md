@@ -454,7 +454,7 @@ A bar that ends after its `latestEnd` is shaded from `latestEnd` to its end, wit
 
 ### Clamped edits snap up to the limit
 
-`Planner#clamp` raises the snapped start of a `move` or `resize` to its limit: the latest `from` reference (offset included) or, for an entry with no done effort, now. The clamped start is the first snap boundary at or after the limit, so `apply` grants it; `limit.instant` stays the limit itself, where the limit line is drawn. A resize is kept one snap step long (the dragged edge stops one step from the other) with `limit: null`, since there is no bound to name. `Core#preview` applies the clamped edit to `State#copy()` and returns the entries the Scheduler reports as changed, which on a shallow copy are those differing from the real State. The preview schedules at `State#scheduledAt`, the now of the real State's last schedule run, so with now following the clock, entries do not differ just because time passed.
+`Planner#clamp` raises the snapped start of a `move` or `resize` to its limit: the latest `from` reference (offset included) or, for a task with no done effort, now. Milestones and groups ignore now. The clamped start is the first snap boundary at or after the limit, so `apply` grants it; `limit.instant` stays the limit itself, where the limit line is drawn. A resize is kept one snap step long (the dragged edge stops one step from the other) with `limit: null`, since there is no bound to name. `Core#preview` applies the clamped edit to `State#copy()` and returns the entries the Scheduler reports as changed, which on a shallow copy are those differing from the real State. The preview schedules at `State#scheduledAt`, the now of the real State's last schedule run, so with now following the clock, entries do not differ just because time passed.
 
 - Why: an unsnapped limit (now at 10:00 with a one day snap) would round down before the limit and be rejected again; the Planner stays the only place for edit rules.
 - Rejected: clamping to the limit unsnapped (the release request would be rejected); a limit with a description for the one step minimum (nothing to name on the chart).
@@ -505,7 +505,7 @@ The slack line carries `+2d slack` and ends in a tick at `latestEnd`; the overdu
 
 ### A drag stops at its limit and shows the consequences live
 
-The dragged bar stops at the limit (latest `from` reference, or now for an entry with no done effort); dependents and new lateness are drawn while dragging. `until` bounds never clamp: lateness is allowed and shows as overdue.
+The dragged bar stops at the limit (latest `from` reference, or now for a task with no done effort); dependents and new lateness are drawn while dragging. `until` bounds never clamp: lateness is allowed and shows as overdue.
 
 - Why: no verdict after the fact; what is drawn is what the release will grant.
 - Rejected: showing a verdict and snapping the bar back (a jump back, the problem to solve).

@@ -489,6 +489,17 @@ describe('Planner clamp', () => {
         expect(planner.clamp(moveB, now).limit.description).toBe('A.end + 1d');
     });
 
+    test('a milestone ignores now', () => {
+        const { planner } = clampSetup({
+            id: 'M',
+            kind: 'milestone',
+            from: '2026-03-02',
+        });
+        const now = at('2026-03-11T00:00Z');
+        const move = { type: 'move', id: 'M', from: at('2026-03-03T00:00Z') };
+        expect(planner.clamp(move, now)).toEqual({ edit: move, limit: null });
+    });
+
     test('raises the start of a move without from to now', () => {
         const { planner } = clampSetup({
             id: 'C',
