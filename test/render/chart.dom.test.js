@@ -170,4 +170,33 @@ describe('now line and labelled marks', () => {
             /^\+.* slack$/,
         );
     });
+
+    test('leaves labels out where they do not fit', () => {
+        const narrow = {
+            timeZone: 'UTC',
+            entries: [
+                {
+                    id: 'L',
+                    from: '2026-03-02',
+                    effort: '1d',
+                    until: '2026-03-02T20:00',
+                },
+                {
+                    id: 'S',
+                    from: '2026-03-02',
+                    effort: '2d',
+                    until: '2026-03-04T02:00',
+                },
+            ],
+        };
+        const { wrapper } = mountGantt(narrow, { now: '2026-03-02' });
+        const late = wrapper.querySelector('.bar-wrapper[data-id="L"]');
+        const slack = wrapper.querySelector('.bar-wrapper[data-id="S"]');
+        expect(late.querySelector('.overdue-shade')).not.toBe(null);
+        expect(
+            late.querySelector('.overdue-label').getAttribute('display'),
+        ).toBe('none');
+        expect(slack.querySelector('.slack-line')).not.toBe(null);
+        expect(slack.querySelector('.slack-label')).toBe(null);
+    });
 });

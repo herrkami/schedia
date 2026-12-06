@@ -124,8 +124,21 @@ describe('labels', () => {
     });
 
     test('overdueLabel shows the lateness', () => {
-        expect(overdueLabel({ slack: days(-1) })).toBe('1d late');
-        expect(overdueLabel({ slack: days(1) })).toBe(null);
+        const late = {
+            ...entryWith({ slack: days(-1) }),
+            latestEnd: at('2026-03-02T04:00Z'),
+        };
+        expect(overdueLabel(late)).toBe('1d late');
+        expect(overdueLabel(entryWith({ slack: days(1) }))).toBe(null);
+    });
+
+    test('overdue text derives from the drawn end, not from slack', () => {
+        const latestEnd = at('2026-03-02T04:00Z');
+        for (const slack of [null, days(0), days(2)]) {
+            const entry = { ...entryWith({ slack, latestEnd }), id: 'P' };
+            expect(overdueLabel(entry)).toBe('1d late');
+            expect(overdueHint(entry, 'UTC')).toContain('P ends 1d after');
+        }
     });
 
     test('latestEndLabel names an until bound or a dependent', () => {
@@ -149,9 +162,12 @@ describe('hints', () => {
 
     test('overdueHint names the cause of the latest end', () => {
         const entry = {
+            ...entryWith({
+                slack: days(-1),
+                latestEnd: at('2026-03-02T04:00Z'),
+            }),
             id: 'P',
             name: 'Polish',
-            slack: days(-1),
             latestEndSetBy: { until: untilBound },
         };
         expect(overdueHint(entry, 'UTC')).toBe(

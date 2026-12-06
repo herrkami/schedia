@@ -404,12 +404,15 @@ export default class Bar {
         const { timeZone } = this.chart;
         createSVG('title', { append_to: this.$overdue }).textContent =
             overdueHint(this.entry, timeZone);
-        createSVG('text', {
-            x: 0,
-            y: y + height / 2,
-            class: 'overdue-label',
-            append_to: this.$overdue,
-        }).textContent = overdueLabel(this.entry);
+        const text = overdueLabel(this.entry);
+        if (text) {
+            createSVG('text', {
+                x: 0,
+                y: y + height / 2,
+                class: 'overdue-label',
+                append_to: this.$overdue,
+            }).textContent = text;
+        }
         const cause = latestEndLabel(this.entry, timeZone);
         if (cause) {
             createSVG('text', {
@@ -433,6 +436,7 @@ export default class Bar {
         const width = Math.max(0, endX - shade.getX());
         shade.setAttribute('width', width);
         const label = this.$overdue.querySelector('.overdue-label');
+        if (!label) return;
         label.setAttribute('x', shade.getX() + width / 2);
         label.setAttribute(
             'display',

@@ -37,9 +37,17 @@ export function slackLabel(entry) {
         : null;
 }
 
+/** How long the entry ends after its latestEnd, or null when it does not. */
+function overdueBy(entry) {
+    const from = overdueFrom(entry);
+    return from
+        ? scheduledEnd(entry).since(from, { largestUnit: 'hour' })
+        : null;
+}
+
 /** `1d late` for an entry ending after its latestEnd, else null. */
 export function overdueLabel(entry) {
-    const late = lateness(entry);
+    const late = overdueBy(entry);
     return late ? `${shortDuration(late)} late` : null;
 }
 
@@ -59,5 +67,5 @@ export function slackHint(entry) {
 
 export function overdueHint(entry, timeZone) {
     const cause = latestEndLabel(entry, timeZone);
-    return `${nameOf(entry)} ends ${shortDuration(lateness(entry))} after its latest end${cause ? ` (${cause})` : ''}: shorten it or move it earlier.`;
+    return `${nameOf(entry)} ends ${shortDuration(overdueBy(entry))} after its latest end${cause ? ` (${cause})` : ''}: shorten it or move it earlier.`;
 }

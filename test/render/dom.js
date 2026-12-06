@@ -7,14 +7,17 @@ const LINE_HEIGHT = 12;
 export const NOW = '2026-01-01T00:00:00Z';
 
 /** happy-dom has no layout: text is measured as a fixed-width run. */
-SVGElement.prototype.getBBox = function getBBox() {
+function getBBox() {
     return {
         x: 0,
         y: 0,
         width: CHAR_WIDTH * (this.textContent?.length ?? 0),
         height: LINE_HEIGHT,
     };
-};
+}
+// happy-dom's SVGGraphicsElement has its own zero-sized getBBox.
+for (const type of [SVGElement, SVGGraphicsElement])
+    type.prototype.getBBox = getBBox;
 
 const mounted = [];
 afterEach(() => {
