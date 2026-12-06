@@ -1701,16 +1701,16 @@ describe('anchors in latest lists', () => {
         });
     });
 
-    test('an anchor to an entry placed later resolves against its window', () => {
-        const { state } = run([
+    test('wait for their anchor entry where earliest anchors allow', () => {
+        const { state, problems } = run([
             entry('A', { end: { latest: [startOf('B')] } }),
             entry('B', {
                 start: { earliest: [day('03-01')] },
                 end: { latest: [day('03-10')] },
             }),
         ]);
-        // B's window start latest is 03-09
-        expect(span(state, 'A')[1]).toBe('2026-03-09T00:00:00Z');
+        expect(problems).toEqual([]);
+        expect(span(state, 'A')[1]).toBe('2026-03-01T00:00:00Z');
     });
 });
 

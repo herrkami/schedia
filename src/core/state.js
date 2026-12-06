@@ -99,6 +99,12 @@ export class State {
         return [...(this.#dependentsOf.get(id) ?? [])];
     }
 
+    /**
+     * Entries in anchor order: after the entries their `earliest` anchors
+     * point to. Among the entries free to go next, one whose `latest`
+     * anchors point to entries not yet ordered waits for them, unless all
+     * free entries wait.
+     */
     order() {
         const waiting = new Map(this.entries.map((e) => [e, 0]));
         for (const list of this.#followersOf.values()) {
@@ -107,16 +113,24 @@ export class State {
         }
         const ready = this.entries.filter((e) => waiting.get(e) === 0);
         const order = [];
-        for (let i = 0; i < ready.length; i++) {
-            order.push(ready[i]);
-            for (const follower of this.#followers(ready[i].id)) {
+        const ordered = new Set();
+        const waitsForLatestAnchor = (entry) =>
+            anchorsOf(entry, ['latest']).some(({ ref }) => {
+                const target = this.#byId.get(ref);
+                return target && target !== entry && !ordered.has(target);
+            });
+        while (ready.length > 0) {
+            const free = ready.findIndex((e) => !waitsForLatestAnchor(e));
+            const [next] = ready.splice(Math.max(free, 0), 1);
+            order.push(next);
+            ordered.add(next);
+            for (const follower of this.#followers(next.id)) {
                 const left = waiting.get(follower) - 1;
                 waiting.set(follower, left);
                 if (left === 0) ready.push(follower);
             }
         }
-        const placed = new Set(order);
-        const cyclic = this.entries.filter((e) => !placed.has(e));
+        const cyclic = this.entries.filter((e) => !ordered.has(e));
         return { order, cyclic, ...this.#splitCyclic(cyclic) };
     }
 

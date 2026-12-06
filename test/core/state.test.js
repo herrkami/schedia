@@ -88,6 +88,13 @@ describe('State.order', () => {
         ]);
     });
 
+    test('puts the entry a latest anchor points to first where it can', () => {
+        const a = entry('A');
+        a.planned[0].end.latest = [anchor('B', 'start')];
+        const { order } = stateOf(a, entry('B')).order();
+        expect(ids(order)).toEqual(['B', 'A']);
+    });
+
     test('ignores anchors to unknown entries', () => {
         const state = stateOf(entry('A', endOf('X')));
         expect(ids(state.order().order)).toEqual(['A']);

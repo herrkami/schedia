@@ -129,7 +129,8 @@ function placeBackward(state, entry, plannedLimits) {
 
 /**
  * From its earliest start to its latest end, but not before its earliest
- * end: earliest limits win (conflict policy A).
+ * end: earliest limits win (conflict policy A). Without a usable latest end
+ * it ends at its earliest end.
  */
 function placeGroup(entry, planned, limits) {
     const start = limits.earliestStart;
