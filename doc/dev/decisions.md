@@ -623,7 +623,7 @@ The windows come from rules that only raise an earliest or lower a latest, appli
 
 Limits that leave a window empty are a `conflict`. Policy A decides it: an anchor in a `latest` list never pushes its target later, it only limits the entry that holds it. The Scheduler reports `conflict` (limits named by `describeLimit`), drops the `latest` anchors in the cycle and reruns the pass; the holder is then `late` against each dropped limit. Example: Translate starts after Draft ends, must end 2d after Draft ends and needs 3d; Draft's window is untouched and Translate is late.
 
-- Why: a deadline of a dependent should not move the work it depends on; the user sees the miss on the entry that cannot make it.
+- Why: a latest limit of a dependent should not move the work it depends on; the user sees the miss on the entry that cannot make it.
 - Rejected for now: flagging all limits equally (no bar is placed predictably); a strength per limit (needs `prefer` and precedence, project 3, where the policy becomes configurable).
 
 ### Now is not a limit yet

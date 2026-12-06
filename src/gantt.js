@@ -1,10 +1,4 @@
-import {
-    Temporal,
-    parseDuration,
-    parseDurationString,
-    tryParseDuration,
-    isExactDuration,
-} from './time/temporal_utils';
+import { parseDuration, parseDurationString } from './time/temporal_utils';
 import { Core } from './core/index.js';
 import { Emitter } from './core/events.js';
 import {
@@ -32,8 +26,8 @@ const invalidSpec = (message, ids) => ({
 
 /**
  * Turns a facade edit into a core edit: an `add` / `update` EntrySpec is
- * parsed, a partial `update` merged onto the current entry first; `from`, `end`,
- * `effort` and `progress` values are parsed. Missing values are left to the
+ * parsed, a partial `update` merged onto the current entry first; `from`, `end`
+ * and `progress` values are parsed. Missing values are left to the
  * core.
  * @returns {{edit: object}|{rejection: object}}
  */
@@ -80,21 +74,6 @@ function parseEditValues(edit, timeZone) {
         parsed.end = parseTime(edit.end, timeZone);
         if (!parsed.end) {
             return invalidSpec(`end: invalid value ${edit.end}`, ids);
-        }
-    }
-    if (edit?.effort !== undefined) {
-        parsed.effort =
-            edit.effort instanceof Temporal.Duration
-                ? edit.effort
-                : tryParseDuration(edit.effort);
-        if (!parsed.effort) {
-            return invalidSpec(`effort: invalid value ${edit.effort}`, ids);
-        }
-        if (!isExactDuration(parsed.effort)) {
-            return invalidSpec(
-                `effort: ${edit.effort} has a calendar unit, use days or less`,
-                ids,
-            );
         }
     }
     if (edit?.progress !== undefined && !Number.isFinite(edit.progress)) {

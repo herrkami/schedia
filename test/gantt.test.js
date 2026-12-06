@@ -158,32 +158,9 @@ describe('parseEdit values', () => {
     });
 
     test.each([
-        ['a short string', '2d'],
-        ['an ISO string', 'P2D'],
-        ['a Duration', Temporal.Duration.from('P2D')],
-    ])('resize effort from %s becomes a Duration', (_, effort) => {
-        const { edit } = parse({ type: 'resize', effort });
-        expect(edit.effort).toBeInstanceOf(Temporal.Duration);
-        expect(edit.effort.toString()).toBe('P2D');
-        expect(edit.from).toBeUndefined();
-    });
-
-    test('resize parses from and effort together', () => {
-        const { edit } = parse({
-            type: 'resize',
-            from: '2026-03-04',
-            effort: '1d',
-        });
-        expect(edit.from.equals(at('2026-03-03T23:00:00Z'))).toBe(true);
-        expect(edit.effort.toString()).toBe('P1D');
-    });
-
-    test.each([
         ['move from', { type: 'move', from: 'soon' }, 'from'],
         ['move from number', { type: 'move', from: 5 }, 'from'],
         ['resize from', { type: 'resize', from: 'A.end' }, 'from'],
-        ['resize effort', { type: 'resize', effort: 'soon' }, 'effort'],
-        ['resize effort number', { type: 'resize', effort: 2 }, 'effort'],
         ['progress NaN', { type: 'progress', progress: NaN }, 'progress'],
         ['progress string', { type: 'progress', progress: '30' }, 'progress'],
         [
@@ -233,14 +210,11 @@ describe('parseEdit resize end', () => {
         expect(rejection.message).toContain('end');
     });
 
-    test.each(['move', 'resize', 'update'])(
-        'an effort with a calendar unit is invalid-spec on %s',
-        (type) => {
-            const { rejection } = parseEdit(
-                { type, id: 'A', effort: '1mo', entry: { effort: '1mo' } },
-                stateWith(A),
-            );
-            expect(rejection.code).toBe('invalid-spec');
-        },
-    );
+    test('an effort with a calendar unit is invalid-spec on update', () => {
+        const { rejection } = parseEdit(
+            { type: 'update', id: 'A', entry: { effort: '1mo' } },
+            stateWith(A),
+        );
+        expect(rejection.code).toBe('invalid-spec');
+    });
 });
