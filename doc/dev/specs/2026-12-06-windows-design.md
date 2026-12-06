@@ -181,5 +181,6 @@ Derived by core helpers (exported from `core/index.js`):
 
 ## Follow-ups
 
+- Next step after this project, before project 2 (user, 2026-12-06): split input handling (drag state, gesture → edit, preview/request, hover) out of `render/` into its own module `input/`. `render/` only draws; `input/` may depend on `render/`, never the reverse.
 - Project 2: window drawing; gap segments shown on hover and draggable; what placing inside the window writes; arrow and gap hover shows the limit; offset handle = gap.
 - Project 3: `prefer` and precedence; policies for conflicts (A or per-limit strength), entries without earliest limits, now (flag or push); `resizeKeeps`; a modifier for the drag's anchor.
