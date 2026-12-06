@@ -200,3 +200,140 @@ describe('now line and labelled marks', () => {
         expect(slack.querySelector('.slack-label')).toBe(null);
     });
 });
+
+describe('dragging previews', () => {
+    const chain = {
+        timeZone: 'UTC',
+        entries: [
+            { id: 'A', from: '2026-03-02', effort: '2d' },
+            { id: 'B', from: 'A.end', effort: '2d' },
+        ],
+    };
+    const at = (iso) => Temporal.Instant.from(`${iso}Z`);
+    // happy-dom takes offsetX from the init; drags read it.
+    const pointer = (type, offsetX) =>
+        new MouseEvent(type, { offsetX, clientX: offsetX, bubbles: true });
+
+    function mountChain(spec = chain, options) {
+        const { gantt, wrapper } = mountGantt(spec, options);
+        const events = [];
+        gantt.on('change', (change) => events.push(change));
+        gantt.on('reject', (reject) => events.push(reject));
+        const xOf = (iso) => gantt.chart.viewport.dateToX(at(iso));
+        const barOf = (id) =>
+            wrapper.querySelector(`.bar-wrapper[data-id="${id}"] .bar`);
+        const startOf = (id) =>
+            gantt.core.state.entry(id).scheduled[0].start.toString();
+        const drag = (element, fromX, ...toXs) => {
+            element.dispatchEvent(pointer('mousedown', fromX));
+            for (const x of toXs)
+                gantt.chart.$svg.dispatchEvent(pointer('mousemove', x));
+            return () =>
+                gantt.chart.$svg.dispatchEvent(pointer('mouseup', toXs.at(-1)));
+        };
+        return { gantt, wrapper, events, xOf, barOf, startOf, drag };
+    }
+
+    test('a bar dragged past its limit stops there with the limit labelled', () => {
+        const { wrapper, events, xOf, barOf, startOf, drag } = mountChain();
+        const grab = xOf('2026-03-04T12:00');
+        const release = drag(
+            barOf('B'),
+            grab,
+            grab + xOf('2026-03-02T00:00') - xOf('2026-03-04T00:00'),
+        );
+
+        expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-04T00:00'));
+        expect(wrapper.querySelector('.drag-limit-label').textContent).toBe(
+            'A.end',
+        );
+        expect(
+            parseFloat(wrapper.querySelector('.drag-limit').getAttribute('x1')),
+        ).toBeCloseTo(xOf('2026-03-04T00:00'));
+        release();
+
+        expect(startOf('B')).toBe('2026-03-04T00:00:00Z');
+        expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-04T00:00'));
+        expect(wrapper.querySelector('.drag-limit')).toBe(null);
+        expect(events).toEqual([]);
+    });
+
+    test('dependents move along before release', () => {
+        const { wrapper, events, xOf, barOf, startOf, drag } = mountChain();
+        const handle = wrapper.querySelector(
+            '.bar-wrapper[data-id="A"] .handle.right',
+        );
+        const release = drag(
+            handle,
+            xOf('2026-03-04T00:00'),
+            xOf('2026-03-06T00:00'),
+        );
+
+        expect(barOf('A').getEndX()).toBeCloseTo(xOf('2026-03-06T00:00'));
+        expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-06T00:00'));
+        expect(startOf('B')).toBe('2026-03-04T00:00:00Z');
+        expect(wrapper.querySelector('.drag-limit')).toBe(null);
+        expect(events).toEqual([]);
+        release();
+
+        expect(startOf('B')).toBe('2026-03-06T00:00:00Z');
+        expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-06T00:00'));
+        expect(events).toHaveLength(1);
+    });
+
+    test('bars a drag no longer affects return to the State', () => {
+        const { gantt, xOf, barOf, drag } = mountChain();
+        const grab = xOf('2026-03-02T12:00');
+        drag(
+            barOf('A'),
+            grab,
+            grab + xOf('2026-03-04T00:00') - xOf('2026-03-02T00:00'),
+        );
+        expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-06T00:00'));
+
+        gantt.chart.$svg.dispatchEvent(pointer('mousemove', grab));
+        expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-04T00:00'));
+    });
+
+    test('a drag returned to its start sends no request', () => {
+        const { events, xOf, barOf, startOf, drag } = mountChain();
+        const grab = xOf('2026-03-02T12:00');
+        drag(
+            barOf('A'),
+            grab,
+            grab + xOf('2026-03-04T00:00') - xOf('2026-03-02T00:00'),
+            grab,
+        )();
+        expect(events).toEqual([]);
+        expect(startOf('A')).toBe('2026-03-02T00:00:00Z');
+        expect(barOf('A').getX()).toBeCloseTo(xOf('2026-03-02T00:00'));
+    });
+
+    test('the progress handle moves the bar end while dragging', () => {
+        const started = {
+            timeZone: 'UTC',
+            entries: [{ id: 'T', from: '2026-03-02', effort: '4d' }],
+        };
+        const { wrapper, gantt, events, xOf, barOf, drag } = mountChain(
+            started,
+            { now: '2026-03-04' },
+        );
+        expect(barOf('T').getEndX()).toBeCloseTo(xOf('2026-03-08T00:00'));
+        const handle = wrapper.querySelector(
+            '.bar-wrapper[data-id="T"] .handle.progress',
+        );
+        const release = drag(
+            handle,
+            xOf('2026-03-04T00:00'),
+            xOf('2026-03-06T00:00'),
+        );
+
+        expect(barOf('T').getEndX()).toBeCloseTo(xOf('2026-03-06T00:00'));
+        expect(events).toEqual([]);
+        release();
+
+        expect(gantt.core.state.entry('T').progress).toBe(50);
+        expect(barOf('T').getEndX()).toBeCloseTo(xOf('2026-03-06T00:00'));
+        expect(events).toHaveLength(1);
+    });
+});

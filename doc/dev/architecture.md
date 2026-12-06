@@ -97,7 +97,7 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 #### Bars
 
-`Bars` owns the collection and drag state and binds drag, resize and progress events. During a drag it previews positions with `core.snap`; on drop it sends one request (`move` / `resize` / `progress`) to the core. `Bar` is purely visual: positions come from Viewport and it never mutates entries. A rejected request puts the bar back.
+`Bars` owns the collection and drag state and binds drag, resize and progress events. During a drag it calls `core.preview` once per change of the snapped instant (or progress) and draws every previewed entry with `Bar#showPreview(values)` (the real entry with the previewed values over it; `null` returns to the real entry), so dependents move along and new lateness shows; while the preview is clamped, a `.drag-limit` line with a `.drag-limit-label` (the limit's description) stands in the dragged row. On release it sends the previewed edit as one request (`move` / `resize` / `progress`), none if the drag ends where it started, and returns every previewed bar the change did not redraw. `Bar` is purely visual: positions come from Viewport and it never mutates entries.
 
 By kind: a task is a bar with progress; a milestone a square rotated into a diamond centred on its instant (no resize handles); a group a thin summary bar (`.group-bar`) with end caps, not draggable. Scheduling marks (`slack.js` holds the pure geometry): a `.slack-line` from the bar's end to `latestEnd` when slack is positive, the class `critical` on the wrapper when slack ≤ 0 (outline colour `--g-critical-color`), and an `.overdue` shade from `latestEnd` to the bar's end when the bar ends after it (`overdueFrom`), with a line at `latestEnd` (`--g-overdue-color`, hover text `<slack> late`); while dragging, the line stays and the shade follows the bar's end.
 
@@ -118,7 +118,7 @@ By kind: a task is a bar with progress; a milestone a square rotated into a diam
 
 **Load:** spec → `parseState` (validates; invalid entries skipped with a problem) → `Core.load({ timeZone, timeSets, availability, entries })` (trusts them) → `schedule` → core `change` → the facade holds it (no `chart.refresh` while rebuilding) → `changeViewMode()` renders the chart → the facade emits `change`.
 
-**Edit / drag:** `Bars` previews with `core.snap` → on drop `core.request(edit)` → Planner grants or rejects → granted: `schedule` → `change` (`changed` ids) → facade `chart.refresh(changed)` then emits `change`, or after `add` / `remove` / `update` a full render, then `change`; rejected: `reject` event → bar returns to its scheduled position.
+**Edit / drag:** `Bars` previews with `core.preview` → on drop `core.request(edit)` → Planner grants or rejects → granted: `schedule` → `change` (`changed` ids) → facade `chart.refresh(changed)` then emits `change`, or after `add` / `remove` / `update` a full render, then `change`; rejected: `reject` event; the previewed bars return to the State.
 
 **Render:** Chart `setup()` (Viewport, Grid, Bars, Arrows) → `render()`: background → bars → arrows → initial buffer → `grid.renderRange` → current-date marker.
 

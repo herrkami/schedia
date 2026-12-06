@@ -120,3 +120,20 @@ describe('isClick', () => {
         expect(isClick(null, point(100, 50))).toBe(false);
     });
 });
+
+describe('dragEdit for progress', () => {
+    test('sends the progress of a task', () => {
+        expect(dragEdit('progress', { id: 'A', kind: 'task' }, 40)).toEqual({
+            type: 'progress',
+            id: 'A',
+            progress: 40,
+        });
+    });
+
+    test('a milestone or group sends none', () => {
+        expect(dragEdit('progress', { id: 'M', kind: 'milestone' }, 40)).toBe(
+            null,
+        );
+        expect(dragEdit('progress', { id: 'G', kind: 'group' }, 40)).toBe(null);
+    });
+});

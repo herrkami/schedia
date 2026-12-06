@@ -26,6 +26,7 @@
         rgb(248 113 113 / 0.45)
     );
     --g-slack-line-color: light-dark(#9ca3af, #8b8b8b);
+    --g-drag-limit-color: light-dark(#d97706, #fbbf24);
     --g-bar-gap-color: light-dark(rgb(255 255 255 / 0.55), rgb(0 0 0 / 0.45));
     --g-unavailable-shade-color: light-dark(
         rgb(0 0 0 / 0.05),

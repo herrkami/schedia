@@ -428,4 +428,17 @@
         text-anchor: middle;
         dominant-baseline: central;
     }
+
+    & .drag-limit {
+        stroke: var(--g-drag-limit-color);
+        stroke-width: 2;
+        pointer-events: none;
+    }
+
+    & .drag-limit-label {
+        fill: var(--g-drag-limit-color);
+        font-size: 10px;
+        font-weight: 700;
+        pointer-events: none;
+    }
 }

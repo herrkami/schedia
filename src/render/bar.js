@@ -1,6 +1,6 @@
 import { $, createSVG, animateSVG } from './svg_utils';
 import { scheduledEnd, scheduledStart } from '../core/index.js';
-import { progressAt, progressEnd } from './progress.js';
+import { progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
 import {
     isCritical,
@@ -16,7 +16,7 @@ import {
 const GROUP_BAR_HEIGHT_RATIO = 0.3;
 const SLACK_TICK_HALF_HEIGHT = 4;
 const OVERDUE_BOUND_REACH = 8;
-const LABEL_GAP = 3;
+export const LABEL_GAP = 3;
 
 /** Pointer travel beyond which a press is a drag, not a click. */
 export const DRAG_THRESHOLD_PX = 10;
@@ -617,6 +617,16 @@ export default class Bar {
     // Visual Updates (drag/resize preview, before the request)
     // ─────────────────────────────────────────────────────────────────────────
 
+    /**
+     * Draws the bar from its entry in the State with `values` over it, marks
+     * included; `null` draws the entry as it is.
+     */
+    showPreview(values) {
+        const entry = this.chart.core.state.entry(this.entry.id);
+        this.entry = values ? { ...entry, ...values } : entry;
+        this.reposition();
+    }
+
     /** Moves the drawn bar to its entry's ScheduledSlots, progress and slack. */
     reposition() {
         this.drawSchedulingMarks();
@@ -875,17 +885,6 @@ export default class Bar {
     // ─────────────────────────────────────────────────────────────────────────
     // Interaction helpers (used by Bars during drags)
     // ─────────────────────────────────────────────────────────────────────────
-
-    /**
-     * Compute progress percentage from current visual progress bar width
-     * @returns {number} Progress percentage (0-100)
-     */
-    computeProgressFromPosition() {
-        const { viewport } = this.chart;
-        const instant = viewport.xToDate(this.$bar_progress.getEndX());
-        const progress = Math.round(progressAt(this.entry.scheduled, instant));
-        return Math.max(0, Math.min(100, progress));
-    }
 
     /**
      * Called when drag/resize action is completed

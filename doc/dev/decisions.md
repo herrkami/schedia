@@ -449,3 +449,10 @@ A bar that ends after its `latestEnd` is shaded from `latestEnd` to its end, wit
 
 - Why: an unsnapped limit (now at 10:00 with a one day snap) would round down before the limit and be rejected again; the Planner stays the only place for edit rules.
 - Rejected: clamping to the limit unsnapped (the release request would be rejected); a limit with a description for the one step minimum (nothing to name on the chart).
+
+### Drags draw the preview, not a geometric shift
+
+While dragging, `Bars` draws only what `core.preview` returns: the dragged bar at the clamped position, every entry in `entries` with its marks, the limit line while clamped. The progress handle uses the same drag (type `progress`, no drag threshold), with the progress read along the real ScheduledSlots. A drag whose position, or clamped edit, equals the start sends nothing; a rejected preview draws the real State and its edit is sent on release, so the rejection is reported through `reject`. No `requestAnimationFrame` throttling: a preview on the demo data (4 to 10 entries) takes 0.5 to 1 ms; a 300 entry chain takes about 25 ms.
+
+- Why: the bar never jumps on release, because what is drawn is what the request will grant; one code path for move, resize and progress.
+- Rejected: shifting the bar geometrically and previewing only dependents (the bar would not stop at its limit); throttling every preview to one per animation frame (not needed below a frame, and previews already run once per snapped position only).

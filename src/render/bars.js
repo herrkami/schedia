@@ -1,30 +1,44 @@
-import { $ } from './svg_utils';
-import Bar, { DRAG_THRESHOLD_PX } from './bar';
+import { $, createSVG } from './svg_utils';
+import Bar, { DRAG_THRESHOLD_PX, LABEL_GAP } from './bar';
+import { progressAt } from './progress.js';
+import { scheduledEnd, scheduledStart } from '../core/index.js';
 
-/** Groups follow their children; milestones have no duration to resize. */
+/** Groups follow their children; milestones have no duration or progress to drag. */
 export function canDrag(type, entry) {
     if (entry.kind === 'group') return false;
     return entry.kind !== 'milestone' || type === 'move';
 }
 
 /**
- * The request ending a drag, or null for a drag the entry does not allow.
- * `instant` is the snapped new start for `move` and `resize-left`, the snapped
- * new end for `resize-right`.
+ * The request for a drag to `position`, or null for a drag the entry does not
+ * allow. `position` is the progress for `progress`, the snapped new end for
+ * `resize-right` and the snapped new start otherwise.
  */
-export function dragEdit(type, entry, instant) {
+export function dragEdit(type, entry, position) {
     if (!canDrag(type, entry)) return null;
     const { id } = entry;
-    if (type === 'move') return { type: 'move', id, from: instant };
-    if (type === 'resize-left') return { type: 'resize', id, from: instant };
-    return { type: 'resize', id, end: instant };
+    if (type === 'progress') return { type, id, progress: position };
+    if (type === 'move') return { type: 'move', id, from: position };
+    if (type === 'resize-left') return { type: 'resize', id, from: position };
+    return { type: 'resize', id, end: position };
+}
+
+/** Where `edit` puts what a drag moves, comparable to the drag's start. */
+function editPosition(edit) {
+    return edit.progress ?? edit.from ?? edit.end;
+}
+
+/** Instants or progress values. */
+function samePosition(a, b) {
+    return typeof a === 'number' ? a === b : a.equals(b);
 }
 
 /**
  * Bars - Collection manager for Bar objects
  *
  * Manages bar rendering, lookup, and drag/resize interactions.
- * Drags preview with `core.snap` and end in one core request.
+ * A drag previews each snapped position with `core.preview` and ends in one
+ * core request.
  */
 export default class Bars {
     /**
@@ -36,8 +50,12 @@ export default class Bars {
         this._bars = [];
         this._byEntryId = new Map();
 
-        // Drag/resize state
+        this._layer = null;
+
         this._dragState = null;
+        // Ids of the bars drawn from the current preview.
+        this._previewed = new Set();
+        this._$limit = null;
     }
 
     /**
@@ -46,6 +64,7 @@ export default class Bars {
      */
     render(layer) {
         this.clear();
+        this._layer = layer;
 
         for (const [row, entry] of this.core.state.entries.entries()) {
             const bar = new Bar(this.chart, entry, row);
@@ -94,6 +113,7 @@ export default class Bars {
     clear() {
         this._bars = [];
         this._byEntryId.clear();
+        this._previewed.clear();
     }
 
     /**
@@ -125,7 +145,7 @@ export default class Bars {
     // =========================================================================
 
     /**
-     * Bind drag and resize events to the SVG element
+     * Bind drag, resize and progress events to the SVG element
      * @param {SVGElement} svg - The SVG element to bind events to
      */
     bindDragEvents(svg) {
@@ -150,7 +170,7 @@ export default class Bars {
     }
 
     /**
-     * Start a drag or resize operation
+     * Start a drag, resize or progress drag
      * @private
      */
     _startDrag(e, element) {
@@ -169,8 +189,7 @@ export default class Bars {
             type = 'resize-right';
             element.classList.add('visible');
         } else if (element.classList.contains('progress')) {
-            // Progress is handled separately
-            return;
+            type = 'progress';
         } else if (options.readonly || options.readonly_dates) {
             return;
         }
@@ -178,54 +197,139 @@ export default class Bars {
 
         this.chart.hidePopup();
 
+        const { entry } = bar;
+        const startX = {
+            move: bar.getX(),
+            'resize-left': bar.getX(),
+            'resize-right': bar.getX() + bar.getWidth(),
+            progress: bar.$bar_progress?.getEndX(),
+        }[type];
+        const start = {
+            move: scheduledStart(entry),
+            'resize-left': scheduledStart(entry),
+            'resize-right': scheduledEnd(entry),
+            progress: entry.progress,
+        }[type];
         this._dragState = {
             type,
             bar,
-            startX: e.offsetX || e.layerX,
-            ox: bar.getX(),
-            owidth: bar.getWidth(),
-            instant: null,
-            dragging: false, // Becomes true after threshold movement
+            scheduled: entry.scheduled,
+            pointerX: e.offsetX || e.layerX,
+            startX,
+            start,
+            position: start,
+            edit: null,
+            // A progress drag has no click to tell apart.
+            dragging: type === 'progress',
         };
     }
 
     /**
-     * Preview the dragged bar at snapped positions; dependents stay put.
+     * Previews the edit at the pointer's snapped position, once per change.
      * @private
      */
     _onDragMove(e) {
         const state = this._dragState;
         if (!state) return;
 
-        const rawDx = (e.offsetX || e.layerX) - state.startX;
+        const dx = (e.offsetX || e.layerX) - state.pointerX;
 
-        if (!state.dragging && Math.abs(rawDx) > DRAG_THRESHOLD_PX) {
+        if (!state.dragging && Math.abs(dx) > DRAG_THRESHOLD_PX) {
             state.dragging = true;
         }
         if (!state.dragging) return;
 
         this.chart.hidePopup();
 
-        const { viewport } = this.chart;
-        const snapped = (x) => this.core.snap(viewport.xToDate(x));
-        const { type, bar, ox, owidth } = state;
+        const position = this._positionAt(state, state.startX + dx);
+        if (samePosition(position, state.position)) return;
+        state.position = position;
 
-        if (type === 'move' || type === 'resize-left') {
-            state.instant = snapped(ox + rawDx);
-            const x = viewport.dateToX(state.instant);
-            bar.updateBarPosition(
-                type === 'move' ? { x } : { x, width: ox + owidth - x },
-            );
-        } else {
-            state.instant = snapped(ox + owidth + rawDx);
-            bar.updateBarPosition({
-                width: viewport.dateToX(state.instant) - ox,
-            });
+        if (samePosition(position, state.start)) {
+            state.edit = null;
+            this._showPreview(null);
+            return;
         }
+        const edit = dragEdit(state.type, state.bar.entry, position);
+        const preview = this.core.preview(edit);
+        if (!preview.granted) {
+            // Sent on release, to report the rejection.
+            state.edit = edit;
+            this._showPreview(null);
+            return;
+        }
+        // Clamped back to its start, the edit changes nothing.
+        state.edit = samePosition(editPosition(preview.edit), state.start)
+            ? null
+            : preview.edit;
+        this._showPreview(preview);
     }
 
     /**
-     * End the drag with one request; a rejected one snaps the bar back.
+     * The snapped instant at `x` or, for progress, the progress at `x`
+     * along the real ScheduledSlots.
+     * @private
+     */
+    _positionAt({ type, scheduled }, x) {
+        const instant = this.chart.viewport.xToDate(x);
+        if (type !== 'progress') return this.core.snap(instant);
+        const progress = Math.round(progressAt(scheduled, instant));
+        return Math.max(0, Math.min(100, progress));
+    }
+
+    /**
+     * Draws the previewed entries and the limit; bars no longer in the
+     * preview return to the State. `null` returns every bar.
+     * @private
+     */
+    _showPreview(preview) {
+        const values = new Map(preview?.entries);
+        const { bar } = this._dragState ?? {};
+        if (preview?.edit.type === 'progress') {
+            const { id, progress } = preview.edit;
+            values.set(id, { ...values.get(id), progress });
+        }
+        for (const id of this._previewed) {
+            if (!values.has(id)) this.get(id)?.showPreview(null);
+        }
+        for (const [id, entryValues] of values) {
+            this.get(id)?.showPreview(entryValues);
+        }
+        this._previewed = new Set(values.keys());
+        this._drawLimit(preview?.limit, bar);
+    }
+
+    /**
+     * The limit line in the dragged bar's row, labelled with its description.
+     * @private
+     */
+    _drawLimit(limit, bar) {
+        this._$limit?.remove();
+        this._$limit = null;
+        if (!limit) return;
+        const x = this.chart.viewport.dateToX(limit.instant);
+        const y = bar.getY();
+        const reach = this.chart.options.padding / 2;
+        this._$limit = createSVG('g', { append_to: this._layer });
+        createSVG('line', {
+            x1: x,
+            x2: x,
+            y1: y - reach,
+            y2: y + bar.getHeight() + reach,
+            class: 'drag-limit',
+            append_to: this._$limit,
+        });
+        createSVG('text', {
+            x: x + LABEL_GAP,
+            y: y - LABEL_GAP,
+            class: 'drag-limit-label',
+            append_to: this._$limit,
+        }).textContent = limit.description;
+    }
+
+    /**
+     * Ends the drag with one request for the previewed edit, none if the
+     * drag ends where it started.
      * @private
      */
     _endDrag() {
@@ -236,80 +340,12 @@ export default class Bars {
             .querySelector('.visible')
             ?.classList?.remove?.('visible');
 
+        const { bar, edit } = state;
+        const result = edit && this.core.request(edit);
         this._dragState = null;
-
-        const { type, bar, instant } = state;
-        const edit = instant && dragEdit(type, bar.entry, instant);
-        if (edit) this._send(edit, bar);
-    }
-
-    /** @private */
-    _send(edit, bar) {
-        const result = this.core.request(edit);
-        if (result.granted) bar.setActionCompleted();
-        else bar.reposition();
-    }
-
-    /**
-     * Bind progress drag events to the SVG element
-     * @param {SVGElement} svg - The SVG element to bind events to
-     */
-    bindProgressEvents(svg) {
-        let progressState = null;
-
-        $.on(svg, 'mousedown', '.handle.progress', (e, handle) => {
-            const barWrapper = $.closest('.bar-wrapper', handle);
-            const id = barWrapper.getAttribute('data-id');
-            const bar = this.get(id);
-            if (!bar) return;
-
-            const $bar_progress = bar.$bar_progress;
-            const $bar = bar.$bar;
-
-            progressState = {
-                bar,
-                $bar_progress,
-                startX: e.offsetX || e.layerX,
-                owidth: $bar_progress.getWidth(),
-                minDx: -$bar_progress.getWidth(),
-                maxDx: $bar.getWidth() - $bar_progress.getWidth(),
-                finaldx: 0,
-            };
-        });
-
-        $.on(svg, 'mousemove', (e) => {
-            if (!progressState) return;
-
-            const { $bar_progress, startX, owidth, minDx, maxDx, bar } =
-                progressState;
-            const currentX = e.offsetX || e.layerX;
-            let dx = currentX - startX;
-
-            // Clamp to valid range
-            dx = Math.max(minDx, Math.min(maxDx, dx));
-
-            $bar_progress.setAttribute('width', owidth + dx);
-            $.attr(bar.$handle_progress, 'cx', $bar_progress.getEndX());
-
-            progressState.finaldx = dx;
-        });
-
-        $.on(svg, 'mouseup', () => {
-            if (!progressState || !progressState.finaldx) {
-                progressState = null;
-                return;
-            }
-
-            const { bar } = progressState;
-            progressState = null;
-            this._send(
-                {
-                    type: 'progress',
-                    id: bar.entry.id,
-                    progress: bar.computeProgressFromPosition(),
-                },
-                bar,
-            );
-        });
+        // Granted changes are already redrawn through the change event.
+        for (const id of result?.changed ?? []) this._previewed.delete(id);
+        this._showPreview(null);
+        if (result?.granted) bar.setActionCompleted();
     }
 }
