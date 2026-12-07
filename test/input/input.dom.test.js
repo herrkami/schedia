@@ -1092,7 +1092,7 @@ describe('drag feel', () => {
             expect(bar('B').getX()).toBeLessThan(b + 2 * day + day / 2);
         });
 
-        describe('while the gap does not set the edge, the bar stays and the gap bar changes', () => {
+        describe('while the gap does not move the edge, the bar stays and the gap bar grows the way the pointer goes', () => {
             const width = (element) => +element.getAttribute('width');
 
             test('a deadline gap of an entry scheduled forward', () => {
@@ -1101,12 +1101,12 @@ describe('drag feel', () => {
                 const x = bar('F').getX();
                 const end = xOf(chart.endOf('F'));
                 chart.press(gapHandle('F'), end);
-                chart.moveTo(end - 2 * day);
+                chart.moveTo(end + 2 * day);
                 runFrames();
                 expect(bar('F').getX()).toBeCloseTo(x);
                 expect(width(gapBar('F'))).toBeCloseTo(3 * day);
 
-                chart.release(end - 2 * day);
+                chart.release(end + 2 * day);
                 runFrames();
                 expect(requests.mock.calls[0][0].gap).toEqual(days(3));
                 expect(bar('F').getX()).toBeCloseTo(x);
@@ -1117,7 +1117,7 @@ describe('drag feel', () => {
                 const { bar, gapHandle, gapBar, day } = chart;
                 const s = bar('S').getX();
                 chart.press(gapHandle('S'), s);
-                chart.moveTo(s + 2 * day);
+                chart.moveTo(s - 2 * day);
                 runFrames();
                 expect(bar('S').getX()).toBeCloseTo(s);
                 expect(width(gapBar('S'))).toBeCloseTo(3 * day);

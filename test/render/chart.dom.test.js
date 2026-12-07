@@ -1126,7 +1126,7 @@ describe('option arrows', () => {
             ['A', 'B', ''],
             ['A', 'C', ''],
             ['A', 'G', ''],
-            ['B', 'C', 'latest'],
+            ['C', 'B', 'latest'],
             ['C', 'G', ''],
         ]);
     });
@@ -1180,7 +1180,7 @@ describe('option arrows', () => {
         };
     };
 
-    test('a latest arrow runs from the limited edge to the anchored edge', () => {
+    test('a latest arrow runs from the anchored edge into the limited edge from the right', () => {
         const { wrapper, gantt } = mount();
         const arrow = arrows(wrapper, '.latest')[0];
         const { start, end } = ends(arrow);
@@ -1191,8 +1191,8 @@ describe('option arrows', () => {
         const outerEnd = Math.max(
             ...gapBars.map((rect) => +rect.getAttribute('x') + rect.getWidth()),
         );
-        expect(start).toBeCloseTo(outerEnd);
-        expect(end).toBeCloseTo(c.getX());
+        expect(start).toBeCloseTo(c.getX());
+        expect(end).toBeCloseTo(outerEnd);
     });
 
     test('a start to start anchor to the left loops and stays horizontal at both ends', () => {
