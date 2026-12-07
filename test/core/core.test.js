@@ -620,6 +620,24 @@ describe('Core now', () => {
 describe('Core preview', () => {
     const at = (iso) => Temporal.Instant.from(iso);
 
+    test("move_writes 'gap' reaches the preview, which stops where the gap is zero", () => {
+        const { core } = setup([
+            A,
+            { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' },
+        ]);
+        core.setMoveWrites('gap');
+        const move = (iso) => ({ type: 'move', id: 'B', from: at(iso) });
+        const toZero = core.preview(move('2026-03-04T00:00Z'));
+        expect(toZero.granted).toBe(true);
+        expect(toZero.refusal).toBeNull();
+        expect(core.preview(move('2026-03-03T00:00Z')).refusal).toEqual({
+            cause: {
+                instant: at('2026-03-04T00:00Z'),
+                limit: core.state.entry('B').planned[0].start.earliest[0],
+            },
+        });
+    });
+
     test('previews an edit with its dependents and leaves the state', () => {
         const { core, events } = setup();
         const before = formatState(core.state);

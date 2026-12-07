@@ -1026,4 +1026,141 @@ describe('Planner move writes a placement', () => {
             '2026-03-10T00:00:00Z',
         );
     });
+
+    describe("with move_writes 'gap'", () => {
+        const gapSetup = (specs, timeSets) => {
+            const state = new State({ now: NOW });
+            if (timeSets) state.timeSets = timeSets;
+            state.replaceAll(
+                specs.map((spec) => parseEntry(spec, 'UTC').entry),
+            );
+            schedule(state);
+            const planner = new Planner(state);
+            planner.setMoveWrites('gap');
+            return { state, planner };
+        };
+        const GAPPED = { ...B, start: { earliest: '1d after A.end' } };
+
+        test('a 2d move grows 1d after A.end to 3d and keeps the placement', () => {
+            const { state, planner } = gapSetup([
+                A,
+                { ...GAPPED, placement: '+1d' },
+            ]);
+            expect(planner.apply(move('B', '09')).granted).toBe(true);
+            expect(formatted(state, 'B')).toMatchObject({
+                start: { earliest: '3d after A.end' },
+                placement: '+1d',
+            });
+            schedule(state);
+            expect(iso(state.entry('B').scheduled[0].start)).toBe(
+                '2026-03-09T00:00:00Z',
+            );
+        });
+
+        test('a move toward A shrinks the gap to zero, then is outside-slack', () => {
+            const { state, planner } = gapSetup([A, GAPPED]);
+            expect(planner.apply(move('B', '05')).granted).toBe(true);
+            expect(formatted(state, 'B').start).toEqual({ earliest: 'A.end' });
+            schedule(state);
+            expect(planner.apply(move('B', '04'))).toEqual({
+                granted: false,
+                rejection: {
+                    code: 'outside-slack',
+                    message: 'B cannot move past where its slack ends (A.end)',
+                    ids: ['B', 'A'],
+                    instant: at('2026-03-05T00:00Z'),
+                    limit: state.entry('B').planned[0].start.earliest[0],
+                },
+            });
+        });
+
+        test('a move past zero gap names the anchor and where its gap is zero', () => {
+            const { state, planner } = gapSetup([A, GAPPED]);
+            const anchor = state.entry('B').planned[0].start.earliest[0];
+            expect(planner.apply(move('B', '04')).rejection).toMatchObject({
+                code: 'outside-slack',
+                instant: at('2026-03-05T00:00Z'),
+                limit: anchor,
+            });
+            expect(state.entry('B').planned[0].start.earliest[0]).toBe(anchor);
+        });
+
+        test('a gap in office grows by the office time moved', () => {
+            const { state, planner } = gapSetup(
+                [
+                    A,
+                    {
+                        ...B,
+                        start: {
+                            earliest: {
+                                after: 'A.end',
+                                gap: { duration: '1d', in: 'office' },
+                            },
+                        },
+                    },
+                ],
+                new Map([['office', weekdays]]),
+            );
+            // A ends Thursday 03-05; Friday 03-06 to Tuesday 03-10 holds
+            // two office days.
+            expect(iso(state.entry('B').scheduled[0].start)).toBe(
+                '2026-03-06T00:00:00Z',
+            );
+            planner.apply(move('B', '10'));
+            expect(formatted(state, 'B').start).toEqual({
+                earliest: {
+                    after: 'A.end',
+                    gap: { duration: '3d', in: 'office' },
+                },
+            });
+            schedule(state);
+            expect(iso(state.entry('B').scheduled[0].start)).toBe(
+                '2026-03-10T00:00:00Z',
+            );
+        });
+
+        test('an own time setting the earliest allowed start writes the placement', () => {
+            const { state, planner } = gapSetup([
+                A,
+                {
+                    ...B,
+                    start: { earliest: ['1d after A.end', '2026-03-10'] },
+                },
+            ]);
+            planner.apply(move('B', '12'));
+            expect(formatted(state, 'B')).toMatchObject({
+                start: { earliest: ['1d after A.end', '2026-03-10'] },
+                placement: '+2d',
+            });
+        });
+
+        test('an entry scheduled from its end grows 1d before L.start when moved earlier', () => {
+            const { state, planner } = gapSetup([
+                { id: 'L', start: { earliest: '2026-03-20' }, effort: '1d' },
+                {
+                    id: 'C',
+                    end: { latest: '1d before L.start' },
+                    effort: '2d',
+                },
+            ]);
+            expect(iso(state.entry('C').scheduled[0].start)).toBe(
+                '2026-03-17T00:00:00Z',
+            );
+            expect(planner.apply(move('C', '15')).granted).toBe(true);
+            expect(formatted(state, 'C')).toMatchObject({
+                end: { latest: '3d before L.start' },
+            });
+            expect(state.entry('C').placement).toBeFalsy();
+        });
+
+        test('an unknown mode writes the placement', () => {
+            const { state, planner } = gapSetup([A, GAPPED]);
+            planner.setMoveWrites('bogus');
+            planner.apply(move('B', '08'));
+            expect(formatted(state, 'B')).toMatchObject({
+                start: { earliest: '1d after A.end' },
+                placement: '+2d',
+            });
+        });
+    });
 });

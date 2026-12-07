@@ -6,9 +6,10 @@ import {
     isExactDuration,
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
+import { TimeSet } from '../time/time_set.js';
 import { shiftInAvailableTime } from './availability.js';
 import { allowedEdgesOf, timeBetween } from './derived.js';
-import { anchorsOf, describeLimit, isFixed } from './limits.js';
+import { anchorsOf, describeLimit, isFixed, resolveAnchor } from './limits.js';
 import { snap } from './snap.js';
 import {
     isScheduledForward,
@@ -90,9 +91,34 @@ const withFirstPlanned = (entry, planned) => ({
     planned: [planned, ...entry.planned.slice(1)],
 });
 
+/** @returns {bigint} nanoseconds of `timeSet`, negative when `to` is earlier */
+const measureBetween = (timeSet, from, to) =>
+    Temporal.Instant.compare(from, to) <= 0
+        ? exactNanoseconds(timeSet.measure(from, to))
+        : -exactNanoseconds(timeSet.measure(to, from));
+
+const withLimitReplaced = (entry, limit, replacement) => {
+    const replaced = (limits) =>
+        limits.map((each) => (each === limit ? replacement : each));
+    const edge = ({ earliest, latest }) => ({
+        earliest: replaced(earliest),
+        latest: replaced(latest),
+    });
+    return {
+        ...entry,
+        planned: entry.planned.map((planned) => ({
+            ...planned,
+            start: edge(planned.start),
+            end: edge(planned.end),
+        })),
+    };
+};
+
 /** The only writer of `planned` and `progress`; grants or rejects edits. */
 export class Planner {
     snapDuration = Temporal.Duration.from('P1D');
+    /** What a move writes: `'placement'` or `'gap'`. */
+    moveWrites = 'placement';
 
     constructor(state) {
         this.state = state;
@@ -100,6 +126,11 @@ export class Planner {
 
     setSnap(duration) {
         this.snapDuration = duration;
+    }
+
+    /** Any mode but `'gap'` is `'placement'`. */
+    setMoveWrites(mode) {
+        this.moveWrites = mode === 'gap' ? 'gap' : 'placement';
     }
 
     snap(instant) {
@@ -334,10 +365,7 @@ export class Planner {
 
     /** @returns {bigint} available nanoseconds, negative when `to` is earlier */
     #availableBetween(from, to) {
-        const { availability } = this.state;
-        return Temporal.Instant.compare(from, to) <= 0
-            ? exactNanoseconds(availability.measure(from, to))
-            : -exactNanoseconds(availability.measure(to, from));
+        return measureBetween(this.state.availability, from, to);
     }
 
     #nonPositive(id) {
@@ -371,7 +399,7 @@ export class Planner {
     }
 
     // `start` is snapped. A group follows its children. The move writes the
-    // placement, keeping the available time from start to end.
+    // placement or the gap, keeping the available time from start to end.
     #move(entry, start) {
         const { id } = entry;
         if (entry.kind === 'group') {
@@ -396,10 +424,49 @@ export class Planner {
                 [id],
             );
         }
+        if (this.moveWrites === 'gap') {
+            const written = this.#writeGap(entry, start, end);
+            if (written) return written;
+        }
         return this.#writePlacement(
             entry,
             this.#placementAt(entry, start, end),
             start,
+        );
+    }
+
+    /**
+     * Changes the gap of the own anchor that sets the earliest allowed start
+     * (latest allowed end for an entry scheduled from its end) by the
+     * distance that edge moves to `start` (`end`), in the gap's TimeSet or
+     * calendar time; rejects a gap below zero. Undefined when no own anchor
+     * sets it.
+     */
+    #writeGap(entry, start, end) {
+        const allowed = allowedEdgesOf(this.state, entry);
+        const forward = isScheduledForward(entry);
+        const limit = forward
+            ? allowed?.earliestAllowedStart?.limit
+            : allowed?.latestAllowedEnd?.limit;
+        if (!limit || isFixed(limit)) return undefined;
+        const timeSet = limit.gapIn
+            ? this.state.timeSets.get(limit.gapIn)
+            : TimeSet.always;
+        const moved = forward
+            ? measureBetween(timeSet, scheduledStart(entry), start)
+            : measureBetween(timeSet, scheduledEnd(entry), end);
+        const gap =
+            exactNanoseconds(limit.gap) +
+            (limit.side === 'after' ? moved : -moved);
+        if (gap < 0n) {
+            const zeroGap = { ...limit, gap: new Temporal.Duration() };
+            const instant = resolveAnchor(zeroGap, this.state);
+            return this.#outsideSlack(entry.id, { instant, limit });
+        }
+        const regapped = { ...limit, gap: nanosecondsToDuration(gap) };
+        return this.#replace(
+            withLimitReplaced(entry, limit, regapped),
+            entry.placement ?? null,
         );
     }
 

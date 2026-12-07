@@ -798,3 +798,13 @@ A move or resize steps from its accepted position toward the pointer's snapped p
 - Release requests only the accepted edit. A rejected step is no longer sent on release, so a drag emits no `reject` event. Rejected: sending the refused edit to report it (it would apply a refused step or report a rejection the drag never showed as one).
 - Stepping back after a refusal checks each step again instead of caching the checked ones. Why: simple; a return costs one preview per step.
 - `Bars#showPreview(preview, draggedId, cause)` takes the cause separately: the accepted step's preview has no refusal, and the refusal can stand at the start, where there is no preview.
+
+### `move_writes: 'gap'`
+
+A Planner mode (`Planner#setMoveWrites`, `Core#setMoveWrites`, facade option `move_writes`) in which a `move` changes the gap of the own anchor that sets the earliest allowed start (latest allowed end for an entry scheduled from its end) and keeps the placement (editing-and-visuals spec, "Move_writes"). Points the spec leaves open:
+
+- The anchor is the `limit` `allowedEdgesOf` reports, found in the entry's lists by identity. Why: one source for "the limit that sets it", also with several own anchors. When an own time sets it, or no own limit does (`limit: null`), the move writes the placement.
+- The moved distance is the scheduled first start to the new start (last end to the new end for an entry scheduled from its end), measured in the gap's TimeSet or calendar time; `after` anchors add it, `before` anchors subtract it. Cost: for an anchor on the first PlannedSlot's end in an earliest list, the start's distance is used, which can differ from the end's across unavailable time; stepping refuses a step whose edge lands elsewhere.
+- A gap below zero is `outside-slack` with the anchor as `limit` and the anchor resolved with a zero gap as `instant`, so stepping stops at gap zero with a cause line there.
+- Any value but `'gap'` is `'placement'`, without a problem. Why: the other enum option, `drag_snap`, is not validated either. Rejected: an `invalid-option` problem (only `now` reports one, since an unparseable time has no obvious fallback).
+- The preview's Planner copies the mode, so stepping previews what the release requests.

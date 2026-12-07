@@ -191,6 +191,7 @@ export default class Gantt {
             options.view_mode = options.view_modes[0];
         }
         this.options = { ...DEFAULT_OPTIONS, ...options };
+        this.core.setMoveWrites(this.options.move_writes);
 
         this.config = { step: {} };
     }

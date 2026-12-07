@@ -140,6 +140,37 @@ describe('option now', () => {
     });
 });
 
+describe('option move_writes', () => {
+    const gapped = {
+        timeZone: 'UTC',
+        entries: [
+            { id: 'A', start: { earliest: '2026-03-02' }, effort: '3d' },
+            { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' },
+        ],
+    };
+    const moveB = (gantt) =>
+        gantt.core.request({
+            type: 'move',
+            id: 'B',
+            from: Temporal.Instant.from('2026-03-08T00:00Z'),
+        });
+    const startOfB = (gantt) =>
+        gantt.getState().entries.find(({ id }) => id === 'B').start;
+
+    test("'gap' lets a move rewrite the gap", () => {
+        const { gantt } = mountGantt(gapped, { move_writes: 'gap' });
+        expect(moveB(gantt).granted).toBe(true);
+        expect(startOfB(gantt)).toEqual({ earliest: '3d after A.end' });
+    });
+
+    test("updateOptions back to 'placement' writes the placement", () => {
+        const { gantt } = mountGantt(gapped, { move_writes: 'gap' });
+        gantt.updateOptions({ move_writes: 'placement' });
+        moveB(gantt);
+        expect(startOfB(gantt)).toEqual({ earliest: '1d after A.end' });
+    });
+});
+
 describe('now line and labelled marks', () => {
     const marks = {
         timeZone: 'UTC',

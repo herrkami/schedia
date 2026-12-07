@@ -77,6 +77,7 @@ export class Core {
         const copy = this.state.copy();
         const planner = new Planner(copy);
         planner.setSnap(this.#planner.snapDuration);
+        planner.setMoveWrites(this.#planner.moveWrites);
         const result = planner.apply(clamped.edit);
         if (!result.granted)
             return { ...result, refusal: rejectionRefusal(result) };
@@ -123,6 +124,11 @@ export class Core {
 
     setSnap(duration) {
         this.#planner.setSnap(duration);
+    }
+
+    /** What a move writes: `'placement'` (default) or `'gap'`. */
+    setMoveWrites(mode) {
+        this.#planner.setMoveWrites(mode);
     }
 
     anchorPairs() {
