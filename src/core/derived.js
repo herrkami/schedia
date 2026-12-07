@@ -6,7 +6,7 @@ import {
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { isFixed, isUsableGap, scheduledInstant } from './limits.js';
-import { earliestAllowedStart, missedEndLatest } from './schedule_entry.js';
+import { missedEndLatest } from './schedule_entry.js';
 import { effortSplit } from './progress.js';
 import { earliestOf } from './propagators.js';
 import { plannedSpan, scheduledStart } from './scheduled.js';
@@ -26,9 +26,8 @@ function distance(state, entry, from, to) {
 
 /**
  * The earliest allowed start and latest allowed end, each with the limit
- * that sets it, from the limits the Scheduler resolved last
- * (`resolvedLimits`); null per missing side. Null for groups and before the
- * first schedule.
+ * that sets it, as the Scheduler stored them last (`resolvedLimits`); null
+ * per missing side. Null for groups and before the first schedule.
  * @returns {{
  *   earliestAllowedStart: { instant: Temporal.Instant, limit: object } | null,
  *   latestAllowedEnd: { instant: Temporal.Instant, limit: object } | null,
@@ -42,14 +41,9 @@ export function allowedEdgesOf(state, entry) {
         resolvedLimits?.length !== entry.planned.length
     )
         return null;
-    const plannedLimits = entry.planned.map((planned, index) => ({
-        planned,
-        limits: resolvedLimits[index],
-    }));
     const { endLatest, setBy } = resolvedLimits.at(-1);
     return {
-        earliestAllowedStart:
-            earliestAllowedStart(state, entry, plannedLimits) ?? null,
+        earliestAllowedStart: resolvedLimits[0].earliestAllowedStart ?? null,
         latestAllowedEnd: endLatest
             ? { instant: endLatest, limit: setBy.endLatest }
             : null,
@@ -67,21 +61,22 @@ const leastOf = (durations) =>
         null,
     );
 
-const EDGES = ['start', 'end'];
+const EDGE_NAMES = ['start', 'end'];
 
 /**
- * From the scheduled `edges` of each PlannedSlot of `entry` to each of their
- * `latest` limits `isCounted` keeps, resolved against the scheduled edges.
+ * From the scheduled `edges` of each PlannedSlot of `holder` to each of their
+ * `latest` limits `isCounted` keeps, resolved against the scheduled edges,
+ * measured for `measured` (see `distance`).
  */
-function distancesToLatest(state, entry, edges, isCounted) {
-    return entry.planned.flatMap((planned) => {
-        const span = plannedSpan(entry, planned.id);
+function distancesToLatest(state, measured, holder, edges, isCounted) {
+    return holder.planned.flatMap((planned) => {
+        const span = plannedSpan(holder, planned.id);
         if (!span) return [];
         return edges.flatMap((edge) =>
             planned[edge].latest.filter(isCounted).flatMap((limit) => {
                 const instant = scheduledInstant(limit, state);
                 return instant
-                    ? [distance(state, entry, span[edge], instant)]
+                    ? [distance(state, measured, span[edge], instant)]
                     : [];
             }),
         );
@@ -90,7 +85,7 @@ function distancesToLatest(state, entry, edges, isCounted) {
 
 /** The edges of `dependent` with a usable `earliest` anchor on `edges` of `ref`. */
 const edgesAnchoredTo = (state, dependent, ref, edges) =>
-    EDGES.filter((edge) =>
+    EDGE_NAMES.filter((edge) =>
         dependent.planned.some((planned) =>
             planned[edge].earliest.some(
                 (limit) =>
@@ -103,50 +98,56 @@ const edgesAnchoredTo = (state, dependent, ref, edges) =>
     );
 
 /**
- * The edges a later move of `entry` pushes through `earliest` anchors,
- * transitively, per entry: a task or milestone moves whole, a group only
- * its pushed edges.
- * @returns {Map<object, Set<'start' | 'end'>>}
+ * The edges that move along with `entry` through `earliest` anchors,
+ * transitively, by entry id: a task or milestone moves whole, a group only
+ * its anchored edges.
+ * @returns {Map<string, Set<'start' | 'end'>>}
  */
-function pushedEdgesOf(state, entry) {
-    const pushed = new Map([[entry, new Set(EDGES)]]);
-    const pushers = [entry];
+function edgesMovingWith(state, entry) {
+    const moving = new Map([[entry.id, new Set(EDGE_NAMES)]]);
+    const pushers = [entry.id];
     while (pushers.length > 0) {
         const pusher = pushers.pop();
-        for (const dependent of state.dependents(pusher.id)) {
+        for (const dependent of state.dependents(pusher)) {
             const anchored = edgesAnchoredTo(
                 state,
                 dependent,
-                pusher.id,
-                pushed.get(pusher),
+                pusher,
+                moving.get(pusher),
             );
             if (anchored.length === 0) continue;
-            const edges = pushed.get(dependent) ?? new Set();
-            const moved = dependent.kind === 'group' ? anchored : EDGES;
+            const edges = moving.get(dependent.id) ?? new Set();
+            const moved = dependent.kind === 'group' ? anchored : EDGE_NAMES;
             if (moved.every((edge) => edges.has(edge))) continue;
             for (const edge of moved) edges.add(edge);
-            pushed.set(dependent, edges);
-            pushers.push(dependent);
+            moving.set(dependent.id, edges);
+            pushers.push(dependent.id);
         }
     }
-    return pushed;
+    return moving;
 }
 
 /**
  * Slack before and slack after, an estimate (drag-stops spec, "Slack for
- * display"). `after`: the least distance over the edges the entry pushes,
- * its own included, to their `latest` limits; anchors on pushed edges move
- * along and don't count. `before`: the least of the distance from the
- * earliest allowed start and the distances of other entries to their
- * `latest` anchors on this entry. Null per side without either; null for
- * groups and unscheduled entries.
+ * display"), with every distance in the entry's own available time (elapsed
+ * time for a milestone). The edges moving with the entry are its own and
+ * those its `earliest` anchors push; `latest` anchors held and targeted by
+ * moving edges move along and don't count. `after`: the least distance from
+ * a moving edge to its `latest` limits. `before`: the least of the distance
+ * from the earliest allowed start and the distances of edges not moving to
+ * their `latest` anchors on moving edges. Null per side without either;
+ * null for groups and unscheduled entries.
  * @returns {{ before: Temporal.Duration | null, after: Temporal.Duration | null } | null}
  */
 export function slackOf(state, entry) {
     if (entry.kind === 'group' || entry.scheduled.length === 0) return null;
+    const moving = edgesMovingWith(state, entry);
+    const onMovingEdge = (limit) =>
+        !isFixed(limit) && moving.get(limit.ref)?.has(limit.edge);
+    const holdersOnMoving = [...moving.keys()].flatMap((id) =>
+        state.dependents(id),
+    );
     const allowedStart = allowedEdgesOf(state, entry)?.earliestAllowedStart;
-    const anchoredToEntry = (limit) =>
-        !isFixed(limit) && limit.ref === entry.id;
     const before = [
         ...(allowedStart
             ? [
@@ -158,22 +159,23 @@ export function slackOf(state, entry) {
                   ),
               ]
             : []),
-        ...state
-            .dependents(entry.id)
-            .filter((dependent) => dependent !== entry)
-            .flatMap((dependent) =>
-                distancesToLatest(state, dependent, EDGES, anchoredToEntry),
+        ...[...new Set(holdersOnMoving)].flatMap((holder) =>
+            distancesToLatest(
+                state,
+                entry,
+                holder,
+                EDGE_NAMES.filter((edge) => !moving.get(holder.id)?.has(edge)),
+                onMovingEdge,
             ),
+        ),
     ];
-    const pushed = pushedEdgesOf(state, entry);
-    const movesAlong = (limit) =>
-        !isFixed(limit) && pushed.get(state.entry(limit.ref))?.has(limit.edge);
-    const after = [...pushed].flatMap(([pushedEntry, edges]) =>
+    const after = [...moving].flatMap(([id, edges]) =>
         distancesToLatest(
             state,
-            pushedEntry,
+            entry,
+            state.entry(id),
             [...edges],
-            (limit) => !movesAlong(limit),
+            (limit) => !onMovingEdge(limit),
         ),
     );
     return { before: leastOf(before), after: leastOf(after) };

@@ -353,15 +353,15 @@ function missingPlacementLimit(entry, plannedLimits, isForward) {
  *   earliestEnd?: Temporal.Instant,
  *   endLatest?: Temporal.Instant,
  *   setBy?: object,
- * }} limitsOf per PlannedSlot: the resolved instants to schedule by and
- *   optionally the limit behind each
+ * }} limitsOf per PlannedSlot and its index: the resolved instants to
+ *   schedule by and optionally the limit behind each
  * @returns {{ scheduled: object[], problems: object[] }}
  */
 export function scheduleEntry(state, entry, limitsOf) {
     if (entry.planned.length === 0) return { scheduled: [], problems: [] };
-    const plannedLimits = entry.planned.map((planned) => ({
+    const plannedLimits = entry.planned.map((planned, index) => ({
         planned,
-        limits: limitsOf(planned),
+        limits: limitsOf(planned, index),
     }));
     if (entry.kind === 'group')
         return mergeResults(

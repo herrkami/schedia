@@ -757,6 +757,9 @@ An entry may carry `placement: '+2d' | '-2d'` (tasks and milestones; `invalid-sp
 
 - A pushed group moves only its edges anchored to a pushed edge; a task or milestone moves whole. Why: a group spans its limits, so `start: { at: 'A.start' }` moves its start with A but not its end; counting both edges made every entry feeding a group critical.
 - `latest` anchors on pushed edges don't count: they move along with the drag (D's `end.latest: '2d after A.end'` does not limit A).
+- `before` is symmetric: the edges moving with the entry are the same pushed edges (followers move back with it), so only edges not moving count with their `latest` anchors on moving edges (a group `end: { at: 'C.end' }` does not limit C earlier).
+- Every distance is in the entry's own unit (available time, elapsed time for a milestone), also for limits held by other entries. Why: one unit per slack value; the drag moves this entry.
+- `schedule()` lists in `changed` every entry whose slack may read a rescheduled entry (`slackReadersOf`), without comparing slack. Why: computing `slackOf` for every entry before and after each run would put it into `Core#preview`'s per-step cost. Rejected: comparing `slackOf` snapshots (exact, but O(entries × pushed) per schedule). Cost: some entries are redrawn although their slack did not change.
 - Only usable anchors push (an anchor with a gap in months or an unknown TimeSet does not resolve, so it pushes nothing).
 - `allowedEdgesOf`'s `limit` for a latest allowed end the window sets is the window cause's limit, `null` when another entry's edge sets it (`{ id, edge }` carries no limit).
 - Rejected: the literal rule (every pushed entry's own `latest` limits, both edges): it marks A critical in the spec example through the group's `at` limits and through limits anchored to A itself.

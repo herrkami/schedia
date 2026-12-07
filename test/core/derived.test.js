@@ -131,6 +131,43 @@ describe('slackOf', () => {
         );
     });
 
+    test('a group end moving along leaves its latest anchor out of slack before', () => {
+        const state = run([
+            {
+                id: 'C',
+                start: { earliest: '2026-12-01' },
+                placement: '+2d',
+                effort: '1d',
+            },
+            { id: 'A', start: { earliest: '2026-12-01' }, effort: '1d' },
+            {
+                id: 'P',
+                kind: 'group',
+                start: { at: 'A.start' },
+                end: { at: 'C.end' },
+            },
+        ]);
+        expect(durationText(slack(state, 'C').before)).toBe('P2D');
+    });
+
+    test('a follower moving along leaves its latest anchor out of slack before', () => {
+        const state = run([
+            {
+                id: 'B',
+                start: { earliest: '2026-12-01' },
+                placement: '+3d',
+                effort: '1d',
+            },
+            {
+                id: 'Y',
+                kind: 'milestone',
+                start: { earliest: 'B.end' },
+                end: { latest: '2d after B.end' },
+            },
+        ]);
+        expect(durationText(slack(state, 'B').before)).toBe('P3D');
+    });
+
     test('slack before counts available time across a weekend', () => {
         const state = run(
             [

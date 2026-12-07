@@ -7,9 +7,13 @@ import {
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { missedLatestOf, overdueEffortOf } from './derived.js';
-import { isFixed, scheduledInstant, shiftByGap } from './limits.js';
+import { anchorsOf, isFixed, scheduledInstant, shiftByGap } from './limits.js';
 import { earliestResolved, latestResolved } from './propagators.js';
-import { lateProblems, scheduleEntry } from './schedule_entry.js';
+import {
+    earliestAllowedStart,
+    lateProblems,
+    scheduleEntry,
+} from './schedule_entry.js';
 import { computeWindows } from './windows.js';
 
 const NANOSECONDS_PER_MINUTE = 60_000_000_000n;
@@ -155,11 +159,21 @@ function scheduleEntries(state, sequence, { windows, droppedLimits }, now) {
         const resolvedLimits = entry.planned.map((planned) =>
             limitsOf(entry, planned),
         );
+        if (entry.kind !== 'group' && resolvedLimits.length > 0)
+            resolvedLimits[0].earliestAllowedStart =
+                earliestAllowedStart(
+                    state,
+                    entry,
+                    entry.planned.map((planned, index) => ({
+                        planned,
+                        limits: resolvedLimits[index],
+                    })),
+                ) ?? null;
         entry.resolvedLimits = resolvedLimits;
         const result = scheduleEntry(
             state,
             entry,
-            (planned) => resolvedLimits[entry.planned.indexOf(planned)],
+            (_, index) => resolvedLimits[index],
         );
         entry.scheduled = result.scheduled;
         problems.push(...result.problems);
@@ -201,6 +215,33 @@ function wholeMinutes(duration) {
 }
 
 /**
+ * The entries whose `slackOf` may read the scheduled edges of `ids`: those,
+ * the entries anchored to them or by them, and every entry that pushes one
+ * of these through `earliest` anchors, transitively.
+ * @returns {Set<string>}
+ */
+function slackReadersOf(state, ids) {
+    const readers = new Set();
+    const pending = [];
+    const add = (id) => {
+        if (readers.has(id) || !state.entry(id)) return;
+        readers.add(id);
+        pending.push(id);
+    };
+    for (const id of ids) {
+        add(id);
+        for (const { ref } of anchorsOf(state.entry(id))) add(ref);
+        for (const dependent of state.dependents(id)) add(dependent.id);
+    }
+    while (pending.length > 0)
+        for (const { ref } of anchorsOf(state.entry(pending.pop()), [
+            'earliest',
+        ]))
+            add(ref);
+    return readers;
+}
+
+/**
  * Recomputes `scheduled`, `window` and `resolvedLimits` of every entry from
  * `planned` and `progress`: the windows from all limits, then each entry
  * inside its window by its `resolvedLimits`. `now` only marks overdue
@@ -235,15 +276,21 @@ export function schedule(state, now = state.now ?? Temporal.Now.instant()) {
         entry.window = entryWindow(entry, windowed.windows);
     problems.push(...scheduleEntries(state, sequence, windowed, now));
 
-    const changed = new Set(
-        before
+    const rescheduled = before
+        .filter(
+            ({ entry, scheduled }) =>
+                !sameScheduled(entry.scheduled, scheduled),
+        )
+        .map(({ entry }) => entry.id);
+    const changed = new Set([
+        ...slackReadersOf(state, rescheduled),
+        ...before
             .filter(
-                ({ entry, scheduled, window, missed }) =>
-                    !sameScheduled(entry.scheduled, scheduled) ||
+                ({ entry, window, missed }) =>
                     !sameWindow(entry.window, window) ||
                     !sameMissed(missedLatestOf(state, entry), missed),
             )
             .map(({ entry }) => entry.id),
-    );
+    ]);
     return { changed, problems };
 }

@@ -953,7 +953,7 @@ function twoPlanned(id, plannedSpecs) {
 }
 
 describe('schedule windows and slack', () => {
-    test('later slack runs from the scheduled end to the latest end', () => {
+    test('slack after runs from the scheduled end to the latest end', () => {
         const { state } = run([
             entry('A', {
                 start: { earliest: [day('12-01')] },
@@ -972,6 +972,27 @@ describe('schedule windows and slack', () => {
         ]);
         expect(slackOf(state, state.entry('D')).before.toString()).toBe('PT0S');
         expect(slackOf(state, state.entry('C')).before).toBe(null);
+    });
+
+    test('lists an entry whose slack follows a moved dependent', () => {
+        const a = entry('A', { start: { earliest: [day('12-01')] } });
+        const b = (placement) => ({
+            ...entry('B', {
+                start: { earliest: [endOf('A')] },
+                end: { latest: [day('12-10')] },
+            }),
+            placement,
+        });
+        const { state } = run([a, b(null)]);
+        const windowBefore = state.entry('A').window;
+        state.replace({
+            ...state.entry('B'),
+            placement: { sign: 1, duration: Temporal.Duration.from('P2D') },
+        });
+        const { changed } = schedule(state);
+        expect(state.entry('A').window).toEqual(windowBefore);
+        expect(afterOf(state, 'A')).toBe('P5D');
+        expect(changed.has('A')).toBe(true);
     });
 
     test('stores the limits each PlannedSlot is scheduled by', () => {
@@ -993,6 +1014,10 @@ describe('schedule windows and slack', () => {
                     earliestStart: start.earliest[1],
                     earliestEnd: undefined,
                     endLatest: endLatest.latest[1],
+                },
+                earliestAllowedStart: {
+                    instant: day('12-02'),
+                    limit: start.earliest[1],
                 },
             },
         ]);
@@ -1235,7 +1260,7 @@ describe('schedule windows and slack', () => {
             expect(afterOf(state, 'A')).toBe(null);
         });
 
-        test('with room', () => {
+        test('with slack', () => {
             const { state } = run(entries(day('12-10')));
             expect(endLatestOf(state, 'C')).toEqual(day('12-09'));
             expect(afterOf(state, 'C')).toBe('P5D');
