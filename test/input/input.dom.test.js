@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { mountGantt } from '../render/dom.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
+import { progressEnd } from '../../src/render/progress.js';
 
 const stateSpec = {
     timeZone: 'UTC',
@@ -144,8 +145,8 @@ describe('drag feel', () => {
             frames.splice(0).forEach(({ callback }) => callback(i * 16));
     }
 
-    function mountChain(options) {
-        const { gantt, wrapper } = mountGantt(chain, options);
+    function mountChain(options, spec = chain) {
+        const { gantt, wrapper } = mountGantt(spec, options);
         const { viewport } = gantt.chart;
         const svg = gantt.chart.$svg;
         const bar = (id) =>
@@ -154,13 +155,16 @@ describe('drag feel', () => {
             wrapper.querySelector(
                 `.bar-wrapper[data-id="${id}"] .handle.${kind}`,
             );
-        const progress = () =>
-            wrapper.querySelector('.bar-wrapper[data-id="A"] .bar-progress');
+        const progress = (id = 'A') =>
+            wrapper.querySelector(
+                `.bar-wrapper[data-id="${id}"] .bar-progress`,
+            );
         const snapX = (x) =>
             viewport.dateToX(gantt.core.snap(viewport.xToDate(x)));
         const day =
             viewport.dateToX(Temporal.Instant.from('2026-03-03T00:00Z')) -
             viewport.dateToX(Temporal.Instant.from('2026-03-02T00:00Z'));
+        const xOf = (instant) => viewport.dateToX(instant);
         const at = (offsetX) => ({ offsetX, clientX: offsetX });
         const press = (element, x) =>
             element.dispatchEvent(mouse('mousedown', at(x)));
@@ -174,6 +178,7 @@ describe('drag feel', () => {
             handle,
             progress,
             snapX,
+            xOf,
             day,
             press,
             moveTo,
@@ -194,14 +199,42 @@ describe('drag feel', () => {
     });
 
     test("drag_snap 'step' keeps the bar on snap points", () => {
-        const { motion, bar, day, press, moveTo } = mountChain({
+        const { gantt, motion, bar, day, press, moveTo, release } = mountChain({
             drag_snap: 'step',
+            glide: false,
         });
+        const setDragOffset = vi.spyOn(gantt.chart.bars, 'setDragOffset');
         const a = bar('A').getX();
         press(bar('A'), a);
         moveTo(a + day / 2 + 10);
         expect(bar('A').getX()).toBeCloseTo(a + day);
-        expect(motion._moving.has('A')).toBe(false);
+        release(a + day / 2 + 10);
+        expect(setDragOffset).not.toHaveBeenCalled();
+        expect(motion.running).toBe(false);
+    });
+
+    test('a move the Planner adjusts follows the pointer undamped', () => {
+        const weekdays = {
+            ...chain,
+            timeSets: {
+                weekdays: {
+                    weekly: Object.fromEntries(
+                        ['mon', 'tue', 'wed', 'thu', 'fri'].map((day) => [
+                            day,
+                            [['00:00', '24:00']],
+                        ]),
+                    ),
+                },
+            },
+            availability: 'weekdays',
+        };
+        const { wrapper, bar, day, press, moveTo } = mountChain({}, weekdays);
+        const a = bar('A').getX();
+        press(bar('A'), a);
+        // Saturday: the preview draws A from Monday.
+        moveTo(a + 5 * day);
+        expect(wrapper.querySelector('.drag-limit')).toBe(null);
+        expect(bar('A').getX()).toBeCloseTo(a + 5 * day);
     });
 
     test('a drag past an anchor rubber-bands, then settles at the limit', () => {
@@ -223,6 +256,37 @@ describe('drag feel', () => {
         expect(motion.running).toBe(false);
     });
 
+    test('without drag_rubber the bar stops at the limit', () => {
+        const { bar, day, press, moveTo } = mountChain({ drag_rubber: false });
+        const limit = bar('B').getX();
+        press(bar('B'), limit);
+        moveTo(limit - 2 * day);
+        expect(bar('B').getX()).toBeCloseTo(limit);
+    });
+
+    test('a rejected drag rubber-bands, then settles back', () => {
+        const { gantt, motion, bar, day, press, moveTo, release } =
+            mountChain();
+        const rejected = {
+            granted: false,
+            rejection: { code: 'invalid-edit', message: 'no', ids: ['A'] },
+        };
+        vi.spyOn(gantt.core, 'preview').mockReturnValue(rejected);
+        vi.spyOn(gantt.core, 'request').mockReturnValue(rejected);
+        const a = bar('A').getX();
+        press(bar('A'), a);
+        moveTo(a + 2 * day);
+        const shown = bar('A').getX();
+        expect(shown).toBeGreaterThan(a);
+        expect(shown - a).toBeLessThan(2 * day);
+
+        release(a + 2 * day);
+        expect(bar('A').getX()).toBeCloseTo(shown);
+        runFrames();
+        expect(bar('A').getX()).toBeCloseTo(a);
+        expect(motion.running).toBe(false);
+    });
+
     test('a release settles the bar from where it was shown onto the result', () => {
         const { motion, bar, day, press, moveTo, release } = mountChain();
         const a = bar('A').getX();
@@ -237,6 +301,102 @@ describe('drag feel', () => {
         runFrames();
         expect(bar('A').getX()).toBeCloseTo(a + day);
         expect(motion.running).toBe(false);
+    });
+
+    test('a resize and a progress drag settle onto the result', () => {
+        const chart = mountChain();
+        const { gantt, motion, bar, handle, progress, xOf, day } = chart;
+        const { press, moveTo, release } = chart;
+        const end = bar('A').getX() + bar('A').getWidth();
+        press(handle('A', 'right'), end);
+        moveTo(end + day / 2 + 10);
+        const shownWidth = bar('A').getWidth();
+        release(end + day / 2 + 10);
+        expect(bar('A').getWidth()).toBeCloseTo(shownWidth);
+        runFrames();
+        expect(bar('A').getWidth()).toBeCloseTo(end + day - bar('A').getX());
+        expect(motion.running).toBe(false);
+
+        const progressX = progress().getEndX();
+        press(handle('A', 'progress'), progressX);
+        moveTo(progressX + 10.3);
+        const shownEnd = progress().getEndX();
+        release(progressX + 10.3);
+        expect(progress().getEndX()).toBeCloseTo(shownEnd);
+        expect(motion.running).toBe(true);
+        runFrames();
+        expect(motion.running).toBe(false);
+        const entry = gantt.core.state.entry('A');
+        expect(progress().getEndX()).toBeCloseTo(
+            xOf(progressEnd(entry.scheduled, entry.progress)),
+        );
+    });
+
+    test('grabbing a gliding bar holds it where it is shown', () => {
+        const { motion, bar, day, press, moveTo, release } = mountChain();
+        const a = bar('A').getX();
+        press(bar('A'), a);
+        moveTo(a + day / 2 + 10);
+        release(a + day / 2 + 10);
+        runFrames(2);
+        const shown = bar('A').getX();
+        expect(shown).not.toBeCloseTo(a + day);
+
+        press(bar('A'), shown);
+        runFrames();
+        expect(bar('A').getX()).toBeCloseTo(shown);
+        expect(motion.running).toBe(false);
+        release(shown);
+        runFrames();
+        expect(bar('A').getX()).toBeCloseTo(a + day);
+    });
+
+    test("with drag_snap 'step' grabbing a gliding bar puts it at rest", () => {
+        const { motion, bar, day, press, moveTo, release } = mountChain({
+            drag_snap: 'step',
+        });
+        const b = bar('B').getX();
+        press(bar('A'), bar('A').getX());
+        moveTo(bar('A').getX() + day);
+        release(bar('A').getX());
+        runFrames(2);
+        expect(bar('B').getX()).not.toBeCloseTo(b + day);
+
+        press(bar('B'), bar('B').getX());
+        expect(bar('B').getX()).toBeCloseTo(b + day);
+        runFrames();
+        expect(motion.running).toBe(false);
+    });
+
+    test('a progress drag over a gap follows the pointer', () => {
+        const spec = {
+            timeZone: 'UTC',
+            timeSets: {
+                weekdays: {
+                    weekly: Object.fromEntries(
+                        ['mon', 'tue', 'wed', 'thu', 'fri'].map((day) => [
+                            day,
+                            [['00:00', '24:00']],
+                        ]),
+                    ),
+                },
+            },
+            availability: 'weekdays',
+            entries: [
+                {
+                    id: 'P',
+                    start: { earliest: '2026-03-05T01:00' },
+                    effort: '3d',
+                    progress: 50,
+                },
+            ],
+        };
+        const { handle, progress, xOf, press, moveTo } = mountChain({}, spec);
+        press(handle('P', 'progress'), progress('P').getEndX());
+        // Inside the weekend gap, which starts at 65.28 %.
+        const pointer = xOf(Temporal.Instant.from('2026-03-08T12:00Z'));
+        moveTo(pointer);
+        expect(Math.abs(progress('P').getEndX() - pointer)).toBeLessThan(1);
     });
 
     test('a resize-right drag widens the bar continuously', () => {

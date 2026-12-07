@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { magnetic, rubber, snapStepPx } from '../../src/input/feel.js';
+import { magnetic, rubberBand, snapStepPx } from '../../src/input/feel.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
 describe('magnetic', () => {
@@ -36,35 +36,43 @@ describe('magnetic', () => {
     });
 });
 
-describe('rubber', () => {
+describe('rubberBand', () => {
     test('is odd and zero at zero', () => {
-        expect(rubber(0)).toBe(0);
-        expect(rubber(-30)).toBe(-rubber(30));
+        expect(rubberBand(0)).toBe(0);
+        expect(rubberBand(-30)).toBe(-rubberBand(30));
     });
 
     test('damps and stays below the reach', () => {
-        expect(rubber(10)).toBeLessThan(10);
-        expect(rubber(1e6)).toBeLessThan(120 + 1e-6);
+        expect(rubberBand(10)).toBeLessThan(10);
+        expect(rubberBand(1e6)).toBeLessThan(120 + 1e-6);
     });
 
     test('is monotone', () => {
         let last = 0;
         for (const d of [1, 5, 20, 80, 300, 2000]) {
-            expect(rubber(d)).toBeGreaterThan(last);
-            last = rubber(d);
+            expect(rubberBand(d)).toBeGreaterThan(last);
+            last = rubberBand(d);
         }
     });
 });
 
 describe('snapStepPx', () => {
+    const dayMs = 86400000;
+    const snappingEvery = (stepPx) => (px) =>
+        Temporal.Instant.fromEpochMilliseconds(Math.round(px / stepPx) * dayMs);
+
     test('returns the distance between snap points', () => {
-        const dayMs = 86400000;
-        const xToSnapped = (px) =>
-            Temporal.Instant.fromEpochMilliseconds(
-                Math.round(px / 45) * 45 * dayMs,
-            );
-        expect(Math.abs(snapStepPx(xToSnapped, 90) - 45)).toBeLessThanOrEqual(
-            0.5,
-        );
+        expect(
+            Math.abs(snapStepPx(snappingEvery(45), 90) - 45),
+        ).toBeLessThanOrEqual(0.5);
+    });
+
+    test('measures steps under 1 px', () => {
+        expect(snapStepPx(snappingEvery(0.4), 2)).toBeCloseTo(0.4, 2);
+    });
+
+    test('is Infinity when nothing snaps', () => {
+        const fixed = Temporal.Instant.fromEpochMilliseconds(0);
+        expect(snapStepPx(() => fixed, 90)).toBe(Infinity);
     });
 });

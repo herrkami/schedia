@@ -715,6 +715,38 @@ export default class Bar {
         this.drawShown();
     }
 
+    /** The x of the start edge, end edge and progress end at rest. */
+    restEdges() {
+        const x = this.getX();
+        return {
+            start: x,
+            end: x + this.getWidth(),
+            progress: x + this.getProgressWidth(),
+        };
+    }
+
+    /** The x of the start edge, end edge and progress end as shown. */
+    shownEdges() {
+        const rest = this.restEdges();
+        const { start, end, progress } = this.shownOffset;
+        return {
+            start: rest.start + start,
+            end: rest.end + end,
+            progress: rest.progress + start + progress,
+        };
+    }
+
+    /** The offsets that show the bar at `shown` edges, as `restEdges` gives them. */
+    offsetsTo(shown) {
+        const rest = this.restEdges();
+        const start = shown.start - rest.start;
+        return {
+            start,
+            end: shown.end - rest.end,
+            progress: shown.progress - rest.progress - start,
+        };
+    }
+
     /** Forgets the shown offset without drawing; the next draw is at rest. */
     clearOffset() {
         this.shownOffset = { start: 0, end: 0, progress: 0 };

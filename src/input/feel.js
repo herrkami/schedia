@@ -1,6 +1,10 @@
 export const RUBBER_REACH_PX = 120;
 export const RUBBER_STIFFNESS = 0.55;
 
+const MAX_STEP_PX = 1e5;
+const MIN_STEP_PX = 1e-3;
+const STEP_PRECISION_PX = 0.25;
+
 /** The shown x for pointer `x` near snap point `snapX` with snap step `stepPx` (all px): sticky at `snapX`, free at the half-way points. */
 export function magnetic(x, snapX, stepPx) {
     const t = (x - snapX) / stepPx;
@@ -8,7 +12,7 @@ export function magnetic(x, snapX, stepPx) {
 }
 
 /** Damps an overshoot `d` past where the slack ends; approaches `RUBBER_REACH_PX` asymptotically. */
-export function rubber(d) {
+export function rubberBand(d) {
     const a = Math.abs(d);
     return (
         (Math.sign(d) * RUBBER_REACH_PX * RUBBER_STIFFNESS * a) /
@@ -16,14 +20,21 @@ export function rubber(d) {
     );
 }
 
-/** The snap step in px at snap point `gx`; `xToSnapped(px)` returns the snapped Instant. */
+/**
+ * The snap step in px at snap point `gx`, measured to its right;
+ * `xToSnapped(px)` returns the snapped Instant. Infinity when nothing snaps.
+ */
 export function snapStepPx(xToSnapped, gx) {
     const snapPoint = xToSnapped(gx);
     const stays = (distance) => xToSnapped(gx + distance).equals(snapPoint);
     let hi = 1;
-    while (hi < 1e5 && stays(hi)) hi *= 2;
+    while (stays(hi)) {
+        if (hi >= MAX_STEP_PX) return Infinity;
+        hi *= 2;
+    }
+    while (hi > MIN_STEP_PX && !stays(hi / 2)) hi /= 2;
     let lo = hi / 2;
-    while (hi - lo > 0.5) {
+    while (hi - lo > Math.min(STEP_PRECISION_PX, lo / 100)) {
         const mid = (lo + hi) / 2;
         if (stays(mid)) lo = mid;
         else hi = mid;

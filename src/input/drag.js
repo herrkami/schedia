@@ -1,6 +1,6 @@
 import { $ } from '../render/svg_utils';
-import { progressAt, progressEnd } from '../render/progress.js';
-import { magnetic, rubber, snapStepPx } from './feel.js';
+import { progressAt } from '../render/progress.js';
+import { magnetic, rubberBand, snapStepPx } from './feel.js';
 
 /** Pointer travel beyond which a press is a drag, not a click. */
 export const DRAG_THRESHOLD_PX = 10;
@@ -18,54 +18,39 @@ export function isClick(press, release) {
     return travel <= DRAG_THRESHOLD_PX;
 }
 
-/** A snap step this long means nothing snaps (`snapStepPx` found no flip). */
-const UNSNAPPED_STEP_PX = 1e5;
-
 /**
  * How far the dragged part shows from `drawnX`, where the preview draws it,
  * for the pointer-driven `x`; while the preview is clamped, damped by the
  * rubber band or held.
  */
-export function shownOffset({ x, drawnX, clamped, rubber: rubberBand }) {
+export function dragOffsetPx({ x, drawnX, clamped, rubber }) {
     const offset = x - drawnX;
     if (!clamped) return offset;
-    return rubberBand ? rubber(offset) : 0;
+    return rubber ? rubberBand(offset) : 0;
 }
 
-/** Where `bar` draws the part a drag of `type` moves. */
-function drawnX(type, bar) {
-    if (type === 'move' || type === 'resize-left') return bar.getX();
-    if (type === 'resize-right') return bar.getX() + bar.getWidth();
-    return bar.getX() + bar.getProgressWidth();
+/** The edge, as `Bars#restEdges` names it, that a drag of each type moves. */
+const DRAGGED_EDGE = {
+    move: 'start',
+    'resize-left': 'start',
+    'resize-right': 'end',
+    progress: 'progress',
+};
+
+/** The offsets that show the part a drag of `type` moves `px` away. */
+function edgeOffsets(type, px) {
+    if (type === 'move') return { start: px, end: px };
+    return { [DRAGGED_EDGE[type]]: px };
 }
 
-/** The offsets that show the part a drag of `type` moves `offset` px away. */
-function dragOffsets(type, offset) {
-    if (type === 'move') return { start: offset, end: offset };
-    if (type === 'resize-left') return { start: offset };
-    if (type === 'resize-right') return { end: offset };
-    return { progress: offset };
-}
-
-/** The x of `bar`'s start, end and progress end at rest. */
-function restEdges(bar) {
-    const x = bar.getX();
-    return {
-        start: x,
-        end: x + bar.getWidth(),
-        progress: x + bar.getProgressWidth(),
-    };
-}
-
-/** The x of `bar`'s start, end and progress end as shown. */
-function shownEdges(bar) {
-    const rest = restEdges(bar);
-    const { start, end, progress } = bar.shownOffset;
-    return {
-        start: rest.start + start,
-        end: rest.end + end,
-        progress: rest.progress + start + progress,
-    };
+/** The px of one percent of progress along `scheduled`, gaps left out. */
+function percentPx(viewport, scheduled) {
+    const px = scheduled.reduce(
+        (sum, { start, end }) =>
+            sum + viewport.dateToX(end) - viewport.dateToX(start),
+        0,
+    );
+    return px / 100;
 }
 
 /** Groups follow their children; milestones have no duration or progress to drag. */
@@ -152,7 +137,11 @@ export default class Drag {
         this.chart.hidePopup();
 
         const { scheduled } = bar.entry;
-        const startX = drawnX(type, bar);
+        const feel = this.chart.motionOptions();
+        // Grabbed mid-motion, the drag goes on from where the bar is shown.
+        const startX = bars.shownEdges(id)[DRAGGED_EDGE[type]];
+        if (feel.snap === 'magnetic') bars.hold(id);
+        else bars.drop(id);
         // Read like the pointer's positions, so a return to the grab point
         // matches even for a bar off the snap steps.
         const start = this._positionAt({ type, scheduled }, startX);
@@ -160,13 +149,22 @@ export default class Drag {
             type,
             id,
             scheduled,
+            feel,
             pointerX: e.offsetX || e.layerX,
             startX,
             start,
             position: start,
             edit: null,
-            // Whether the preview stops short of the pointer's position.
+            // Whether the preview stops where the slack ends.
             clamped: false,
+            // The snap step at a snap point, for the magnetic map.
+            step: {
+                at: null,
+                px:
+                    type === 'progress'
+                        ? percentPx(this.chart.viewport, scheduled)
+                        : Infinity,
+            },
             // A progress drag has no click to tell apart.
             dragging: type === 'progress',
         };
@@ -204,7 +202,10 @@ export default class Drag {
         }
         const entry = core.state.entry(state.id);
         const edit = entry && dragEdit(state.type, entry, position);
-        if (!edit) return;
+        if (!edit) {
+            state.edit = null;
+            return;
+        }
         const preview = core.preview(edit);
         if (!preview.granted) {
             // Sent on release, to report the rejection.
@@ -214,8 +215,10 @@ export default class Drag {
             return;
         }
         const previewed = editPosition(preview.edit);
-        state.clamped =
-            Boolean(preview.cause) || !samePosition(previewed, position);
+        const atMinLength =
+            state.type.startsWith('resize') &&
+            !samePosition(previewed, position);
+        state.clamped = Boolean(preview.cause) || atMinLength;
         // Clamped back to its start, the edit changes nothing.
         state.edit = samePosition(previewed, state.start) ? null : preview.edit;
         bars.showPreview(preview, state.id);
@@ -228,34 +231,39 @@ export default class Drag {
      */
     _showDragged(state, x) {
         const { bars } = this.chart;
-        const { snap, rubber } = this.chart.motionOptions();
-        const bar = bars.get(state.id);
-        if (snap !== 'magnetic' || !bar) return;
-        // Progress stops at the bar's ends without a clamp.
-        const pastBar =
-            state.type === 'progress' &&
-            (x < bar.getX() || x > bar.getX() + bar.getWidth());
-        const offset = shownOffset({
-            x: this._magneticX(state, x),
-            drawnX: drawnX(state.type, bar),
-            clamped: state.clamped || pastBar,
-            rubber,
+        const rest = bars.restEdges(state.id);
+        if (state.feel.snap !== 'magnetic' || !rest) return;
+        // The progress end stops at the bar's edges, short of the pointer.
+        const pastBarEnds =
+            state.type === 'progress' && (x < rest.start || x > rest.end);
+        const px = dragOffsetPx({
+            x: pastBarEnds ? x : this._magneticX(state, x),
+            drawnX: rest[DRAGGED_EDGE[state.type]],
+            clamped: state.clamped || pastBarEnds,
+            rubber: state.feel.rubber,
         });
-        bars.setDragOffset(state.id, dragOffsets(state.type, offset));
+        bars.setDragOffset(state.id, edgeOffsets(state.type, px));
     }
 
-    /** @private */
+    /**
+     * The magnetic map of `x` around the nearest snap point. The progress
+     * step is measured in available time, so a gap does not stretch it.
+     * @private
+     */
     _magneticX(state, x) {
         const { viewport } = this.chart;
-        const snapped = (px) => {
-            const position = this._positionAt(state, px);
-            return state.type === 'progress'
-                ? progressEnd(state.scheduled, position)
-                : position;
-        };
-        const snapX = viewport.dateToX(snapped(x));
-        const stepPx = snapStepPx(snapped, snapX);
-        return stepPx < UNSNAPPED_STEP_PX ? magnetic(x, snapX, stepPx) : x;
+        const { step } = state;
+        if (state.type === 'progress') {
+            const progress = progressAt(state.scheduled, viewport.xToDate(x));
+            const fromSnap = (progress - Math.round(progress)) * step.px;
+            return step.px > 0 ? magnetic(x, x - fromSnap, step.px) : x;
+        }
+        const snapX = viewport.dateToX(state.position);
+        if (!step.at?.equals(state.position)) {
+            step.at = state.position;
+            step.px = snapStepPx((px) => this._positionAt(state, px), snapX);
+        }
+        return Number.isFinite(step.px) ? magnetic(x, snapX, step.px) : x;
     }
 
     /**
@@ -281,30 +289,15 @@ export default class Drag {
             ?.classList.remove('visible');
 
         const { bars } = this.chart;
-        const bar = bars.get(state.id);
-        const settles =
-            state.dragging && this.chart.motionOptions().snap === 'magnetic';
-        const shown = settles && bar && shownEdges(bar);
+        const shown =
+            state.feel.snap === 'magnetic'
+                ? bars.shownEdges(state.id)
+                : undefined;
         const result = state.edit && this.chart.core.request(state.edit);
         // Granted changes are already redrawn through the change event.
         bars.endPreview(result?.changed ?? []);
-        if (shown) this._settle(state.id, shown);
+        if (shown) bars.settle(state.id, shown);
         if (result?.granted) this._dropped(state.id);
-    }
-
-    /** Springs the bar of `id` from the `shown` edges onto its place. @private */
-    _settle(id, shown) {
-        const { bars } = this.chart;
-        const bar = bars.get(id);
-        if (!bar) return;
-        const rest = restEdges(bar);
-        const start = shown.start - rest.start;
-        bars.setDragOffset(id, {
-            start,
-            end: shown.end - rest.end,
-            progress: shown.progress - rest.progress - start,
-        });
-        bars.motion.release(id);
     }
 
     /** @private */

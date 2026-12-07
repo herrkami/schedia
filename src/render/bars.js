@@ -4,16 +4,6 @@ import { describeLimit, scheduledEnd, scheduledStart } from '../core/index.js';
 import { entryNames } from './slack.js';
 import { Motion } from './motion.js';
 
-const restSpan = (bar) => ({
-    start: bar.getX(),
-    end: bar.getX() + bar.getWidth(),
-});
-
-const shownSpan = (bar) => ({
-    start: bar.getX() + bar.shownOffset.start,
-    end: bar.getX() + bar.getWidth() + bar.shownOffset.end,
-});
-
 /**
  * Bars - Collection manager for Bar objects
  *
@@ -34,8 +24,8 @@ export default class Bars {
 
         // Ids of the bars drawn from the current preview.
         this._previewed = new Set();
-        // Shown span of the previewed bars that a refresh redrew, as it was.
-        this._shownSpans = new Map();
+        // Shown edges of the previewed bars that a refresh redrew, as they were.
+        this._shownEdges = new Map();
         this._draggedId = null;
         this._$dragCause = null;
     }
@@ -65,7 +55,7 @@ export default class Bars {
     refresh(ids) {
         for (const id of this._previewed) {
             const bar = this.get(id);
-            if (bar) this._shownSpans.set(id, shownSpan(bar));
+            if (bar) this._shownEdges.set(id, bar.shownEdges());
         }
         const shifted = this.motion.cancel();
         for (const id of new Set([...ids, ...shifted])) {
@@ -84,6 +74,35 @@ export default class Bars {
     /** Shows the bar of `id` at `offsets` from its place, as in `Bar#showOffset`. */
     setDragOffset(id, offsets) {
         this.motion.set(id, offsets);
+    }
+
+    /** The edges of the bar of `id` at rest, as in `Bar#restEdges`. */
+    restEdges(id) {
+        return this.get(id)?.restEdges();
+    }
+
+    /** The edges of the bar of `id` as shown, as in `Bar#shownEdges`. */
+    shownEdges(id) {
+        return this.get(id)?.shownEdges();
+    }
+
+    /** Stops the motion of the bar of `id` and holds it where it is shown. */
+    hold(id) {
+        const bar = this.get(id);
+        if (bar) this.motion.set(id, bar.shownOffset);
+    }
+
+    /** Stops the motion of the bar of `id` and draws it at rest. */
+    drop(id) {
+        this.motion.set(id, {});
+    }
+
+    /** Springs the bar of `id` from the `shown` edges onto its place. */
+    settle(id, shown) {
+        const bar = this.get(id);
+        if (!bar) return;
+        this.motion.set(id, bar.offsetsTo(shown));
+        this.motion.release(id);
     }
 
     /**
@@ -111,7 +130,7 @@ export default class Bars {
         this._bars = [];
         this._byEntryId.clear();
         this._previewed.clear();
-        this._shownSpans.clear();
+        this._shownEdges.clear();
         this._draggedId = null;
         this._$dragCause?.remove();
         this._$dragCause = null;
@@ -177,29 +196,29 @@ export default class Bars {
         for (const id of redrawn) {
             this._previewed.delete(id);
             const bar = this.get(id);
-            const shown = this._shownSpans.get(id);
+            const shown = this._shownEdges.get(id);
             if (bar && shown) this._glideFrom(bar, shown);
         }
         this.showPreview(null);
-        this._shownSpans.clear();
+        this._shownEdges.clear();
         this._draggedId = null;
     }
 
     _showBarPreview(id, values) {
         const bar = this.get(id);
         if (!bar) return;
-        const rest = restSpan(bar);
-        const shown = shownSpan(bar);
+        const rest = bar.restEdges();
+        const shown = bar.shownEdges();
         bar.showPreview(values);
-        if (!values) this._shownSpans.delete(id);
-        const now = restSpan(bar);
+        if (!values) this._shownEdges.delete(id);
+        const now = bar.restEdges();
         if (now.start !== rest.start || now.end !== rest.end)
             this._glideFrom(bar, shown);
     }
 
-    /** Glides `bar` from the `shown` span to its rest, if they differ. */
+    /** Glides `bar` from the `shown` edges to its rest, if they differ. */
     _glideFrom(bar, shown) {
-        const rest = restSpan(bar);
+        const rest = bar.restEdges();
         if (
             bar.entry.id === this._draggedId ||
             !this.chart.motionOptions().glide ||
