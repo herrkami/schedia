@@ -384,6 +384,39 @@ describe('dragging previews', () => {
         expect(events).toEqual([]);
     });
 
+    test("a dependent's gap bar moves with its bar in a preview", () => {
+        const gapped = {
+            ...chain,
+            entries: [
+                chain.entries[0],
+                {
+                    id: 'B',
+                    start: { earliest: '1d after A.end' },
+                    effort: '2d',
+                },
+            ],
+        };
+        const { wrapper, xOf, barOf, drag } = mountChain(gapped, {
+            drag_snap: 'step',
+        });
+        const gapOf = () =>
+            wrapper.querySelector('.bar-wrapper[data-id="B"] .gap-bar');
+        expect(gapOf().getEndX()).toBeCloseTo(barOf('B').getX());
+        const grab = xOf('2026-03-03T00:00');
+        drag(
+            barOf('A'),
+            grab,
+            grab + xOf('2026-03-05T00:00') - xOf('2026-03-04T00:00'),
+        );
+
+        expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-06T00:00'));
+        const group = gapOf().parentNode;
+        const shift = Number(
+            /translate\((\S+)/.exec(group.getAttribute('transform'))[1],
+        );
+        expect(gapOf().getEndX() + shift).toBeCloseTo(barOf('B').getX());
+    });
+
     test('a late mark in a preview measures against the previewed anchor target', () => {
         const conflict = {
             timeZone: 'UTC',
@@ -959,7 +992,7 @@ describe('gap bars', () => {
         const { gantt, wrapper } = mountGantt(buffered);
         const bar = gantt.chart.bars.get('C');
         const gap = barsOf(wrapper, 'C').querySelector('.gap-bar');
-        bar.showOffset({ start: 30, end: 30 });
+        bar.showOffset({ start: 30, end: 50 });
         const group = gap.parentNode;
         expect(group.getAttribute('transform')).toBe('translate(30 0)');
         bar.showOffset({});

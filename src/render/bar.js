@@ -136,6 +136,7 @@ export default class Bar {
         this.$date_highlight?.remove();
         this.$bar_progress = null;
         this.$group_caps = null;
+        this.$gapBars = null;
 
         this.customClasses = replaceClasses(
             this.group.classList,
@@ -326,7 +327,7 @@ export default class Bar {
      */
     drawGapBars() {
         const { entry } = this;
-        this.$gapBars = [];
+        this.gapBarGroups = [];
         if (entry.display.invalid) return;
         const { state } = this.chart.core;
         const { timeZone } = this.chart;
@@ -334,14 +335,17 @@ export default class Bar {
         const toX = (instant) => this.chart.viewport.dateToX(instant);
         const { y, height } = this.barRect();
         const cornerRadius = this.$bar.getAttribute('rx');
-        const container = createSVG('g', {
-            class: 'gap-bars',
-            append_to: this.bar_group,
-        });
+        if (!this.$gapBars?.isConnected) {
+            this.$gapBars = createSVG('g', {
+                class: 'gap-bars',
+                append_to: this.bar_group,
+            });
+        }
+        this.$gapBars.replaceChildren();
         for (const { side, limit, x1, x2 } of gapBars(entry, state, toX)) {
             const group = createSVG('g', {
                 class: 'gap-bar-group',
-                append_to: container,
+                append_to: this.$gapBars,
             });
             createSVG('title', { append_to: group }).textContent = gapHint(
                 entry,
@@ -369,13 +373,13 @@ export default class Bar {
             });
             label.textContent = gapLabel(limit);
             if (label.getBBox().width > x2 - x1) label.remove();
-            this.$gapBars.push({ side, group });
+            this.gapBarGroups.push({ side, group });
         }
     }
 
     /** Moves each gap bar with the shown offset of the edge it limits. */
     updateGapBars() {
-        for (const { side, group } of this.$gapBars ?? []) {
+        for (const { side, group } of this.gapBarGroups ?? []) {
             group.setAttribute(
                 'transform',
                 `translate(${this.shownOffset[side]} 0)`,
@@ -803,6 +807,7 @@ export default class Bar {
      * @param missedLatest as in `drawScheduleMarks`
      */
     reposition(missedLatest) {
+        this.drawGapBars();
         this.drawScheduleMarks(missedLatest);
         this.drawShown();
     }
