@@ -26,12 +26,13 @@ export function springSettled({ offset, velocity }) {
     );
 }
 
-/** Drag feel from the facade options; reduced motion steps and stops gliding. */
+/** Drag feel from the facade options; reduced motion steps, and stepping never glides. */
 export function motionOptions(options, reducedMotion) {
+    const snap = reducedMotion ? 'step' : options.drag_snap;
     return {
-        snap: reducedMotion ? 'step' : options.drag_snap,
+        snap,
         rubber: options.drag_rubber,
-        glide: reducedMotion ? false : options.glide,
+        glide: snap !== 'step' && options.glide,
     };
 }
 

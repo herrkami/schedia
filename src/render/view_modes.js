@@ -227,7 +227,7 @@ const DEFAULT_OPTIONS = {
     date_labels_minor_height: 30,
     drag_snap: 'magnetic', // 'magnetic' | 'step'
     drag_rubber: true,
-    glide: true,
+    glide: true, // no effect with drag_snap 'step'
     scrollbars: false,
     snap_at: null,
     bounds: null, // null = infinite scrolling; use { min: '-2d', max: '+5d' } for relative bounds

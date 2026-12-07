@@ -484,21 +484,19 @@ describe('drag feel', () => {
         expect(bar('A').getX()).toBeCloseTo(a + day);
     });
 
-    test("with drag_snap 'step' grabbing a gliding bar puts it at rest", () => {
-        const { motion, bar, day, press, moveTo, release } = mountChain({
+    test("drag_snap 'step' never starts the animation loop", () => {
+        const { bar, day, press, moveTo, release } = mountChain({
             drag_snap: 'step',
         });
+        // Label placement asks for frames of its own.
+        frames = [];
         const b = bar('B').getX();
         press(bar('A'), bar('A').getX());
         moveTo(bar('A').getX() + day);
-        release(bar('A').getX());
-        runFrames(2);
-        expect(bar('B').getX()).not.toBeCloseTo(b + day);
-
-        press(bar('B'), bar('B').getX());
         expect(bar('B').getX()).toBeCloseTo(b + day);
-        runFrames();
-        expect(motion.running).toBe(false);
+        release(bar('A').getX());
+        expect(bar('B').getX()).toBeCloseTo(b + day);
+        expect(frames).toEqual([]);
     });
 
     test('a progress drag over a gap follows the pointer', () => {

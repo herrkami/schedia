@@ -47,6 +47,12 @@ describe('motionOptions', () => {
         });
     });
 
+    test("drag_snap 'step' stops gliding", () => {
+        expect(
+            motionOptions({ ...options, drag_snap: 'step' }, false),
+        ).toEqual({ snap: 'step', rubber: true, glide: false });
+    });
+
     test('passes the options through otherwise', () => {
         expect(motionOptions(options, false)).toEqual({
             snap: 'magnetic',

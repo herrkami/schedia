@@ -716,9 +716,9 @@ While dragging, the bar is shown where the pointer pulls it, not where the edit 
 
 ### Reduced motion steps without glide
 
-`prefers-reduced-motion: reduce` behaves as `drag_snap: 'step'` and `glide: false`; `drag_snap: 'step'` never starts the loop.
+`prefers-reduced-motion: reduce` behaves as `drag_snap: 'step'` and `glide: false`. `drag_snap: 'step'` never starts the loop: `glide` has no effect in step mode, so bars a preview moves jump like the dragged one.
 
-- Why: the magnetic display and the springs are motion; the snapped position without them is the same information.
+- Why: the magnetic display and the springs are motion; the snapped position without them is the same information. Step mode is the low-compute fallback, and a glide in it would start the loop.
 - Rejected: a separate option for reduced motion (the media query says it already); keeping the settle (it is motion too).
 
 ### Scrollbars hidden by default, auto-scroll while dragging
