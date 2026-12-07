@@ -45,7 +45,7 @@
         "time-zone",
         "svg"
     ],
-    "author": "herrkami",
+    "author": "Korbinian Schreiber (https://github.com/herrkami)",
     "license": "MIT",
     "bugs": {
         "url": "https://github.com/herrkami/temporal_gantt/issues"
