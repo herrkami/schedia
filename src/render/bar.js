@@ -2,6 +2,7 @@ import { createSVG, animateSVG } from './svg_utils';
 import {
     missedLatestOf,
     overdueEffortOf,
+    plannedSpan,
     scheduledEnd,
     scheduledStart,
     shiftInAvailableTime,
@@ -344,6 +345,7 @@ export default class Bar {
     drawGapBars() {
         const { entry } = this;
         this.gapBarGroups = [];
+        this.gaps = [];
         this.$gapHandles?.replaceChildren();
         if (entry.display.invalid) return;
         const { state } = this.chart.core;
@@ -360,7 +362,8 @@ export default class Bar {
             });
         }
         this.$gapBars.replaceChildren();
-        for (const gap of gapBars(entry, state, toX)) {
+        this.gaps = gapBars(entry, state, toX);
+        for (const gap of this.gaps) {
             const { side, limit } = gap;
             const { x1, x2 } = outsideShape(gap, shape);
             const hint = gapHint(entry, side, limit, timeZone, nameOf);
@@ -1142,6 +1145,42 @@ export default class Bar {
             'visibility',
             this.progressHandleFits() ? 'visible' : 'hidden',
         );
+    }
+
+    /**
+     * Where an arrow meets an edge as shown: the x of the `edge` of
+     * PlannedSlot `planned` (an inner edge follows the shown span
+     * proportionally), or, given the anchor `limit` of that edge, the outer
+     * end of its gap bar when it has one; and the middle y of the shape. A
+     * milestone's end is its diamond's tip.
+     * @returns {{ x: number, y: number } | null} null while unscheduled
+     */
+    arrowEnd(planned, edge, limit) {
+        const { entry } = this;
+        const rest = this.restEdges();
+        const shown = this.shownEdges();
+        const gap = limit && this.gaps?.find((g) => g.limit === limit);
+        let x;
+        if (gap)
+            x = (edge === 'start' ? gap.x1 : gap.x2) + this.shownOffset[edge];
+        else {
+            const span = plannedSpan(entry, entry.planned[planned].id);
+            if (!span) return null;
+            const atRest = this.chart.viewport.dateToX(span[edge]);
+            const restWidth = rest.end - rest.start;
+            x = restWidth
+                ? shown.start +
+                  ((atRest - rest.start) * (shown.end - shown.start)) /
+                      restWidth
+                : atRest + this.shownOffset.start;
+        }
+        const box = this.shape();
+        if (entry.kind === 'milestone')
+            x =
+                edge === 'start'
+                    ? Math.min(x, box.x)
+                    : Math.max(x, box.x + box.width);
+        return { x, y: box.y + box.height / 2 };
     }
 
     updateArrowPosition() {

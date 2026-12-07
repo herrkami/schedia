@@ -1,4 +1,4 @@
-import Arrow from './arrow';
+import Arrow, { EdgeArrow } from './arrow';
 
 /**
  * Arrows - Collection manager for Arrow objects
@@ -17,25 +17,38 @@ export default class Arrows {
     }
 
     /**
-     * Create one arrow per anchor pair and append to the arrow layer
+     * Create the arrows (per anchor limit, or per anchor pair with `arrows: 'entries'`; group limits always per pair) and append to the arrow layer
      * @param {SVGElement} layer - The SVG layer to append arrows to
      */
     render(layer) {
         this.clear();
 
+        const { state } = this.core;
+        const byEntry = this.chart.options.arrows === 'entries';
         for (const { from, to } of this.core.anchorPairs()) {
+            if (!byEntry && state.entry(to).kind !== 'group') continue;
             const fromBar = this.chart.bars.get(from);
             const toBar = this.chart.bars.get(to);
             if (!fromBar || !toBar) continue;
-
-            const arrow = new Arrow(this.chart, fromBar, toBar);
-            layer.appendChild(arrow.element);
-
-            this._arrows.push(arrow);
+            this.add(layer, new Arrow(this.chart, fromBar, toBar));
+        }
+        if (byEntry) return this._mapArrowsToBars();
+        for (const anchor of this.core.anchorLimits()) {
+            const { id, limit } = anchor;
+            if (id === limit.ref || state.entry(id).kind === 'group') continue;
+            const bar = this.chart.bars.get(id);
+            const refBar = this.chart.bars.get(limit.ref);
+            if (!bar || !refBar) continue;
+            this.add(layer, new EdgeArrow(this.chart, bar, refBar, anchor));
         }
 
         // Map arrows to bars so bars can update them on move
         this._mapArrowsToBars();
+    }
+
+    add(layer, arrow) {
+        layer.appendChild(arrow.element);
+        this._arrows.push(arrow);
     }
 
     _mapArrowsToBars() {

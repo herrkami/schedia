@@ -144,6 +144,10 @@ export class Core {
         return this.state.anchorPairs();
     }
 
+    anchorLimits() {
+        return this.state.anchorLimits();
+    }
+
     extent() {
         return this.state.extent();
     }

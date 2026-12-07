@@ -1,4 +1,42 @@
 import { createSVG } from './svg_utils';
+import { describeLimit } from '../core/index.js';
+import { limitHint } from './gaps.js';
+import { entryNames } from './slack.js';
+
+// Half the size of an edge arrow's head, px.
+const ARROWHEAD = 4;
+
+/**
+ * The path of an edge arrow from `(x1, y1)` to `(x2, y2)`: it leaves
+ * horizontally to the right and enters horizontally from the left, with arcs
+ * of radius `curve` (shrunk to fit the rows). A target right of the source
+ * is reached by an S-curve whose vertical run lies `margin` right of the
+ * source (or midway); a target left of it, or less than two curves right,
+ * by a loop: out to the right, `turn` px toward the target's row, back left
+ * to `margin` left of the target, then to its row. `head` is the arrowhead's
+ * half size.
+ */
+export function edgePath({ x1, y1, x2, y2, curve, margin, turn, head }) {
+    const arrowHead = ` m ${-head} ${-head} l ${head} ${head} l ${-head} ${head}`;
+    const dy = y2 - y1;
+    if (dy === 0) return `M ${x1} ${y1} H ${x2}${arrowHead}`;
+    const sign = Math.sign(dy);
+    const radius = Math.min(curve, Math.abs(dy) / 4, margin / 2);
+    const turnClockwise = sign > 0 ? 1 : 0;
+    const arc = (sweep, dx) =>
+        `a ${radius} ${radius} 0 0 ${sweep} ${dx * radius} ${sign * radius}`;
+    const dx = x2 - x1;
+    if (dx >= 2 * radius && dx >= 2 * curve) {
+        const column = x1 + Math.min(margin, dx / 2);
+        return `M ${x1} ${y1} H ${column - radius} ${arc(turnClockwise, 1)} V ${y2 - sign * radius} ${arc(1 - turnClockwise, 1)} H ${x2}${arrowHead}`;
+    }
+    const out = x1 + margin;
+    const back = x2 - margin;
+    const middle =
+        y1 +
+        sign * Math.min(Math.max(turn, 2 * radius), Math.abs(dy) - 2 * radius);
+    return `M ${x1} ${y1} H ${out - radius} ${arc(turnClockwise, 1)} V ${middle - sign * radius} ${arc(turnClockwise, -1)} H ${back + radius} ${arc(1 - turnClockwise, -1)} V ${y2 - sign * radius} ${arc(1 - turnClockwise, 1)} H ${x2}${arrowHead}`;
+}
 
 /**
  * Arrow - Renders an anchor arrow between two bars
@@ -153,5 +191,76 @@ export default class Arrow {
     update() {
         this.calculatePath();
         this.element.setAttribute('d', this.path);
+    }
+}
+
+/**
+ * EdgeArrow - one arrow per anchor limit, from the edge it anchors to the
+ * edge it limits (or the outer end of that edge's gap bar): from the
+ * anchored edge for an `earliest` limit, to it for a `latest` one. Reads the
+ * shown edges of both bars, so it follows drags and glides.
+ */
+export class EdgeArrow {
+    /**
+     * @param {Chart} chart - The owning chart
+     * @param {Bar} bar - The bar of the limited entry
+     * @param {Bar} refBar - The bar of the anchored entry
+     * @param {{ planned: number, edge: 'start' | 'end', list: 'earliest' | 'latest', limit: object }} anchor
+     */
+    constructor(chart, bar, refBar, anchor) {
+        this.chart = chart;
+        this.bar = bar;
+        this.refBar = refBar;
+        this.anchor = anchor;
+        const isLatest = anchor.list === 'latest';
+        [this.fromBar, this.toBar] = isLatest ? [bar, refBar] : [refBar, bar];
+        this.element = createSVG('path', {
+            'data-from': this.fromBar.entry.id,
+            'data-to': this.toBar.entry.id,
+        });
+        if (isLatest) this.element.classList.add('latest');
+        createSVG('title', { append_to: this.element }).textContent =
+            this.hint();
+        this.update();
+    }
+
+    hint() {
+        const { edge, list, limit } = this.anchor;
+        const { entry } = this.bar;
+        const nameOf = entryNames(this.chart.core.state);
+        const { timeZone } = this.chart;
+        if (list === 'earliest')
+            return limitHint(entry, edge, limit, timeZone, nameOf);
+        const verb = edge === 'start' ? 'starts' : 'ends';
+        return `${entry.name || entry.id} ${verb} no later than ${describeLimit(limit, timeZone, nameOf)}.`;
+    }
+
+    /** The ends of the arrow in the order it is drawn, null while unscheduled. */
+    points() {
+        const { planned, edge, list, limit } = this.anchor;
+        const own = this.bar.arrowEnd(planned, edge, limit);
+        const refPlanned =
+            limit.edge === 'start' ? 0 : this.refBar.entry.planned.length - 1;
+        const ref = this.refBar.arrowEnd(refPlanned, limit.edge);
+        if (!own || !ref) return null;
+        return list === 'latest' ? [own, ref] : [ref, own];
+    }
+
+    update() {
+        const points = this.points();
+        const { padding, bar_height, arrow_curve } = this.chart.options;
+        const path = points
+            ? edgePath({
+                  x1: points[0].x,
+                  y1: points[0].y,
+                  x2: points[1].x,
+                  y2: points[1].y,
+                  curve: arrow_curve,
+                  margin: padding,
+                  turn: (bar_height + padding) / 2,
+                  head: ARROWHEAD,
+              })
+            : '';
+        this.element.setAttribute('d', path);
     }
 }

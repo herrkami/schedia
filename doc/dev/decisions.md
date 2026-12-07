@@ -826,7 +826,6 @@ Drawn by `Bar#drawGapBars` from the pure `gapBars` (`src/render/gaps.js`). Point
 - `outerAnchors(entry)` in core lists `{ edge, list, limit }` for the first start and last end; `gapBars` filters it, and the edge arrows (Task 10) can reuse it. Rejected: reusing `anchorsOf` (it loses the edge and list and walks every PlannedSlot).
 - `limitHint` (the sentence) and `gapHint` (the sentence plus the drag advice) are separate so the arrow hover text can reuse the sentence. A TimeSet gap reads `1d after end of Design in workdays`, as `describeLimit` writes it.
 
-
 ### Gap handles
 
 A `.handle.gap` per gap bar; a drag on it steps through the preview like a move and ends in one `gap` request (editing-and-visuals spec, "Gap handles"; drag-stops spec, "Stepping"). Points the specs leave open:
@@ -863,3 +862,14 @@ Drawn by `Bar#drawSlack` from the pure `slackLines` (`src/render/slack.js`). Poi
 - Each line group follows the shown offset of its side, like gap bars, so the former `.schedule-marks` transform is gone; the late shade still follows the end.
 - While a drag previews an entry (every entry in the preview, the dragged one included), its slack lines are not drawn, and they return when the preview ends or the change redraws the bar (user report, 2026-12-07: a growing gap grew the slack line). Why: slack comes from the State while the edges come from the preview, and `slackOf` is not computed per step. Rejected: drawing the preview's slack (one `slackOf` per step and entry).
 - Late shade lag (plan 1) stays: `lateOf` still decides the shade from the entry's window and `missedLatestOf`, not from the shown end. Why: deciding it from the shown px end needs px-to-instant conversion and a redraw per drag frame, beyond this task.
+
+### Edge arrows
+
+`arrows: 'edges'` (default) draws one arrow per anchor limit (`Core#anchorLimits`, inner PlannedSlot edges included); `'entries'` keeps one arrow per anchor pair. Points the spec leaves open:
+
+- An `earliest` arrow runs from the anchored edge to the limited edge, a `latest` one from the limited edge to the anchored edge, so every arrow points forward in time; `data-from` / `data-to` follow the drawing direction, and only `latest` arrows carry a class (`latest`, dashed). Why: arrows read left to right; the dashes tell a deadline from a lower limit. Rejected: `data-from` always the anchored entry (the attributes would not match what is drawn).
+- The limited end is the outer end of the anchor's gap bar when it has one (read from `Bar#gaps`, the rest gap bars, plus the shown offset of its side), else the edge. The anchored end is the plain edge, never its own gap bar. An inner PlannedSlot edge has no offset of its own: it keeps its proportional place in the shown span (exact for moves and resizes). A milestone's ends are its diamond's tips.
+- Routing: leave and enter horizontally with arcs of `arrow_curve`; a target right of the source by at least two curves gets an S-curve whose vertical run is `padding` right of the source (or midway); any other target (left of the source, as start-to-start often is) gets a loop out to the right, to the row gap, back left to `padding` left of the target, and in. Why: today's routing, but starting at the edge instead of the bar's underside. Rejected: leaving a start edge leftwards (loops would cross the bar's own row more often).
+- Group limits keep today's entry arrows in both modes (a group's bar has no meaningful per-edge anchors); an anchor to a group's edge draws an edge arrow like any other.
+- The hover text of a `latest` arrow reads `ends no later than 1d before start of Review.`; the gap bar hover text still says `at least` for latest gaps, which reads wrongly there (left as is, outside this task).
+- Layering needed no change: the arrow layer already lies below the bar layer, which holds the handles.

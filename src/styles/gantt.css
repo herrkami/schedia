@@ -286,6 +286,10 @@
         fill: none;
         stroke: var(--g-arrow-color);
         stroke-width: 1.5;
+
+        & .latest {
+            stroke-dasharray: 4 3;
+        }
     }
 
     & .bar-wrapper .bar {

@@ -9,5 +9,5 @@ export { describeLimit, outerAnchors, shiftByGap } from './limits.js';
 export { shiftInAvailableTime } from './availability.js';
 export { schedule } from './scheduler.js';
 export { snap } from './snap.js';
-export { scheduledEnd, scheduledStart } from './scheduled.js';
+export { plannedSpan, scheduledEnd, scheduledStart } from './scheduled.js';
 export { DEFAULT_TIME_ZONE, State } from './state.js';

@@ -246,3 +246,29 @@ describe('State copy', () => {
         expect(state.entry('A').scheduled).toEqual([]);
     });
 });
+
+describe('State.anchorLimits', () => {
+    test('lists every anchor limit with its PlannedSlot, edge and list', () => {
+        const b = entry('B', endOf('A'));
+        b.planned.push({
+            id: 'B#1',
+            effort: Temporal.Duration.from('P1D'),
+            start: { earliest: [], latest: [] },
+            end: { earliest: [], latest: [anchor('A', 'start')] },
+        });
+        b.planned[0].end.earliest = [at('2026-03-01T00:00Z')];
+        const limits = stateOf(entry('A'), b).anchorLimits();
+        expect(
+            limits.map(({ id, planned, edge, list, limit }) => [
+                id,
+                planned,
+                edge,
+                list,
+                `${limit.ref}.${limit.edge}`,
+            ]),
+        ).toEqual([
+            ['B', 0, 'start', 'earliest', 'A.end'],
+            ['B', 1, 'end', 'latest', 'A.start'],
+        ]);
+    });
+});

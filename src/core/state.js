@@ -1,6 +1,6 @@
 import { Temporal } from '../time/temporal_utils.js';
 import { TimeSet } from '../time/time_set.js';
-import { anchorsOf } from './limits.js';
+import { anchorLimitsOf, anchorsOf } from './limits.js';
 
 export const DEFAULT_TIME_ZONE = 'UTC';
 
@@ -159,6 +159,16 @@ export class State {
             list
                 .filter((entry) => entry.id !== from)
                 .map((entry) => ({ from, to: entry.id })),
+        );
+    }
+
+    /** Every anchor limit of every entry, with the id of its entry. */
+    anchorLimits() {
+        return this.entries.flatMap((entry) =>
+            anchorLimitsOf(entry).map((anchor) => ({
+                id: entry.id,
+                ...anchor,
+            })),
         );
     }
 

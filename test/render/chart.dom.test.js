@@ -1074,3 +1074,102 @@ describe('gap bars', () => {
         expect(group.getAttribute('transform')).toBe('translate(0 0)');
     });
 });
+
+describe('option arrows', () => {
+    const spec = {
+        timeZone: 'UTC',
+        entries: [
+            {
+                id: 'A',
+                name: 'Design',
+                start: { earliest: '2026-03-02' },
+                effort: '2d',
+            },
+            {
+                id: 'B',
+                name: 'Content',
+                start: { earliest: '1d after A.end' },
+                end: { latest: '1d before C.start' },
+                effort: '2d',
+            },
+            {
+                id: 'C',
+                name: 'Review',
+                start: { earliest: '5d after A.end' },
+                effort: '1d',
+            },
+            {
+                id: 'G',
+                name: 'Group',
+                kind: 'group',
+                start: { earliest: 'A.start' },
+                end: { latest: 'C.end' },
+            },
+        ],
+    };
+    const arrows = (wrapper, selector = '') => [
+        ...wrapper.querySelectorAll(`.arrow path${selector}`),
+    ];
+    const mount = (options) => mountGantt(spec, options);
+
+    test("'edges' is the default and draws one arrow per anchor limit", () => {
+        const { gantt, wrapper } = mount();
+        expect(gantt.chart.options.arrows).toBe('edges');
+        const pairs = arrows(wrapper)
+            .map((path) => [
+                path.dataset.from,
+                path.dataset.to,
+                path.classList.contains('latest') ? 'latest' : '',
+            ])
+            .sort();
+        expect(pairs).toEqual([
+            ['A', 'B', ''],
+            ['A', 'C', ''],
+            ['A', 'G', ''],
+            ['B', 'C', 'latest'],
+            ['C', 'G', ''],
+        ]);
+    });
+
+    test("'entries' draws one arrow per anchor pair", () => {
+        const { wrapper } = mount({ arrows: 'entries' });
+        expect(arrows(wrapper).length).toBe(5);
+        expect(arrows(wrapper, '.latest').length).toBe(0);
+        expect(
+            arrows(wrapper)
+                .filter((path) => path.dataset.from === 'C')
+                .map((path) => path.dataset.to),
+        ).toEqual(['B', 'G']);
+    });
+
+    test('an arrow has a hover text by entry names', () => {
+        const { wrapper } = mount();
+        const titles = arrows(wrapper).map((path) => path.textContent);
+        expect(titles).toContain(
+            'Content starts at least 1d after end of Design.',
+        );
+        expect(titles).toContain(
+            'Content ends no later than 1d before start of Review.',
+        );
+    });
+
+    test('an arrow ends where the gap bar ends and starts at the anchored edge', () => {
+        const { wrapper, gantt } = mount();
+        const bar = (id) => gantt.chart.bars.get(id);
+        const arrow = arrows(wrapper, '[data-from="A"][data-to="B"]')[0];
+        const d = arrow.getAttribute('d');
+        const startX = +d.match(/^M ([\d.-]+)/)[1];
+        const endX = +d.match(/H ([\d.-]+) m /)[1];
+        expect(startX).toBeCloseTo(bar('A').getX() + bar('A').getWidth());
+        const gap = wrapper.querySelector('.bar-wrapper[data-id="B"] .gap-bar');
+        expect(endX).toBeCloseTo(+gap.getAttribute('x'));
+    });
+
+    test('an arrow follows the shown bar', () => {
+        const { wrapper, gantt } = mount();
+        const arrow = arrows(wrapper, '[data-from="A"][data-to="B"]')[0];
+        const d = arrow.getAttribute('d');
+        gantt.chart.bars.setDragOffset('A', { start: 30, end: 30 });
+        expect(arrow.getAttribute('d')).not.toBe(d);
+    });
+});

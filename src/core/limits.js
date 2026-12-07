@@ -52,6 +52,23 @@ export function outerAnchors(entry) {
 }
 
 /**
+ * Every anchor of the entry with the index of its PlannedSlot, the edge and
+ * the list holding it, inner PlannedSlot edges included.
+ * @returns {{ planned: number, edge: 'start' | 'end', list: 'earliest' | 'latest', limit: object }[]}
+ */
+export function anchorLimitsOf(entry) {
+    return entry.planned.flatMap((slot, planned) =>
+        ['start', 'end'].flatMap((edge) =>
+            ['earliest', 'latest'].flatMap((list) =>
+                slot[edge][list]
+                    .filter((limit) => !isFixed(limit))
+                    .map((limit) => ({ planned, edge, list, limit })),
+            ),
+        ),
+    );
+}
+
+/**
  * The anchor to `ref` (`{ id, edge }`) in the `list` of the entry's first
  * start or last end (`edge`), as a `gap` edit names it.
  */
