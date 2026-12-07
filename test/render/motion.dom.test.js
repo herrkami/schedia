@@ -165,8 +165,8 @@ describe('glide previews', () => {
             .scheduled[0].start.add({ hours: 24 * days });
         return gantt.core.preview({ type: 'move', id: 'A', from });
     };
-    function mountChain(options) {
-        const { gantt, wrapper } = mountGantt(chain, options);
+    function mountChain(options, spec = chain) {
+        const { gantt, wrapper } = mountGantt(spec, options);
         frames.length = 0;
         const x = (id) =>
             wrapper.querySelector(`.bar-wrapper[data-id="${id}"] .bar`).getX();
@@ -194,13 +194,40 @@ describe('glide previews', () => {
         expect(bars.motion.running).toBe(false);
     });
 
+    test('a group the preview moves glides like a task', () => {
+        const grouped = {
+            ...chain,
+            entries: [
+                ...chain.entries,
+                {
+                    id: 'G',
+                    kind: 'group',
+                    start: { at: 'B.start' },
+                    end: { at: 'M.end' },
+                },
+            ],
+        };
+        const { gantt, bars } = mountChain({}, grouped);
+        const old = bars.restEdges('G');
+        bars.showPreview(moveA(gantt, 1), 'A');
+        const moved = bars.restEdges('G');
+        expect(moved.start).toBeGreaterThan(old.start);
+        expect(bars.shownEdges('G').start).toBeCloseTo(old.start);
+        expect(bars.shownEdges('G').end).toBeCloseTo(old.end);
+        expect(bars.motion.running).toBe(true);
+        runFrames(100);
+        expect(bars.shownEdges('G').start).toBeCloseTo(moved.start);
+        expect(bars.shownEdges('G').end).toBeCloseTo(moved.end);
+        expect(bars.motion.running).toBe(false);
+    });
+
     test('the dragged bar does not glide', () => {
         const { gantt, bars, x } = mountChain();
         const oldA = x('A');
         bars.showPreview(moveA(gantt, 1), 'A');
         expect(x('A')).toBeGreaterThan(oldA);
         bars.showPreview(moveA(gantt, 2), 'A');
-        expect(bars.motion._moving.has('A')).toBe(false);
+        expect(bars.shownEdges('A')).toEqual(bars.restEdges('A'));
     });
 
     test('with glide off the bars are at the new place at once', () => {
