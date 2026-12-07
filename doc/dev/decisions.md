@@ -816,3 +816,13 @@ Planner edit `{ type: 'gap', id, edge, list, ref, gap }` writes the gap of one a
 - `ref` is the anchored edge `{ id, edge }` (the shape of a cause carried from another entry's edge); the facade takes `'<id>.<start|end>'` and `gap` as a spec duration. Why: an anchor is identified within a list by its entry and edge. Two anchors to the same edge in one list (`after` and `before` sides) are not told apart; the first is written.
 - A negative gap is `invalid-edit` with the anchor as `limit` and the anchor at gap zero as `instant` (null when it does not resolve), unlike a move, which is `outside-slack`. Why: the gap is asked for directly, not reached by a placement or a move's span.
 - The edit reuses `withLimitReplaced` and `non-exact-gap` (from the Scheduler's anchor problems); it keeps the placement, so the bar follows through the scheduler.
+
+### Gap bars
+
+Drawn by `Bar#drawGapBars` from the pure `gapBars` (`src/render/gaps.js`). Points the spec leaves open:
+
+- A gap bar is the bar's height less `GAP_BAR_WAIST = 2` px each side, with the bar's corner radius, filled with the entry colour or `--g-slack-line-color`, at `--g-gap-opacity: 0.25`. Why: the default bar is white in the light theme, so the bar's colour would be invisible; the slack line's grey reads on both themes. The waist is a JS constant because an SVG attribute cannot read a CSS custom property.
+- Each gap bar follows the shown offset of the edge it limits (start side: `shownOffset.start`, end side: `shownOffset.end`) instead of the whole bar group's. Why: during a resize the gap stays attached to the edge it limits, as during a move.
+- `outerAnchors(entry)` in core lists `{ edge, list, limit }` for the first start and last end; `gapBars` filters it, and the edge arrows (Task 10) can reuse it. Rejected: reusing `anchorsOf` (it loses the edge and list and walks every PlannedSlot).
+- `limitHint` (the sentence) and `gapHint` (the sentence plus the drag advice) are separate so the arrow hover text can reuse the sentence. A TimeSet gap reads `1d after end of Design in workdays`, as `describeLimit` writes it.
+

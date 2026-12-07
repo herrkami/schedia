@@ -6,6 +6,7 @@ import {
     scheduledStart,
     slackOf,
 } from '../core/index.js';
+import { gapBars, gapHint, gapLabel } from './gaps.js';
 import { progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
 import {
@@ -25,6 +26,8 @@ import {
 const GROUP_BAR_HEIGHT_RATIO = 0.3;
 const SLACK_TICK_HALF_HEIGHT = 4;
 const LATE_LIMIT_REACH = 8;
+// Vertical space between the bar's edge and a gap bar's, each side.
+const GAP_BAR_WAIST = 2;
 export const LABEL_GAP = 3;
 
 /**
@@ -148,6 +151,7 @@ export default class Bar {
         if (this.entry.kind === 'task') this.drawProgressBar();
         this.drawDateHighlight();
         this.drawGaps();
+        this.drawGapBars();
         this.drawScheduleMarks();
         this.drawLabel();
         this.drawResizeHandles();
@@ -312,6 +316,69 @@ export default class Bar {
                 class: 'bar-gap',
                 append_to: this.$gaps,
             });
+        }
+    }
+
+    /**
+     * Draws each gap of the entry as a faint bar beside the edge it limits,
+     * in a group per bar that follows that edge's shown offset.
+     */
+    drawGapBars() {
+        const { entry } = this;
+        this.$gapBars = [];
+        if (entry.display.invalid) return;
+        const { state } = this.chart.core;
+        const { timeZone } = this.chart;
+        const nameOf = entryNames(state);
+        const toX = (instant) => this.chart.viewport.dateToX(instant);
+        const { y, height } = this.barRect();
+        const cornerRadius = this.$bar.getAttribute('rx');
+        const container = createSVG('g', {
+            class: 'gap-bars',
+            append_to: this.bar_group,
+        });
+        for (const { side, limit, x1, x2 } of gapBars(entry, state, toX)) {
+            const group = createSVG('g', {
+                class: 'gap-bar-group',
+                append_to: container,
+            });
+            createSVG('title', { append_to: group }).textContent = gapHint(
+                entry,
+                side,
+                limit,
+                timeZone,
+                nameOf,
+            );
+            const rect = createSVG('rect', {
+                x: x1,
+                y: y + GAP_BAR_WAIST,
+                width: x2 - x1,
+                height: height - 2 * GAP_BAR_WAIST,
+                rx: cornerRadius,
+                ry: cornerRadius,
+                class: 'gap-bar',
+                append_to: group,
+            });
+            if (entry.display.color) rect.style.fill = entry.display.color;
+            const label = createSVG('text', {
+                x: (x1 + x2) / 2,
+                y: y + height / 2,
+                class: 'gap-label',
+                append_to: group,
+            });
+            label.textContent = gapLabel(limit);
+            if (label.getBBox().width > x2 - x1) label.remove();
+            this.$gapBars.push({ side, group });
+        }
+    }
+
+    /** Moves each gap bar with the shown offset of the edge it limits. */
+    updateGapBars() {
+        for (const { side, group } of this.$gapBars ?? []) {
+            group.setAttribute(
+                'transform',
+                `translate(${this.shownOffset[side]} 0)`,
+            );
         }
     }
 
@@ -831,6 +898,7 @@ export default class Bar {
             'transform',
             `translate(${this.$bar.getEndX() - rest.x - rest.width} 0)`,
         );
+        this.updateGapBars();
         this.updateArrowPosition();
     }
 

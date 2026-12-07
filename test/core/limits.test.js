@@ -6,6 +6,7 @@ import {
     anchorsOf,
     describeLimit,
     isFixed,
+    outerAnchors,
     resolveAnchor,
     resolvedAnchors,
     shiftByGap,
@@ -88,6 +89,28 @@ describe('anchorsOf', () => {
             { ref: 'a', edge: 'end' },
             { ref: 'b', edge: 'start' },
             { ref: 'c', edge: 'end' },
+        ]);
+    });
+});
+
+describe('outerAnchors', () => {
+    test('lists the anchors of the first start and the last end with their edge and list', () => {
+        const fixed = at('2026-03-02T00:00:00Z');
+        const edge = (earliest, latest) => ({ earliest, latest });
+        const a = anchor({ ref: 'a' });
+        const b = anchor({ ref: 'b', side: 'before' });
+        const c = anchor({ ref: 'c' });
+        const inner = anchor({ ref: 'inner' });
+        const entry = {
+            planned: [
+                { start: edge([fixed, a], []), end: edge([inner], []) },
+                { start: edge([inner], []), end: edge([], [b, c]) },
+            ],
+        };
+        expect(outerAnchors(entry)).toEqual([
+            { edge: 'start', list: 'earliest', limit: a },
+            { edge: 'end', list: 'latest', limit: b },
+            { edge: 'end', list: 'latest', limit: c },
         ]);
     });
 });

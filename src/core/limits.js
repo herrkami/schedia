@@ -32,6 +32,25 @@ export function anchorsOf(entry, lists = ['earliest', 'latest']) {
     return anchors;
 }
 
+/**
+ * The anchors of the entry's first start and last end, with the edge and
+ * list holding them.
+ * @returns {{ edge: 'start' | 'end', list: 'earliest' | 'latest', limit: object }[]}
+ */
+export function outerAnchors(entry) {
+    const outer = [
+        ['start', entry.planned[0].start],
+        ['end', entry.planned.at(-1).end],
+    ];
+    return outer.flatMap(([edge, { earliest, latest }]) =>
+        Object.entries({ earliest, latest }).flatMap(([list, limits]) =>
+            limits
+                .filter((limit) => !isFixed(limit))
+                .map((limit) => ({ edge, list, limit })),
+        ),
+    );
+}
+
 /** An anchor whose gap `shiftByGap` can apply in `state`. */
 export const isUsableGap = ({ gap, gapIn }, state) =>
     isExactDuration(gap) && (!gapIn || state.timeSets.has(gapIn));

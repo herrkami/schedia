@@ -394,6 +394,19 @@
         stroke-width: 2;
     }
 
+    & .gap-bar {
+        fill: var(--g-slack-line-color);
+        opacity: var(--g-gap-opacity);
+    }
+
+    & .gap-label {
+        fill: var(--g-text-muted);
+        font-size: 10px;
+        text-anchor: middle;
+        dominant-baseline: central;
+        pointer-events: none;
+    }
+
     & .slack-line {
         stroke: var(--g-slack-line-color);
         stroke-width: 2;

@@ -44,7 +44,7 @@ export function lateOf(entry, missed) {
     );
 }
 
-const shortDuration = (duration) =>
+export const shortDuration = (duration) =>
     formatDuration(duration, { shortForm: true });
 
 /** `+2d slack` for positive slack `after`, else null. */

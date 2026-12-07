@@ -910,3 +910,59 @@ describe('chart dragFeel', () => {
         }
     });
 });
+
+describe('gap bars', () => {
+    const buffered = {
+        timeZone: 'UTC',
+        entries: [
+            {
+                id: 'D',
+                name: 'Design',
+                start: { earliest: '2026-03-02' },
+                effort: '2d',
+            },
+            {
+                id: 'C',
+                name: 'Content',
+                start: { earliest: '1d after D.end' },
+                effort: '2d',
+                end: { latest: '1d before L.start' },
+            },
+            { id: 'L', name: 'Launch', start: { earliest: '2026-03-12' } },
+        ],
+    };
+    const barsOf = (wrapper, id) =>
+        wrapper.querySelector(`.bar-wrapper[data-id="${id}"]`);
+
+    test('draws the gap beside the limited edge with a label and the hover text', () => {
+        const { wrapper } = mountGantt(buffered);
+        const gap = barsOf(wrapper, 'C').querySelector('.gap-bar');
+        const bar = barsOf(wrapper, 'C').querySelector('.bar');
+        expect(gap.getEndX()).toBeCloseTo(bar.getX());
+        expect(gap.getHeight()).toBeLessThan(bar.getHeight());
+        expect(
+            barsOf(wrapper, 'C').querySelector('.gap-label').textContent,
+        ).toBe('1d');
+        expect(
+            barsOf(wrapper, 'C').querySelector('.gap-bars title').textContent,
+        ).toBe(
+            'Content starts at least 1d after end of Design. Drag its end to change the gap.',
+        );
+    });
+
+    test('draws none for an entry without a gap', () => {
+        const { wrapper } = mountGantt(buffered);
+        expect(barsOf(wrapper, 'D').querySelector('.gap-bar')).toBe(null);
+    });
+
+    test('the gap bar follows a shown offset of its edge', () => {
+        const { gantt, wrapper } = mountGantt(buffered);
+        const bar = gantt.chart.bars.get('C');
+        const gap = barsOf(wrapper, 'C').querySelector('.gap-bar');
+        bar.showOffset({ start: 30, end: 30 });
+        const group = gap.parentNode;
+        expect(group.getAttribute('transform')).toBe('translate(30 0)');
+        bar.showOffset({});
+        expect(group.getAttribute('transform')).toBe('translate(0 0)');
+    });
+});
