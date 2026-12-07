@@ -1,9 +1,11 @@
 import {
     Temporal,
     addDuration,
+    addNanoseconds,
     durationNanoseconds,
     exactDuration,
     isExactDuration,
+    nanosecondsBetween,
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { TimeSet } from '../time/time_set.js';
@@ -263,10 +265,13 @@ export class Planner {
     }
 
     /**
-     * The gap of the anchor of `anchorKey` (a `gap` edit without its gap)
-     * that puts the edge it limits at `instant` with the gap's outer end kept, in the gap's
-     * TimeSet or calendar time; negative past the outer end, undefined when
-     * the anchor or the edge does not resolve.
+     * The gap of the anchor of `anchorKey` (a `gap` edit without its gap) for
+     * a gap drag whose pointer, read as the limited edge, is at `instant`, in
+     * the gap's TimeSet or calendar time. When the anchor sets the edge, the
+     * edge follows the pointer and the gap bar's outer end stays; otherwise
+     * the edge stays and the outer end follows the pointer, so the gap bar
+     * always grows the way the pointer goes. Negative past the edge;
+     * undefined when the anchor or the edge does not resolve.
      */
     gapAt(anchorKey, instant) {
         const { state } = this;
@@ -279,13 +284,17 @@ export class Planner {
         const direction = limit?.side === 'after' ? -1 : 1;
         const outer = edge && shiftByGap(edge, limit, state, direction);
         if (!outer) return undefined;
+        const setsEdge = resolveAnchor(limit, state)?.equals(edge);
+        const [inner, far] = setsEdge
+            ? [instant, outer]
+            : [edge, addNanoseconds(outer, nanosecondsBetween(edge, instant))];
         const timeSet = limit.gapIn
             ? state.timeSets.get(limit.gapIn)
             : TimeSet.always;
         return nanosecondsToDuration(
             direction < 0
-                ? measureBetween(timeSet, outer, instant)
-                : measureBetween(timeSet, instant, outer),
+                ? measureBetween(timeSet, far, inner)
+                : measureBetween(timeSet, inner, far),
         );
     }
 
