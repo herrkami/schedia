@@ -148,7 +148,7 @@ export default class Bar {
         if (this.entry.kind === 'task') this.drawProgressBar();
         this.drawDateHighlight();
         this.drawGaps();
-        this.drawSchedulingMarks();
+        this.drawScheduleMarks();
         this.drawLabel();
         this.drawResizeHandles();
 
@@ -320,7 +320,7 @@ export default class Bar {
      * shade and the `critical` class. `missedLatest` is the entry's
      * `missedLatestOf`, the preview's while one is shown.
      */
-    drawSchedulingMarks(
+    drawScheduleMarks(
         missedLatest = missedLatestOf(this.chart.core.state, this.entry),
     ) {
         const { entry } = this;
@@ -331,7 +331,7 @@ export default class Bar {
         this.$late = null;
         this.$overdue?.remove();
         this.$overdue = null;
-        this.$marks = createSVG('g', { class: 'scheduling-marks' });
+        this.$marks = createSVG('g', { class: 'schedule-marks' });
         this.bar_group.prepend(this.$marks);
         this.group.classList.toggle(
             'critical',
@@ -732,10 +732,10 @@ export default class Bar {
 
     /**
      * Moves the drawn bar to its entry's ScheduledSlots, progress and slack.
-     * @param missedLatest as in `drawSchedulingMarks`
+     * @param missedLatest as in `drawScheduleMarks`
      */
     reposition(missedLatest) {
-        this.drawSchedulingMarks(missedLatest);
+        this.drawScheduleMarks(missedLatest);
         this.drawShown();
     }
 

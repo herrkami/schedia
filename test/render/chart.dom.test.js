@@ -644,7 +644,7 @@ describe('dragging previews', () => {
         expect(gantt.core.state.entry('T').progress).toBe(33.3);
     });
 
-    test('the progress handle sets progress and leaves the bar in place', () => {
+    test('the progress handle sets progress and leaves the bar where it is', () => {
         const started = {
             timeZone: 'UTC',
             entries: [

@@ -21,7 +21,7 @@ const anchor = (overrides = {}) => ({
     gapIn: null,
     ...overrides,
 });
-const scheduledEntry = (id, start, end) => ({
+const entryScheduledAt = (id, start, end) => ({
     id,
     planned: [],
     scheduled: [{ start, end }],
@@ -100,7 +100,7 @@ describe('resolveAnchor', () => {
     };
 
     test('adds a calendar gap to the scheduled edge', () => {
-        const target = scheduledEntry(
+        const target = entryScheduledAt(
             'design',
             at('2026-03-01T00:00:00Z'),
             at('2026-03-02T00:00:00Z'),
@@ -111,7 +111,7 @@ describe('resolveAnchor', () => {
     });
 
     test('subtracts the gap of a before anchor from the start', () => {
-        const target = scheduledEntry(
+        const target = entryScheduledAt(
             'design',
             at('2026-03-05T00:00:00Z'),
             at('2026-03-06T00:00:00Z'),
@@ -137,7 +137,7 @@ describe('resolveAnchor', () => {
             timeSets: new Map([['office', weekdays]]),
         });
         const friday = at('2026-03-06T17:00:00Z');
-        const target = scheduledEntry(
+        const target = entryScheduledAt(
             'design',
             at('2026-03-06T09:00:00Z'),
             friday,
@@ -172,7 +172,7 @@ describe('resolvedAnchors', () => {
     test('pairs the resolving anchors with their instants', () => {
         const state = new State({ timeZone: 'UTC' });
         state.replaceAll([
-            scheduledEntry(
+            entryScheduledAt(
                 'design',
                 at('2026-03-01T00:00:00Z'),
                 at('2026-03-02T00:00:00Z'),

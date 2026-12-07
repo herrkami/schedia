@@ -60,7 +60,7 @@ const succeeded = (planned, intervals) => ({
  * From `start` on. One take for the whole effort: the remaining effort
  * directly follows the done part.
  */
-function scheduleFrom(state, entry, planned, start) {
+function scheduleSlotFrom(state, entry, planned, start) {
     if (entry.kind === 'milestone')
         return succeeded(planned, [{ start, end: start }]);
     const intervals = takeAfter(state, start, planned.effort);
@@ -68,7 +68,7 @@ function scheduleFrom(state, entry, planned, start) {
 }
 
 /** Ending by `end`, the done part directly before the remaining effort. */
-function scheduleBefore(state, entry, planned, end) {
+function scheduleSlotBefore(state, entry, planned, end) {
     if (entry.kind === 'milestone')
         return succeeded(planned, [{ start: end, end }]);
     const intervals = takeBefore(state, end, planned.effort);
@@ -123,10 +123,10 @@ function scheduleForward(state, entry, plannedLimits) {
             !failure && startForEnd(state, entry, planned, limits.earliestEnd),
         ]);
         if (!start) return missingEarliest(entry, planned);
-        const scheduling =
-            failure ?? scheduleFrom(state, entry, planned, start);
-        previousEnd = scheduling.scheduled.at(-1)?.end ?? previousEnd;
-        return scheduling;
+        const result =
+            failure ?? scheduleSlotFrom(state, entry, planned, start);
+        previousEnd = result.scheduled.at(-1)?.end ?? previousEnd;
+        return result;
     });
 }
 
@@ -138,11 +138,11 @@ function scheduleBackward(state, entry, plannedLimits) {
         .map(({ planned, limits }) => {
             const end = earliestOf([limits.endLatest, nextStart]);
             if (!end) return missingLatestEnd(entry, planned);
-            const scheduling =
+            const result =
                 effortFailure(entry, planned) ??
-                scheduleBefore(state, entry, planned, end);
-            nextStart = scheduling.scheduled[0]?.start ?? nextStart;
-            return scheduling;
+                scheduleSlotBefore(state, entry, planned, end);
+            nextStart = result.scheduled[0]?.start ?? nextStart;
+            return result;
         })
         .reverse();
 }
@@ -255,19 +255,19 @@ export function scheduleEntry(state, entry, limitsOf) {
         planned,
         limits: limitsOf(planned),
     }));
-    let schedulings;
+    let results;
     if (entry.kind === 'group')
-        schedulings = plannedLimits.map(({ planned, limits }) =>
+        results = plannedLimits.map(({ planned, limits }) =>
             scheduleGroup(entry, planned, limits),
         );
     else if (
         entry.planned[0].start.earliest.length > 0 ||
         entry.planned.at(-1).end.earliest.length > 0
     )
-        schedulings = scheduleForward(state, entry, plannedLimits);
-    else schedulings = scheduleBackward(state, entry, plannedLimits);
+        results = scheduleForward(state, entry, plannedLimits);
+    else results = scheduleBackward(state, entry, plannedLimits);
     return {
-        scheduled: schedulings.flatMap((scheduling) => scheduling.scheduled),
-        problems: schedulings.flatMap((scheduling) => scheduling.problems),
+        scheduled: results.flatMap((result) => result.scheduled),
+        problems: results.flatMap((result) => result.problems),
     };
 }

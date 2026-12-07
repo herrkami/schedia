@@ -230,7 +230,7 @@ describe('glide previews', () => {
         expect(bars.shownEdges('A')).toEqual(bars.restEdges('A'));
     });
 
-    test('with glide off the bars are at the new place at once', () => {
+    test('with glide off the bars are at its new rest edges at once', () => {
         const { gantt, bars, x } = mountChain({ glide: false });
         const oldB = x('B');
         bars.showPreview(moveA(gantt, 1), 'A');

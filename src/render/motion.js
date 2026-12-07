@@ -40,7 +40,7 @@ const FIRST_FRAME_MS = 16;
 const OFFSET_KEYS = ['start', 'end', 'progress'];
 
 /**
- * Draws bars at offsets from their place: held while dragged, sprung back
+ * Draws bars at offsets from their rest edges: held while dragged, sprung back
  * to zero on release or glide. Its animation frame loop runs only while
  * some offset springs.
  */

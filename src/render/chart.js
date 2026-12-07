@@ -174,7 +174,7 @@ export default class Chart {
             this.resolveDateLimits(extent.start, extent.end);
         }
 
-        // Places the earliest entry at pixel svgCenterPx.
+        // Maps the earliest entry's date to pixel svgCenterPx.
         const anchorDate = floor(
             extent.start,
             this._stepConfig.unit,

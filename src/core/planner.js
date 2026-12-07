@@ -108,9 +108,9 @@ function withFixedLimit(edge, list, instant) {
 const isScheduledFromStart = (entry) =>
     entry.planned[0].start.earliest.length > 0;
 
-// The last end's fixed limit that schedules an entry scheduled from its end moved
-// to `instant`: in `earliest` if that list schedules it, else in `latest`.
-function withSchedulingEnd(entry, instant) {
+// The entry with the fixed end limit that decides its scheduled end set to
+// `instant`: in `earliest` if that list decides it, else in `latest`.
+function withDecidingEnd(entry, instant) {
     const last = entry.planned.at(-1);
     const list = last.end.earliest.length > 0 ? 'earliest' : 'latest';
     return {
@@ -396,7 +396,7 @@ export class Planner {
                 nanosecondsBetween(scheduledFrom, scheduledEnd(entry)),
             );
         }
-        this.state.replace(withSchedulingEnd(entry, end));
+        this.state.replace(withDecidingEnd(entry, end));
         return grant(id);
     }
 
@@ -427,7 +427,7 @@ export class Planner {
     // travels, not by the span: a started task's span may hold a gap before
     // now. Without a span, the effort is the available time between the
     // edges. The given instants are snapped. An entry scheduled from its end
-    // takes a new end through `withSchedulingEnd`; a new start changes only its
+    // takes a new end through `withDecidingEnd`; a new start changes only its
     // effort.
     #resize(entry, { id, from, end }) {
         if (entry.kind !== 'task') {
@@ -464,7 +464,7 @@ export class Planner {
                 effort,
             });
             this.state.replace(
-                end ? withSchedulingEnd(resized, newEnd) : resized,
+                end ? withDecidingEnd(resized, newEnd) : resized,
             );
             return grant(id);
         }

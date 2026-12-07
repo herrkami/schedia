@@ -59,7 +59,7 @@ const GAP_KEYS = ['duration', 'in'];
 const hasOnlyKeys = (object, keys) =>
     Object.keys(object).every((key) => keys.includes(key));
 
-/** Null for a time in place of an entry edge, such as `2026-12-08.end`. */
+/** Null for a time instead of an entry edge, such as `2026-12-08.end`. */
 function anchor(edgeText, side, gap, gapIn, timeZone) {
     if (typeof edgeText !== 'string' || edgeText === '' || !gap) return null;
     const edge = parseAnchorEdge(edgeText, side);

@@ -71,7 +71,7 @@ export default class Bars {
         }
     }
 
-    /** Shows the bar of `id` at `offsets` from its place, as in `Bar#showOffset`. */
+    /** Shows the bar of `id` at `offsets` from its rest edges, as in `Bar#showOffset`. */
     setDragOffset(id, offsets) {
         this.motion.set(id, offsets);
     }
@@ -97,7 +97,7 @@ export default class Bars {
         this.motion.set(id, {});
     }
 
-    /** Springs the bar of `id` from the `shown` edges onto its place. */
+    /** Springs the bar of `id` from the `shown` edges onto its rest edges. */
     settle(id, shown) {
         const bar = this.get(id);
         if (!bar) return;

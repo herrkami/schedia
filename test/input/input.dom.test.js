@@ -527,7 +527,7 @@ describe('drag feel', () => {
         const { bar, day, press, moveTo, release } = mountChain({
             drag_snap: 'step',
         });
-        // Label placement asks for frames of its own.
+        // Label layout asks for frames of its own.
         frames = [];
         const b = bar('B').getX();
         press(bar('A'), bar('A').getX());

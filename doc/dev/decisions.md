@@ -738,3 +738,6 @@ Facade options in snake_case with defaults in `DEFAULT_OPTIONS`: `drag_snap` `'m
 ### The Scheduler step is "scheduling", not "placement"
 
 The Scheduler step formerly called placement (`placeEntry`, `placement.js`) is now scheduling (`scheduleEntry`, `schedule_entry.js`), so that "placement" names the field. Earlier entries keep their wording.
+
+- Why: `placement` is the user-facing field for a bar's default position inside its slack; one word, one concept.
+- Rejected: naming the field otherwise (`slackPosition`, `offset`, `slackPlacement`): `placement` reads best for `'+2d'` / `'-2d'`, and the Scheduler's internal step was the easier name to change.

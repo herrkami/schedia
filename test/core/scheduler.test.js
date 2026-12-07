@@ -1234,7 +1234,7 @@ describe('schedule windows and slack', () => {
         expect(laterOf(state, 'C')).toBe('-P1D');
     });
 
-    test('a group follows its child moved by final scheduling', () => {
+    test('a group follows its child as scheduled last', () => {
         const { state } = run([
             entry('C', { end: { latest: [day('12-10')] } }),
             entry('P', {

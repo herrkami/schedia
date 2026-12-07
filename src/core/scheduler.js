@@ -8,8 +8,8 @@ import {
 } from '../time/temporal_utils.js';
 import { missedLatestOf, overdueEffortOf } from './derived.js';
 import { isFixed, scheduledInstant, shiftByGap } from './limits.js';
-import { lateProblems, scheduleEntry } from './schedule_entry.js';
 import { earliestOf, latestOf } from './propagators.js';
+import { lateProblems, scheduleEntry } from './schedule_entry.js';
 import { computeWindows } from './windows.js';
 
 const NANOSECONDS_PER_MINUTE = 60_000_000_000n;
@@ -99,13 +99,13 @@ function windowLatestInstant(state, limit) {
  * anchor resolves against the scheduled edge of an entry scheduled before; an
  * anchor in `latest` to one not scheduled yet against its window's latest.
  * Cycle members see only entries scheduled before them, since they join
- * `done` together. `late` is checked once all are scheduled.
+ * `scheduledSoFar` together. `late` is checked once all are scheduled.
  */
-function scheduleAll(state, sequence, { windows, droppedLimits }, now) {
-    const done = new Set();
+function scheduleEntries(state, sequence, { windows, droppedLimits }, now) {
+    const scheduledSoFar = new Set();
     const problems = [];
     const resolveEarliest = (limit) =>
-        isFixed(limit) || done.has(state.entry(limit.ref))
+        isFixed(limit) || scheduledSoFar.has(state.entry(limit.ref))
             ? scheduledInstant(limit, state)
             : undefined;
     const resolveLatest = (limit) =>
@@ -132,7 +132,7 @@ function scheduleAll(state, sequence, { windows, droppedLimits }, now) {
         };
     };
 
-    const scheduleOne = (entry) => {
+    const scheduleAndStore = (entry) => {
         const result = scheduleEntry(state, entry, limitsOf(entry));
         entry.scheduled = result.scheduled;
         problems.push(...result.problems);
@@ -148,14 +148,14 @@ function scheduleAll(state, sequence, { windows, droppedLimits }, now) {
 
     const { order, members, blocked } = sequence;
     for (const entry of order) {
-        scheduleOne(entry);
-        done.add(entry);
+        scheduleAndStore(entry);
+        scheduledSoFar.add(entry);
     }
-    for (const entry of members) scheduleOne(entry);
-    for (const entry of members) done.add(entry);
+    for (const entry of members) scheduleAndStore(entry);
+    for (const entry of members) scheduledSoFar.add(entry);
     for (const entry of blocked) {
-        scheduleOne(entry);
-        done.add(entry);
+        scheduleAndStore(entry);
+        scheduledSoFar.add(entry);
     }
     for (const entry of [...order, ...members, ...blocked])
         problems.push(
@@ -206,7 +206,7 @@ export function schedule(state, now = state.now ?? Temporal.Now.instant()) {
     problems.push(...windowed.problems);
     for (const entry of state.entries)
         entry.window = entryWindow(entry, windowed.windows);
-    problems.push(...scheduleAll(state, sequence, windowed, now));
+    problems.push(...scheduleEntries(state, sequence, windowed, now));
 
     const changed = new Set(
         before
