@@ -29,6 +29,8 @@ const SLACK_TICK_HALF_HEIGHT = 4;
 const LATE_LIMIT_REACH = 8;
 // Vertical space between the bar's edge and a gap bar's, each side.
 const GAP_BAR_WAIST = 2;
+// Resize handles lie inside the bar's edges, gap handles outside.
+const HANDLE_WIDTH = 3;
 export const LABEL_GAP = 3;
 
 /**
@@ -138,6 +140,7 @@ export default class Bar {
         this.$bar_progress = null;
         this.$group_caps = null;
         this.$gapBars = null;
+        this.$gapHandles = null;
 
         this.customClasses = replaceClasses(
             this.group.classList,
@@ -324,11 +327,13 @@ export default class Bar {
 
     /**
      * Draws each gap of the entry as a faint bar beside the edge it limits,
-     * in a group per bar that follows that edge's shown offset.
+     * in a group per bar that follows that edge's shown offset, with a
+     * `.handle.gap` between gap bar and bar.
      */
     drawGapBars() {
         const { entry } = this;
         this.gapBarGroups = [];
+        this.$gapHandles?.replaceChildren();
         if (entry.display.invalid) return;
         const { state } = this.chart.core;
         const { timeZone } = this.chart;
@@ -343,7 +348,11 @@ export default class Bar {
             });
         }
         this.$gapBars.replaceChildren();
-        for (const { side, limit, x1, x2 } of gapBars(entry, state, toX)) {
+        for (const { side, list, limit, x1, x2 } of gapBars(
+            entry,
+            state,
+            toX,
+        )) {
             const group = createSVG('g', {
                 class: 'gap-bar-group',
                 append_to: this.$gapBars,
@@ -374,17 +383,48 @@ export default class Bar {
             });
             label.textContent = gapLabel(limit);
             if (label.getBBox().width > x2 - x1) label.remove();
-            this.gapBarGroups.push({ side, group });
+            const handle = this.drawGapHandle(side, list, limit);
+            this.gapBarGroups.push({ side, group, handle });
         }
     }
 
-    /** Moves each gap bar with the shown offset of the edge it limits. */
+    /**
+     * The `.handle.gap` of the gap of `limit` in `list` on `side`, just outside the
+     * drawn shape, naming the anchor for a `gap` edit; none while dates are
+     * read-only.
+     */
+    drawGapHandle(side, list, limit) {
+        const { options } = this.chart;
+        if (options.readonly || options.readonly_dates) return null;
+        if (!this.$gapHandles?.isConnected) {
+            this.$gapHandles = createSVG('g', {
+                class: 'gap-handles',
+                append_to: this.handle_group,
+            });
+        }
+        const box = shapeBox(this.entry.kind, this.barRect());
+        const height = this.getHeight();
+        return createSVG('rect', {
+            x: side === 'start' ? box.x - HANDLE_WIDTH : box.x + box.width,
+            y: this.getY() + height / 4,
+            width: HANDLE_WIDTH,
+            height: height / 2,
+            rx: 2,
+            ry: 2,
+            class: 'handle gap',
+            'data-side': side,
+            'data-list': list,
+            'data-ref': `${limit.ref}.${limit.edge}`,
+            append_to: this.$gapHandles,
+        });
+    }
+
+    /** Moves each gap bar and its handle with the shown offset of the edge it limits. */
     updateGapBars() {
-        for (const { side, group } of this.gapBarGroups ?? []) {
-            group.setAttribute(
-                'transform',
-                `translate(${this.shownOffset[side]} 0)`,
-            );
+        for (const { side, group, handle } of this.gapBarGroups ?? []) {
+            const transform = `translate(${this.shownOffset[side]} 0)`;
+            group.setAttribute('transform', transform);
+            handle?.setAttribute('transform', transform);
         }
     }
 
@@ -745,7 +785,6 @@ export default class Bar {
         if (this.entry.display.invalid || this.chart.options.readonly) return;
         if (kind === 'group') return;
 
-        const handleWidth = 3;
         const height = this.getHeight();
         this.handles = [];
 
@@ -753,9 +792,9 @@ export default class Bar {
             // Right handle
             this.handles.push(
                 createSVG('rect', {
-                    x: this.$bar.getEndX() - handleWidth / 2,
+                    x: this.$bar.getEndX() - HANDLE_WIDTH,
                     y: this.$bar.getY() + height / 4,
-                    width: handleWidth,
+                    width: HANDLE_WIDTH,
                     height: height / 2,
                     rx: 2,
                     ry: 2,
@@ -767,9 +806,9 @@ export default class Bar {
             // Left handle
             this.handles.push(
                 createSVG('rect', {
-                    x: this.$bar.getX() - handleWidth / 2,
+                    x: this.$bar.getX(),
                     y: this.$bar.getY() + height / 4,
-                    width: handleWidth,
+                    width: HANDLE_WIDTH,
                     height: height / 2,
                     rx: 2,
                     ry: 2,
@@ -1041,7 +1080,7 @@ export default class Bar {
             leftHandle.setAttribute('x', this.$bar.getX());
         }
         if (rightHandle) {
-            rightHandle.setAttribute('x', this.$bar.getEndX());
+            rightHandle.setAttribute('x', this.$bar.getEndX() - HANDLE_WIDTH);
         }
         if (progressHandle) {
             progressHandle.setAttribute('cx', this.$bar_progress.getEndX());

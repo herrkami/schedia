@@ -827,6 +827,18 @@ Drawn by `Bar#drawGapBars` from the pure `gapBars` (`src/render/gaps.js`). Point
 - `limitHint` (the sentence) and `gapHint` (the sentence plus the drag advice) are separate so the arrow hover text can reuse the sentence. A TimeSet gap reads `1d after end of Design in workdays`, as `describeLimit` writes it.
 
 
+### Gap handles
+
+A `.handle.gap` per gap bar; a drag on it steps through the preview like a move and ends in one `gap` request (editing-and-visuals spec, "Gap handles"; drag-stops spec, "Stepping"). Points the specs leave open:
+
+- The loop steps the edge the anchor limits (the first start for an `after` anchor in `start.earliest`, the last end for a `before` anchor in `end.latest`), and the core turns each stepped instant into a gap (`Core#gapAt`). Why: one stepping loop for every drag; input does not measure. Rejected: stepping gap durations (the loop, the snap and the magnetic map all work on instants).
+- The candidate gap is measured from the gap's outer end (the limited edge shifted back by the current gap), not from the anchor's resolved edge. Why: the spec keeps the gap's outer end; with a placement, or another limit setting the edge, the anchor's edge is not the gap's end, and measuring from it would jump the gap by the placement at the first step. Where the outer end is the anchor's edge (no placement, this anchor sets the edge), both are the same. The Planner's negative-gap rejection still names the anchor's edge as `instant`, so the cause line stands there.
+- With a gap in a TimeSet, `Core#step(instant, direction, anchor)` steps one snap step of that TimeSet's time, then snaps in calendar time. Why: each step changes the gap by one snap step instead of crossing time outside the TimeSet in steps that leave the gap unchanged; snapping keeps the bar's edges on the chart's snap points. Rejected: snapping the pointer's target in the TimeSet (needs the anchor as origin in `snap`; the target stays a calendar snap point).
+- The preview's entries carry `planned`, so the dragged bar draws its new gap and the gap's outer end stays put while the bar moves.
+- The handle sits just outside the drawn shape (the diamond for a milestone), resize handles just inside the bar's edges. Why: both are at the same edge; inside/outside keeps them apart, and a milestone's handle stays off the diamond, which moves the milestone. This also fixes resize handles that `updateHandlePosition` drew off-centre from where `drawResizeHandles` put them.
+- A press or click on a gap bar or slack line is inert: no drag, no host `click` or `double_click`, no click popup (`HOVER_ONLY`); hovers still reach the host. Why: these marks only carry hover text, and a press on them moving the bar contradicts the handle. Rejected: letting the gap bar body drag the gap too (a large target that hides the bar move).
+- A gap drag shows the bar with the offset of a move; the gap bar follows the start offset, so between snap points (magnetic) and in the rubber band its outer end moves by the shown offset. Why: simple; the preview at each snap point keeps the outer end.
+
 ### Slack lines
 
 Drawn by `Bar#drawSlack` from the pure `slackLines` (`src/render/slack.js`). Points the spec leaves open:

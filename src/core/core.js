@@ -64,11 +64,11 @@ export class Core {
 
     /**
      * The edit clamped by `Planner#clamp`, the entries it would reschedule
-     * with their new `scheduled`, `window` and `missedLatest`
+     * with their new `planned`, `scheduled`, `window` and `missedLatest`
      * (`missedLatestOf` on the preview), and its `refusal` (see `refusalOf`;
      * a rejected edit is refused with the rejection's instant and limit).
      * Changes nothing and emits no event.
-     * @returns {{ granted: true, edit: object, entries: Map<string, { scheduled: object[], window: object, missedLatest: object | null }>, refusal: { cause: object } | null } | { granted: false, rejection: object, refusal: { cause: object } }}
+     * @returns {{ granted: true, edit: object, entries: Map<string, { planned: object[], scheduled: object[], window: object, missedLatest: object | null }>, refusal: { cause: object } | null } | { granted: false, rejection: object, refusal: { cause: object } }}
      */
     preview(edit) {
         const clamped = this.#planner.clamp(edit);
@@ -86,9 +86,9 @@ export class Core {
         const entries = new Map(
             [...changed].map((id) => {
                 const entry = copy.entry(id);
-                const { scheduled, window } = entry;
+                const { planned, scheduled, window } = entry;
                 const missedLatest = missedLatestOf(copy, entry);
-                return [id, { scheduled, window, missedLatest }];
+                return [id, { planned, scheduled, window, missedLatest }];
             }),
         );
         const refusal = refusalOf(copy, clamped.edit, problems, this.#kept);
@@ -117,9 +117,14 @@ export class Core {
         return this.#planner.snap(instant);
     }
 
-    /** One snap step later (direction 1) or earlier (-1). */
-    step(instant, direction) {
-        return this.#planner.step(instant, direction);
+    /** As `Planner#step`: with `anchor`, in its gap's TimeSet. */
+    step(instant, direction, anchor) {
+        return this.#planner.step(instant, direction, anchor);
+    }
+
+    /** As `Planner#gapAt`. */
+    gapAt(anchor, instant) {
+        return this.#planner.gapAt(anchor, instant);
     }
 
     setSnap(duration) {

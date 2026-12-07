@@ -250,3 +250,59 @@ describe('stepToward', () => {
         expect(drag.refusal).not.toBe(null);
     });
 });
+
+describe('gap drags', () => {
+    const anchor = {
+        id: 'B',
+        edge: 'start',
+        list: 'earliest',
+        ref: { id: 'A', edge: 'end' },
+    };
+    const gap = Temporal.Duration.from({ days: 2 });
+
+    test('dragEdit sends the gap of the anchor', () => {
+        expect(dragEdit('gap', { id: 'B', kind: 'task' }, gap, anchor)).toEqual(
+            { type: 'gap', ...anchor, gap },
+        );
+    });
+
+    test('a milestone sends a gap, a group none', () => {
+        const milestone = { id: 'B', kind: 'milestone' };
+        expect(dragEdit('gap', milestone, gap, anchor).gap).toBe(gap);
+        expect(dragEdit('gap', { id: 'B', kind: 'group' }, gap, anchor)).toBe(
+            null,
+        );
+    });
+
+    test('steps with the anchor and sends the gap the core measures there', () => {
+        const day = (n) => at(`2026-03-0${n}T00:00Z`);
+        const stepped = [];
+        const core = {
+            step(instant, direction, by) {
+                stepped.push(by);
+                return instant.add({ hours: 24 * direction });
+            },
+            gapAt: (by, instant) =>
+                Temporal.Duration.from({
+                    days:
+                        (instant.epochMilliseconds - day(1).epochMilliseconds) /
+                        86400000,
+                }),
+            preview: (edit) => ({
+                granted: true,
+                edit,
+                entries: new Map(),
+                refusal: null,
+            }),
+        };
+        const drag = dragSteps('gap', { id: 'B' }, day(2), anchor);
+        aim(drag, day(4));
+        stepToward(drag, core);
+        expect(stepped).toEqual([anchor, anchor]);
+        expect(drag.accepted.edit).toEqual({
+            type: 'gap',
+            ...anchor,
+            gap: Temporal.Duration.from({ days: 3 }),
+        });
+    });
+});

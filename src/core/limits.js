@@ -51,6 +51,18 @@ export function outerAnchors(entry) {
     );
 }
 
+/**
+ * The anchor to `ref` (`{ id, edge }`) in the `list` of the entry's first
+ * start or last end (`edge`), as a `gap` edit names it.
+ */
+export function findAnchor(entry, { edge, list, ref }) {
+    const planned = edge === 'start' ? entry.planned[0] : entry.planned.at(-1);
+    return planned?.[edge][list].find(
+        (limit) =>
+            !isFixed(limit) && limit.ref === ref.id && limit.edge === ref.edge,
+    );
+}
+
 /** An anchor whose gap `shiftByGap` can apply in `state`. */
 export const isUsableGap = ({ gap, gapIn }, state) =>
     isExactDuration(gap) && (!gapIn || state.timeSets.has(gapIn));

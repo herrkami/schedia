@@ -9,7 +9,14 @@ import {
 import { TimeSet } from '../time/time_set.js';
 import { shiftInAvailableTime } from './availability.js';
 import { allowedEdgesOf, timeBetween } from './derived.js';
-import { anchorsOf, describeLimit, isFixed, resolveAnchor } from './limits.js';
+import {
+    anchorsOf,
+    describeLimit,
+    findAnchor,
+    isFixed,
+    resolveAnchor,
+    shiftByGap,
+} from './limits.js';
 import { snap } from './snap.js';
 import {
     isScheduledForward,
@@ -234,11 +241,59 @@ export class Planner {
         return { edit: clamped };
     }
 
-    /** One snap step later (direction 1) or earlier (-1). */
-    step(instant, direction) {
+    /**
+     * One snap step later (direction 1) or earlier (-1); for an `anchor` (a
+     * `gap` edit without its gap) with a gap in a TimeSet, one snap step of
+     * that TimeSet's time, snapped.
+     */
+    step(instant, direction, anchor) {
+        const gapIn = anchor && this.#anchor(anchor)?.limit.gapIn;
+        const shifted =
+            gapIn &&
+            shiftByGap(
+                instant,
+                { gap: this.snapDuration, gapIn },
+                this.state,
+                direction,
+            );
+        if (shifted) return this.snap(shifted);
         const duration =
             direction < 0 ? this.snapDuration.negated() : this.snapDuration;
         return this.snap(addDuration(instant, duration, this.state.timeZone));
+    }
+
+    /**
+     * The gap of `anchor` (a `gap` edit without its gap) that puts the edge
+     * it limits at `instant` with the gap's outer end kept, in the gap's
+     * TimeSet or calendar time; negative past the outer end, undefined when
+     * the anchor or the edge does not resolve.
+     */
+    gapAt(anchor, instant) {
+        const { state } = this;
+        const { entry, limit } = this.#anchor(anchor) ?? {};
+        const edge =
+            limit &&
+            (anchor.edge === 'start'
+                ? scheduledStart(entry)
+                : scheduledEnd(entry));
+        const direction = limit?.side === 'after' ? -1 : 1;
+        const outer = edge && shiftByGap(edge, limit, state, direction);
+        if (!outer) return undefined;
+        const timeSet = limit.gapIn
+            ? state.timeSets.get(limit.gapIn)
+            : TimeSet.always;
+        return nanosecondsToDuration(
+            direction < 0
+                ? measureBetween(timeSet, outer, instant)
+                : measureBetween(timeSet, instant, outer),
+        );
+    }
+
+    /** The entry of `anchor` and the limit it names, undefined for none. */
+    #anchor(anchor) {
+        const entry = this.state.entry(anchor.id);
+        const limit = entry && findAnchor(entry, anchor);
+        return limit && { entry, limit };
     }
 
     /**
@@ -528,12 +583,7 @@ export class Planner {
      * where its gap is zero as `instant`.
      */
     #setGap(entry, { id, edge, list, ref, gap }) {
-        const planned =
-            edge === 'start' ? entry.planned[0] : entry.planned.at(-1);
-        const limit = planned?.[edge][list].find(
-            (each) =>
-                !isFixed(each) && each.ref === ref.id && each.edge === ref.edge,
-        );
+        const limit = findAnchor(entry, { edge, list, ref });
         if (!limit) {
             return reject(
                 'unknown-anchor',

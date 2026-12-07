@@ -399,6 +399,11 @@
         opacity: var(--g-gap-opacity);
     }
 
+    /* Only hover text: a press on them starts nothing. */
+    & .bar-wrapper :is(.gap-bar-group, .slack) {
+        cursor: default;
+    }
+
     & .gap-label {
         fill: var(--g-text-muted);
         font-size: 10px;

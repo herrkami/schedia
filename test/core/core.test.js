@@ -1036,3 +1036,104 @@ describe('Core preview refusal', () => {
         );
     });
 });
+
+describe('Core gap drags', () => {
+    const at = (iso) => Temporal.Instant.from(iso);
+    const days = (n) => Temporal.Duration.from({ days: n });
+    const weekdays = TimeSet.weekly(
+        Object.fromEntries(
+            ['mon', 'tue', 'wed', 'thu', 'fri'].map((day) => [
+                day,
+                [['00:00', '24:00']],
+            ]),
+        ),
+        'UTC',
+    );
+    const afterA = {
+        edge: 'start',
+        list: 'earliest',
+        ref: { id: 'A', edge: 'end' },
+    };
+    const gapped = (startEarliest, more = {}) => ({
+        id: 'G',
+        start: { earliest: startEarliest },
+        effort: '1d',
+        ...more,
+    });
+    const load = (specs, timeSets = new Map()) => {
+        const core = new Core({ now: NOW });
+        core.load({ timeSets, entries: specs.map(entry) });
+        return core;
+    };
+    const gapAt = (core, anchor, iso) =>
+        core.gapAt({ id: 'G', ...anchor }, at(iso));
+
+    test('gapAt is the gap that puts the limited edge there, negative past the anchor', () => {
+        // A ends 03-04; G starts 03-05.
+        const core = load([A, gapped('1d after A.end')]);
+        expect(gapAt(core, afterA, '2026-03-07T00:00Z')).toEqual(days(3));
+        expect(gapAt(core, afterA, '2026-03-04T00:00Z').sign).toBe(0);
+        expect(gapAt(core, afterA, '2026-03-03T00:00Z')).toEqual(days(-1));
+    });
+
+    test('gapAt keeps the outer end of the gap with a placement', () => {
+        const core = load([A, gapped('1d after A.end', { placement: '+1d' })]);
+        expect(startOf(core, 'G')).toBe('2026-03-06T00:00:00Z');
+        expect(gapAt(core, afterA, '2026-03-06T00:00Z')).toEqual(days(1));
+        expect(gapAt(core, afterA, '2026-03-07T00:00Z')).toEqual(days(2));
+    });
+
+    test('gapAt of a before anchor in end.latest counts toward the anchor', () => {
+        const core = load([
+            { id: 'L', start: { earliest: '2026-03-10' }, effort: '1d' },
+            { id: 'G', end: { latest: '1d before L.start' }, effort: '1d' },
+        ]);
+        const beforeL = {
+            edge: 'end',
+            list: 'latest',
+            ref: { id: 'L', edge: 'start' },
+        };
+        expect(gapAt(core, beforeL, '2026-03-07T00:00Z')).toEqual(days(3));
+        expect(gapAt(core, beforeL, '2026-03-11T00:00Z')).toEqual(days(-1));
+    });
+
+    test('a gap in a TimeSet is measured and stepped in it', () => {
+        // A ends Wed 03-04; G starts Thu 03-05.
+        const core = load(
+            [
+                A,
+                gapped({
+                    after: 'A.end',
+                    gap: { duration: '1d', in: 'weekdays' },
+                }),
+            ],
+            new Map([['weekdays', weekdays]]),
+        );
+        const anchor = { id: 'G', ...afterA };
+        expect(gapAt(core, afterA, '2026-03-09T00:00Z')).toEqual(days(3));
+        expect(core.step(at('2026-03-06T00:00Z'), 1, anchor)).toEqual(
+            at('2026-03-07T00:00Z'),
+        );
+        expect(core.step(at('2026-03-07T00:00Z'), 1, anchor)).toEqual(
+            at('2026-03-10T00:00Z'),
+        );
+        expect(core.step(at('2026-03-10T00:00Z'), -1, anchor)).toEqual(
+            at('2026-03-09T00:00Z'),
+        );
+        expect(core.step(at('2026-03-07T00:00Z'), 1)).toEqual(
+            at('2026-03-08T00:00Z'),
+        );
+    });
+
+    test('the preview of a gap edit carries the new planned', () => {
+        const core = load([A, gapped('1d after A.end')]);
+        const preview = core.preview({
+            type: 'gap',
+            id: 'G',
+            ...afterA,
+            gap: days(3),
+        });
+        const [limit] = preview.entries.get('G').planned[0].start.earliest;
+        expect(limit.gap).toEqual(days(3));
+    });
+});

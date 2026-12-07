@@ -49,6 +49,7 @@ describe('gapBars', () => {
         expect(gapBars(entry, state, toX)).toEqual([
             {
                 side: 'start',
+                list: 'earliest',
                 limit,
                 x1: toX(at('2026-03-03T00:00Z')),
                 x2: toX(at('2026-03-04T00:00Z')),
@@ -62,6 +63,7 @@ describe('gapBars', () => {
         expect(gapBars(entry, state, toX)).toEqual([
             {
                 side: 'end',
+                list: 'latest',
                 limit,
                 x1: toX(at('2026-03-05T00:00Z')),
                 x2: toX(at('2026-03-06T00:00Z')),

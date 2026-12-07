@@ -1,6 +1,6 @@
 import { $ } from '../render/svg_utils';
 import { lateLimitEdge } from '../render/slack.js';
-import { isClick } from './drag.js';
+import { HOVER_ONLY, isClick } from './drag.js';
 
 const POPUP_DELAY_MS = 200;
 const HIGHLIGHT_LABEL_DELAY_MS = 300;
@@ -70,6 +70,10 @@ export default class Pointer {
                 const bar = this._bar(wrapper);
                 if (bar) callback(e, bar, wrapper);
             });
+        const onPress = (event, callback) =>
+            on(event, (e, ...args) => {
+                if (!e.target.closest(HOVER_ONLY)) callback(e, ...args);
+            });
 
         on('mouseover', (e, bar) =>
             this.emit('hover', {
@@ -81,7 +85,7 @@ export default class Pointer {
         );
 
         let press = null;
-        on('mousedown', (e) => {
+        onPress('mousedown', (e) => {
             press = { clientX: e.clientX, clientY: e.clientY };
         });
         on('mouseup', (e, bar) => {
@@ -108,8 +112,8 @@ export default class Pointer {
             bar.showDateHighlight(false);
         });
 
-        on('click', (e, bar) => this.emit('click', { entry: bar.entry }));
-        on('dblclick', (e, bar) => this._doubleClick(bar));
+        onPress('click', (e, bar) => this.emit('click', { entry: bar.entry }));
+        onPress('dblclick', (e, bar) => this._doubleClick(bar));
 
         let tappedOnce = false;
         on('touchstart', (e, bar) => {

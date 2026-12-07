@@ -34,7 +34,10 @@ export function dragOffsetPx({ x, drawnX, clamped, rubber }) {
     return rubber ? rubberBand(offset) : 0;
 }
 
-/** What a drag of each type moves, as `Bars#restEdges` names it: the start or end edge, or the progress end. */
+/**
+ * What a drag of each type moves, as `Bars#restEdges` names it: the start or
+ * end edge, or the progress end; a gap drag moves the edge its anchor limits.
+ */
 const DRAGGED_EDGE = {
     move: 'start',
     'resize-left': 'start',
@@ -42,10 +45,13 @@ const DRAGGED_EDGE = {
     progress: 'progress',
 };
 
+/** Presses on these only show their hover text. */
+export const HOVER_ONLY = '.slack, .gap-bar-group';
+
 /** The offsets that show the part a drag of `type` moves `px` away. */
-function edgeOffsets(type, px) {
-    if (type === 'move') return { start: px, end: px };
-    return { [DRAGGED_EDGE[type]]: px };
+function edgeOffsets(type, edge, px) {
+    if (type === 'move' || type === 'gap') return { start: px, end: px };
+    return { [edge]: px };
 }
 
 /** The px of one percent of progress along `scheduled`, gaps left out. */
@@ -61,17 +67,19 @@ function percentPx(viewport, scheduled) {
 /** Groups follow their children; milestones have no duration or progress to drag. */
 export function canDrag(type, entry) {
     if (entry.kind === 'group') return false;
-    return entry.kind !== 'milestone' || type === 'move';
+    return entry.kind !== 'milestone' || type === 'move' || type === 'gap';
 }
 
 /**
  * The request for a drag to `position`, or null for a drag the entry does not
- * allow. `position` is the progress for `progress`, the snapped new end for
+ * allow. `position` is the progress for `progress`, the gap of `anchor` (a
+ * `gap` edit without its gap) for `gap`, the snapped new end for
  * `resize-right` and the snapped new start otherwise.
  */
-export function dragEdit(type, entry, position) {
+export function dragEdit(type, entry, position, anchor) {
     if (!canDrag(type, entry)) return null;
     const { id } = entry;
+    if (type === 'gap') return { type, ...anchor, id, gap: position };
     if (type === 'progress') return { type, id, progress: position };
     if (type === 'move') return { type: 'move', id, from: position };
     if (type === 'resize-left') return { type: 'resize', id, from: position };
@@ -106,13 +114,15 @@ const CAUSELESS = { cause: { instant: null, limit: null } };
  * The stepping of a drag of `type` on `entry` from the snapped `start`:
  * `accepted` is the last step checked fine, with its edit and preview (none
  * at the start), `target` the pointer's snapped position, `refusal` that of
- * the step past `accepted`, while it stands.
+ * the step past `accepted`, while it stands. A gap drag steps the edge that
+ * `anchor` (a `gap` edit without its gap) limits.
  */
-export function dragSteps(type, entry, start) {
+export function dragSteps(type, entry, start, anchor = null) {
     return {
         type,
         entry,
         start,
+        anchor,
         accepted: { position: start, edit: null, preview: null },
         target: start,
         refusal: null,
@@ -127,17 +137,24 @@ export function aim(steps, target) {
 }
 
 /** One `core.step` from `from` toward `target`, not past it. */
-function nextStep(core, from, target) {
+function nextStep(core, from, target, anchor) {
     const direction = Temporal.Instant.compare(target, from);
-    const next = core.step(from, direction);
+    const next = core.step(from, direction, anchor);
     return Temporal.Instant.compare(next, target) === direction ? target : next;
 }
 
+/** The edit of a step to `position`; a gap drag asks the core for the gap there. */
+function stepEdit({ type, entry, anchor }, core, position) {
+    if (type !== 'gap') return dragEdit(type, entry, position);
+    return dragEdit(type, entry, core.gapAt(anchor, position), anchor);
+}
+
 /** The step to `position` and its refusal, null when the preview takes it. */
-function checkStep({ type, entry, start }, core, position) {
-    if (samePosition(position, start))
+function checkStep(steps, core, position) {
+    if (samePosition(position, steps.start))
         return { step: { position, edit: null, preview: null }, refusal: null };
-    const preview = core.preview(dragEdit(type, entry, position));
+    const { type } = steps;
+    const preview = core.preview(stepEdit(steps, core, position));
     const refused =
         !preview.granted ||
         preview.refusal ||
@@ -165,7 +182,12 @@ export function stepToward(
         !samePosition(steps.accepted.position, steps.target)
     ) {
         if (checked++ > 0 && now() >= endMs) return true;
-        const position = nextStep(core, steps.accepted.position, steps.target);
+        const position = nextStep(
+            core,
+            steps.accepted.position,
+            steps.target,
+            steps.anchor,
+        );
         const { step, refusal } = checkStep(steps, core, position);
         if (refusal) steps.refusal = refusal;
         else steps.accepted = step;
@@ -173,8 +195,21 @@ export function stepToward(
     return false;
 }
 
+/** The anchor of a gap handle, as a `gap` edit names it without its gap. */
+function gapAnchor(id, handle) {
+    const ref = handle.getAttribute('data-ref');
+    const dot = ref.lastIndexOf('.');
+    return {
+        id,
+        edge: handle.getAttribute('data-side'),
+        list: handle.getAttribute('data-list'),
+        ref: { id: ref.slice(0, dot), edge: ref.slice(dot + 1) },
+    };
+}
+
 /** The drag type a press on `element` starts. */
 function dragType(element) {
+    if (element.classList.contains('gap')) return 'gap';
     if (element.classList.contains('left')) return 'resize-left';
     if (element.classList.contains('right')) return 'resize-right';
     if (element.classList.contains('progress')) return 'progress';
@@ -208,8 +243,7 @@ export default class Drag {
     /** @param {SVGElement} svg */
     bind(svg) {
         $.on(svg, 'mousedown', '.bar-wrapper, .handle', (e, element) => {
-            // The slack line catches the pointer only for its hover text.
-            if (e.target.closest('.slack')) return;
+            if (e.target.closest(HOVER_ONLY)) return;
             this._start(e, element);
         });
         $.on(svg, 'mouseup', () => this._end());
@@ -238,14 +272,17 @@ export default class Drag {
         if (type === 'move' && (options.readonly || options.readonly_dates))
             return;
         if (!canDrag(type, bar.entry)) return;
-        if (type.startsWith('resize')) element.classList.add('visible');
+        if (type.startsWith('resize') || type === 'gap')
+            element.classList.add('visible');
 
         this.chart.hidePopup();
 
         const { scheduled } = bar.entry;
+        const anchor = type === 'gap' ? gapAnchor(id, element) : null;
+        const edge = anchor?.edge ?? DRAGGED_EDGE[type];
         const feel = this.chart.dragFeel();
         // Grabbed mid-motion, the drag goes on from where the bar is shown.
-        const startX = bars.shownEdges(id)[DRAGGED_EDGE[type]];
+        const startX = bars.shownEdges(id)[edge];
         if (feel.snap === 'magnetic') bars.hold(id);
         else bars.drop(id);
         // Read like the pointer's positions, so a return to the grab point
@@ -253,8 +290,9 @@ export default class Drag {
         const start = this._positionAt({ type, scheduled }, startX);
         document.addEventListener('mousemove', this._onMove);
         this._state = {
-            ...dragSteps(type, bar.entry, start),
+            ...dragSteps(type, bar.entry, start, anchor),
             id,
+            edge,
             scheduled,
             feel,
             pointerX: this._chartX(e.clientX),
@@ -361,11 +399,11 @@ export default class Drag {
             state.type === 'progress' && (x < rest.start || x > rest.end);
         const px = dragOffsetPx({
             x: pastBarEnds ? x : this._magneticX(state, x),
-            drawnX: rest[DRAGGED_EDGE[state.type]],
+            drawnX: rest[state.edge],
             clamped: Boolean(state.refusal) || pastBarEnds,
             rubber: state.feel.rubber,
         });
-        bars.setDragOffset(state.id, edgeOffsets(state.type, px));
+        bars.setDragOffset(state.id, edgeOffsets(state.type, state.edge, px));
     }
 
     /**

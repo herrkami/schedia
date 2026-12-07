@@ -13,7 +13,7 @@ import { shortDuration } from './slack.js';
  * end's `latest` spans `[end, end + gap]`, a gap in a TimeSet the calendar
  * span it covers. None for a zero or unusable gap, other anchors, or groups.
  * @param {(instant: Temporal.Instant) => number} toX
- * @returns {{ side: 'start' | 'end', limit: object, x1: number, x2: number }[]}
+ * @returns {{ side: 'start' | 'end', list: 'earliest' | 'latest', limit: object, x1: number, x2: number }[]}
  */
 export function gapBars(entry, state, toX) {
     if (entry.kind === 'group') return [];
@@ -33,7 +33,7 @@ export function gapBars(entry, state, toX) {
         );
         if (!other) continue;
         const [x1, x2] = [edges[edge], other].map(toX).sort((a, b) => a - b);
-        bars.push({ side: edge, limit, x1, x2 });
+        bars.push({ side: edge, list, limit, x1, x2 });
     }
     return bars;
 }
