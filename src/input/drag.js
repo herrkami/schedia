@@ -306,6 +306,9 @@ export default class Drag {
             scheduled,
             feel,
             pointerX: this._chartX(e.clientX),
+            // The progress handle's range is narrower than the progress fill's.
+            fillPerPointerPx:
+                type === 'progress' ? bars.progressHandleScale(id) : 1,
             startX,
             x: startX,
             // The snap step at a snap point, for the magnetic map.
@@ -336,7 +339,7 @@ export default class Drag {
 
         this.chart.hidePopup();
 
-        state.x = state.startX + dx;
+        state.x = state.startX + dx * state.fillPerPointerPx;
         const position = this._positionAt(state, state.x);
         if (!samePosition(position, state.target)) {
             aim(state, position);

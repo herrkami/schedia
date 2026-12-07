@@ -26,7 +26,7 @@
 - Problem / rejection codes: `before-anchor` becomes `outside-slack` (a placement or gap below zero); new `unknown-anchor`; reuse `non-exact-gap` and `invalid-edit`. `late` problems gain `limit` and `edge`; `conflict` problems gain `limits`.
 - Drags add no limit: a move or resize writes a placement. Accepted consequences (user, 2026-12-07): a fixed earliest start can't be dragged earlier; a `start: { at }` entry can't be moved.
 - Gap edit: `{ type: 'gap', id, edge: 'start' | 'end', list: 'earliest' | 'latest', ref: '<id>.<start|end>', gap }`; the facade accepts `gap` as a spec duration (`'2d'`).
-- Labels and texts (exact): slack labels `1d` on both sides (no sign); bar hover `Content has 1d slack before and 2d slack after.`; arrow hover `Content starts at least 1d after end of Design.` / `Content ends at least 1d before start of Launch.`; gap bar hover: the arrow sentence plus ` Drag its end to change the gap.`
+- Labels and texts (exact): slack labels `1d` on both sides (no sign); bar hover `Content has 1d slack before and 2d slack after.`; arrow hover `Content starts at least 1d after end of Design.` / `Content ends at least 1d before start of Launch.`; gap bar hover: the arrow sentence plus ` Drag its handle to change the gap.`
 - Commits: `<type>: <subject>`, imperative, lowercase, no trailing period, no attribution lines. Never stage `doc/dev/brainstorming_gantt.md`, `doc/dev/data_model.json`, `doc/dev/issues.md`.
 - Every task ends with `pnpm test` and `pnpm lint` green; render or CSS tasks also `pnpm build`. Decisions go in `doc/dev/decisions.md` (Task 11 collects them; tasks add theirs when they settle something the spec leaves open).
 
@@ -210,7 +210,7 @@ Revised 2026-12-07. Reference: `#placementAt`, `#writePlacement`, `#move`, `#res
 **Interfaces:**
 
 - Produces: `gapBars(entry, state, toX) → { side: 'start' | 'end', limit, x1, x2 }[]` for `after` anchors in the first start's `earliest` (`[start − gap, start]`) and `before` anchors in the last end's `latest` (`[end, end + gap]`), gaps with `gapIn` spanning `takeBefore` / `take` of that TimeSet from the edge, none for zero gaps or groups. Bar draws `.gap-bar` rects (same height and corner radius as the bar, a waist of a few px, very faint: `--g-gap-opacity`), a `.gap-label` (`1d`) when it fits, a `<title>` with the gap hover text. They belong to the bar group and move with it (plan 1's shown offsets included).
-- [ ] **Step 1: Write failing tests:** geometry for both sides, a TimeSet gap over a weekend, several gaps on one edge, a milestone (both sides of the diamond), none for `before` in `earliest`; DOM: hover text `Content starts at least 1d after end of Design. Drag its end to change the gap.`
+- [ ] **Step 1: Write failing tests:** geometry for both sides, a TimeSet gap over a weekend, several gaps on one edge, a milestone (both sides of the diamond), none for `before` in `earliest`; DOM: hover text `Content starts at least 1d after end of Design. Drag its handle to change the gap.`
 - [ ] **Step 2–4: Run, implement, run;** `pnpm build`.
 - [ ] **Step 5: Commit** — `feat: draw gaps as faint bars beside their edge`
 

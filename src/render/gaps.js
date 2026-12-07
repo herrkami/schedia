@@ -84,4 +84,4 @@ export function limitHint(entry, side, limit, timeZone, nameOf) {
 }
 
 export const gapHint = (...args) =>
-    `${limitHint(...args)} Drag its end to change the gap.`;
+    `${limitHint(...args)} Drag its handle to change the gap.`;

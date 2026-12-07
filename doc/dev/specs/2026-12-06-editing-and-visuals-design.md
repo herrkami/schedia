@@ -100,7 +100,7 @@ Decided with mockups (`.superpowers/brainstorm/`, screens `gaps-v3.html` and ear
 ### Hover texts
 
 - Arrow: the limit by entry names, e.g. `Content starts at least 1d after end of Design.` / `Content ends at least 1d before start of Launch.`
-- Gap bar: the same sentence plus `Drag its end to change the gap.`
+- Gap bar: the same sentence plus `Drag its handle to change the gap.`
 - Uses `describeLimit` and entry names, as the late mark does.
 
 ## Editing

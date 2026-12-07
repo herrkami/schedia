@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { mountGantt } from '../render/dom.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { progressEnd } from '../../src/render/progress.js';
-import { ZERO_GAP_KNOB_OFFSET } from '../../src/render/bar.js';
+import {
+    PROGRESS_HANDLE_INSET,
+    ZERO_GAP_HANDLE_OFFSET,
+} from '../../src/render/bar.js';
 
 const stateSpec = {
     timeZone: 'UTC',
@@ -154,7 +157,13 @@ describe('drag feel', () => {
             frames = frames.filter((frame) => frame.id !== id);
         });
     });
-    afterEach(() => vi.unstubAllGlobals());
+    // Step checks never run out of their frame's budget, however slow the
+    // machine: a move checks all its steps at once.
+    beforeEach(() => vi.spyOn(performance, 'now').mockReturnValue(0));
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+    });
 
     function runFrames(count = 100) {
         for (let i = 1; i <= count && frames.length; i++)
@@ -615,12 +624,13 @@ describe('drag feel', () => {
                 },
             ],
         };
-        const { handle, progress, xOf, press, moveTo } = mountChain({}, spec);
-        press(handle('P', 'progress'), progress('P').getEndX());
+        const { handle, xOf, press, moveTo } = mountChain({}, spec);
+        const progressX = () => +handle('P', 'progress').getAttribute('cx');
+        press(handle('P', 'progress'), progressX());
         // Inside the weekend gap, which starts at 65.28 %.
         const pointer = xOf(Temporal.Instant.from('2026-03-08T12:00Z'));
         moveTo(pointer);
-        expect(Math.abs(progress('P').getEndX() - pointer)).toBeLessThan(1);
+        expect(Math.abs(progressX() - pointer)).toBeLessThan(1);
     });
 
     test('a resize-right drag widens the bar continuously', () => {
@@ -647,6 +657,61 @@ describe('drag feel', () => {
         }
         for (let i = 1; i < ends.length; i++)
             expect(ends[i]).toBeGreaterThan(ends[i - 1]);
+    });
+
+    describe('progress handle', () => {
+        const ends = {
+            timeZone: 'UTC',
+            entries: [0, 100].map((progress) => ({
+                id: `P${progress}`,
+                start: { earliest: '2026-03-02' },
+                effort: '3d',
+                progress,
+            })),
+        };
+        const box = (element) => {
+            if (element.tagName === 'circle') {
+                const [cx, r] = ['cx', 'r'].map(
+                    (a) => +element.getAttribute(a),
+                );
+                return [cx - r, cx + r];
+            }
+            const x = +element.getAttribute('x');
+            return [x, x + +element.getAttribute('width')];
+        };
+        const overlap = ([a1, a2], [b1, b2]) => a1 < b2 && b1 < a2;
+
+        test('at 0 % and 100 % it stays clear of the resize handles', () => {
+            const { handle } = mountChain({}, ends);
+            for (const id of ['P0', 'P100']) {
+                const progress = box(handle(id, 'progress'));
+                for (const side of ['left', 'right'])
+                    expect(overlap(progress, box(handle(id, side)))).toBe(
+                        false,
+                    );
+            }
+        });
+
+        test('a drag across its range gives 0 % and 100 %', () => {
+            const { gantt, bar, handle, press, moveTo, release } = mountChain({
+                drag_snap: 'step',
+            });
+            const x = bar('A').getX();
+            const end = x + bar('A').getWidth();
+            const progressOf = () => gantt.core.state.entry('A').progress;
+            const dragTo = (to) => {
+                const grab = +handle('A', 'progress').getAttribute('cx');
+                press(handle('A', 'progress'), grab);
+                moveTo(to);
+                release(to);
+            };
+            dragTo(x + PROGRESS_HANDLE_INSET);
+            expect(progressOf()).toBe(0);
+            dragTo(end - PROGRESS_HANDLE_INSET);
+            expect(progressOf()).toBe(100);
+            dragTo(x);
+            expect(progressOf()).toBe(0);
+        });
     });
 
     describe('gap handles', () => {
@@ -773,7 +838,7 @@ describe('drag feel', () => {
             expect(middle(handle('A', 'left'))).toBeCloseTo(bar('A').getX());
         });
 
-        test('a gap dragged to zero keeps a knob that grows it again', () => {
+        test('a gap dragged to zero keeps its handle, which grows it again', () => {
             const chart = mountGaps();
             const { wrapper, bar, gapHandle, gapBar, day, requests } = chart;
             const b = bar('B').getX();
@@ -782,21 +847,53 @@ describe('drag feel', () => {
             chart.release(b - 2 * day);
             expect(requests.mock.calls[0][0].gap.sign).toBe(0);
             expect(gapBar('B')).toBe(null);
-            const knob = gapHandle('B');
-            const zeroX = bar('B').getX();
-            expect(+knob.getAttribute('cx')).toBeCloseTo(
-                zeroX - ZERO_GAP_KNOB_OFFSET,
-            );
+            const zeroGap = gapHandle('B');
+            const x = middle(zeroGap);
+            expect(x).toBeCloseTo(bar('B').getX() - ZERO_GAP_HANDLE_OFFSET);
 
             requests.mockClear();
-            chart.press(knob, +knob.getAttribute('cx'));
-            chart.moveTo(+knob.getAttribute('cx') + 2 * day);
-            chart.release(+knob.getAttribute('cx') + 2 * day);
+            chart.press(zeroGap, x);
+            chart.moveTo(x + 2 * day);
+            chart.release(x + 2 * day);
             expect(requests).toHaveBeenCalledTimes(1);
             expect(requests.mock.calls[0][0].gap).toEqual(days(2));
             expect(
                 wrapper.querySelector('.bar-wrapper[data-id="B"] .gap-bar'),
             ).not.toBe(null);
+        });
+
+        test('gap handles look like resize handles and lie above the arrows and gap bars', () => {
+            const chart = mountGaps();
+            const { gantt, bar, handle, gapHandle, gapBar, day } = chart;
+            const b = bar('B').getX();
+            chart.press(gapHandle('B'), b);
+            chart.moveTo(b - 2 * day);
+            chart.release(b - 2 * day);
+            const resize = handle('A', 'right');
+            const fromBarTop = (element, id) =>
+                +element.getAttribute('y') - bar(id).getY();
+            for (const [gap, id] of [
+                [gapHandle('B'), 'B'],
+                [gapHandle('F'), 'F'],
+            ]) {
+                expect(gap.tagName).toBe('rect');
+                expect(gap.classList.contains('handle')).toBe(true);
+                for (const name of ['width', 'height', 'rx'])
+                    expect(gap.getAttribute(name)).toBe(
+                        resize.getAttribute(name),
+                    );
+                expect(fromBarTop(gap, id)).toBeCloseTo(
+                    fromBarTop(resize, 'A'),
+                );
+            }
+            const { layers } = gantt.chart;
+            const follows = (a, b) =>
+                Boolean(
+                    b.compareDocumentPosition(a) &
+                    Node.DOCUMENT_POSITION_FOLLOWING,
+                );
+            expect(follows(gapHandle('F'), layers.arrow)).toBe(true);
+            expect(follows(gapHandle('F'), gapBar('F'))).toBe(true);
         });
 
         test('no gap handles on a read-only chart', () => {
@@ -813,13 +910,6 @@ describe('drag feel', () => {
             expect(bar('B').getX()).toBeCloseTo(b + 2 * day);
             // The gap's outer end stays at A's end.
             expect(gapBar('B').getX()).toBeCloseTo(xOf(instant('2026-03-05')));
-            const slackAfter = chart.wrapper.querySelector(
-                '.bar-wrapper[data-id="B"] .slack.after .slack-line',
-            );
-            expect(+slackAfter.getAttribute('x1')).toBeCloseTo(
-                bar('B').getX() + bar('B').getWidth(),
-            );
-
             chart.release(b + 2 * day);
             expect(requests).toHaveBeenCalledTimes(1);
             expect(requests.mock.calls[0][0]).toEqual({
@@ -831,6 +921,22 @@ describe('drag feel', () => {
                 gap: days(3),
             });
             expect(chart.startOf('B')).toEqual(instant('2026-03-08'));
+        });
+
+        test('slack lines hide while a drag previews them and return after', () => {
+            const chart = mountGaps();
+            const { wrapper, bar, gapHandle, day } = chart;
+            const slackOf = (id) =>
+                wrapper.querySelectorAll(
+                    `.bar-wrapper[data-id="${id}"] .slack`,
+                );
+            expect(slackOf('B').length).toBeGreaterThan(0);
+            const b = bar('B').getX();
+            chart.press(gapHandle('B'), b);
+            chart.moveTo(b + 2 * day);
+            expect(slackOf('B').length).toBe(0);
+            chart.release(b + 2 * day);
+            expect(slackOf('B').length).toBeGreaterThan(0);
         });
 
         test('toward the anchor the drag stops at gap zero with the cause line', () => {

@@ -66,8 +66,7 @@ export default class Bars {
                 bar.drawShown();
                 continue;
             }
-            bar.entry = entry;
-            bar.reposition();
+            bar.showPreview(null);
         }
     }
 
@@ -84,6 +83,11 @@ export default class Bars {
     /** The start and end edges and the progress end of the bar of `id` as shown, as in `Bar#shownEdges`. */
     shownEdges(id) {
         return this.get(id)?.shownEdges();
+    }
+
+    /** As `Bar#progressHandleScale` for the bar of `id`. */
+    progressHandleScale(id) {
+        return this.get(id)?.progressHandleScale() ?? 1;
     }
 
     /** Stops the motion of the bar of `id` and holds it where it is shown. */

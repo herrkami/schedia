@@ -197,11 +197,11 @@ describe('gapHint', () => {
 
     test('names the limit and tells how to change the gap', () => {
         expect(gapHint(entry, 'start', anchor(), 'UTC', nameOf)).toBe(
-            'Content starts at least 1d after end of Design. Drag its end to change the gap.',
+            'Content starts at least 1d after end of Design. Drag its handle to change the gap.',
         );
         const limit = anchor({ ref: 'L', edge: 'start', side: 'before' });
         expect(gapHint(entry, 'end', limit, 'UTC', nameOf)).toBe(
-            'Content ends at least 1d before start of Launch. Drag its end to change the gap.',
+            'Content ends at least 1d before start of Launch. Drag its handle to change the gap.',
         );
     });
 });

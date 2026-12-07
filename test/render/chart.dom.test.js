@@ -811,9 +811,10 @@ describe('dragging previews', () => {
         const handle = wrapper.querySelector(
             '.bar-wrapper[data-id="T"] .handle.progress',
         );
+        // Half-way along the handle's range is the bar's middle.
         const release = drag(
             handle,
-            xOf('2026-03-02T00:00'),
+            +handle.getAttribute('cx'),
             xOf('2026-03-04T00:00'),
         );
 
@@ -1053,7 +1054,7 @@ describe('gap bars', () => {
         expect(
             barsOf(wrapper, 'C').querySelector('.gap-bars title').textContent,
         ).toBe(
-            'Content starts at least 1d after end of Design. Drag its end to change the gap.',
+            'Content starts at least 1d after end of Design. Drag its handle to change the gap.',
         );
     });
 
