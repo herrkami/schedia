@@ -781,9 +781,9 @@ A `move` writes the placement that puts the entry at the new start and keeps eve
 `Core#preview` adds `refusal: { cause: { instant, limit } } | null` (drag-stops spec, "New problem", "Cause"). Points the spec leaves open:
 
 - Problems are compared by identity: a `late` by its limit object, edge and ids, a `conflict` by its ids and limit objects as sets (cycle order may differ). Why: the preview's State copy shares the limit objects, and a keyed lookup keeps the per-preview cost at one pass over the preview's problems. Kept problems are indexed once per `load`, granted `request` and `setNow`.
-- A conflict's limit "on the dragged entry" is one the dragged entry holds.
-- The cause instant of a new problem is its limit resolved against the preview's scheduled edges.
+- A conflict's limit "on the dragged entry" is one of the dragged entry's own limits.
+- The cause instant is the cause limit resolved against the preview's scheduled edges.
 - The dragged edge counts as landed elsewhere only when available time lies between it and the asked instant (elapsed time for a milestone). Why: an edge asked in unavailable time (a weekend) lands at the next available instant; comparing instants would refuse every step onto a weekend.
-- Without a limit to name (a rejection without `limit`, a missing earliest allowed start, no own end `latest` limit), the cause's `limit` is null and its `instant` is where the edge landed, null for a rejection without `instant`. The `outside-slack` rejection carries `instant`, the allowed edge its placement counts from.
-- A `+` move giving way to a dependent's `latest` limit lands earlier with no own end `latest` limit: refused with a null limit (the dependent would not be late, so no problem names it).
+- A dragged edge landed elsewhere names the limit that set where it landed, from the preview's window: landed later, the earliest cause of that edge; landed earlier, the latest cause of the end (a `+` placement gives way to the window's latest end). A cause carried from another entry's edge (`{ id, edge }`) is followed to its limit, so a move giving way to a dependent's `latest` limit names that limit, not the entry's own end `latest`. Rejected: the entry's earliest-resolving own end `latest` limit (names the wrong limit when a dependent's limit is tighter).
+- Without a limit to name (a rejection without `limit`, a window side without a cause), the cause's `limit` is null and its `instant` is where the edge landed, null for a rejection without `instant`. The `outside-slack` rejection carries `instant`, the allowed edge its placement counts from.
 - `Core#problems` exposes the kept problems (read-only getter).

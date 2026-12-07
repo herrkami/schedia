@@ -1,5 +1,4 @@
-import { Temporal } from '../time/temporal_utils.js';
-import { allowedEdgesOf, timeBetween } from './derived.js';
+import { timeBetween } from './derived.js';
 import { scheduledInstant } from './limits.js';
 import { plannedSpan } from './scheduled.js';
 
@@ -39,7 +38,7 @@ function isKept(problem, kept) {
     );
 }
 
-const isHeldBy = (entry, limit) =>
+const isLimitOf = (entry, limit) =>
     entry.planned.some(({ start, end }) =>
         [start, end].some(
             ({ earliest, latest }) =>
@@ -51,30 +50,35 @@ const isHeldBy = (entry, limit) =>
 function newProblemLimit(problem, entry) {
     if (problem.code === 'late') return problem.limit;
     return (
-        problem.limits.find((limit) => entry && isHeldBy(entry, limit)) ??
+        problem.limits.find((limit) => entry && isLimitOf(entry, limit)) ??
         problem.limits[0]
     );
 }
 
-/** The earliest-resolving end `latest` limit of `entry`, with its instant. */
-function earliestEndLatest(state, entry) {
-    let first = null;
-    for (const planned of entry.planned)
-        for (const limit of planned.end.latest) {
-            const instant = scheduledInstant(limit, state);
-            if (
-                instant &&
-                (!first || Temporal.Instant.compare(instant, first.instant) < 0)
-            )
-                first = { instant, limit };
-        }
-    return first;
+/**
+ * The limit behind a window side's cause, following causes carried from
+ * other entries' edges (`{ id, edge }`) to the limit that set them; null
+ * without one.
+ */
+function windowCauseLimit(state, entry, edge, side) {
+    const seen = new Set();
+    let cause = entry.window?.[edge][`${side}Cause`];
+    while (cause && !cause.limit) {
+        const key = `${cause.id}.${cause.edge}`;
+        if (seen.has(key)) return null;
+        seen.add(key);
+        cause = state.entry(cause.id)?.window?.[cause.edge][`${side}Cause`];
+    }
+    return cause?.limit ?? null;
 }
 
 /**
  * The refusal of a dragged edge (move: start; resize: the given edges) that
  * landed elsewhere than asked, compared in available time (elapsed time for
- * a milestone), so an edge asked in unavailable time lands where asked.
+ * a milestone), so an edge asked in unavailable time lands where asked. The
+ * cause is the limit that set where it landed: the window's earliest cause
+ * of that edge when it landed later, the window's latest end cause when it
+ * landed earlier (a `+` placement gives way to the latest end).
  */
 function edgeRefusal(state, edit, entry) {
     const span = entry.planned[0] && plannedSpan(entry, entry.planned[0].id);
@@ -83,14 +87,13 @@ function edgeRefusal(state, edit, entry) {
     for (const edge of ['start', 'end']) {
         if (!asked[edge]) continue;
         const shift = timeBetween(state, entry, asked[edge], span[edge]).sign;
-        if (shift > 0) {
-            const allowed = allowedEdgesOf(state, entry)?.earliestAllowedStart;
-            return causeOf(allowed?.instant ?? span[edge], allowed?.limit);
-        }
-        if (shift < 0) {
-            const latest = earliestEndLatest(state, entry);
-            return causeOf(latest?.instant ?? span[edge], latest?.limit);
-        }
+        if (shift === 0) continue;
+        const limit =
+            shift > 0
+                ? windowCauseLimit(state, entry, edge, 'earliest')
+                : windowCauseLimit(state, entry, 'end', 'latest');
+        const instant = limit && scheduledInstant(limit, state);
+        return causeOf(instant ?? span[edge], limit);
     }
     return null;
 }

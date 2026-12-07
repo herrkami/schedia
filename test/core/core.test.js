@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { Core } from '../../src/core/index.js';
+import { keptProblems, refusalOf } from '../../src/core/refusal.js';
 import { formatState, parseEntry, parseState } from '../../src/spec/index.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { TimeSet } from '../../src/time/time_set.js';
@@ -805,6 +806,15 @@ describe('Core preview refusal', () => {
     const at = (iso) => Temporal.Instant.from(iso);
     const move = (id, iso) => ({ type: 'move', id, from: at(iso) });
     const resizeEnd = (id, iso) => ({ type: 'resize', id, end: at(iso) });
+    const weekdays = TimeSet.weekly(
+        Object.fromEntries(
+            ['mon', 'tue', 'wed', 'thu', 'fri'].map((day) => [
+                day,
+                [['00:00', '24:00']],
+            ]),
+        ),
+        'UTC',
+    );
     const dependentEndingBy = (latest) => ({
         id: 'B',
         start: { earliest: 'A.end' },
@@ -827,14 +837,107 @@ describe('Core preview refusal', () => {
         ).toBeNull();
     });
 
-    test('a move giving way to a dependent is refused without a limit', () => {
+    test('a move giving way to a dependent is refused with its limit', () => {
         const { core } = setup([A, dependentEndingBy('2026-03-06')]);
         const preview = core.preview(move('A', '2026-03-04T00:00Z'));
         expect(preview.entries.get('A').scheduled[0].start).toEqual(
             at('2026-03-03T00:00Z'),
         );
         expect(preview.refusal).toEqual({
-            cause: { instant: at('2026-03-03T00:00Z'), limit: null },
+            cause: {
+                instant: at('2026-03-06T00:00Z'),
+                limit: core.state.entry('B').planned[0].end.latest[0],
+            },
+        });
+    });
+
+    test('giving way names the dependent limit before its own', () => {
+        const { core } = setup([
+            { ...A, end: { latest: '2026-03-10' } },
+            dependentEndingBy('2026-03-07'),
+        ]);
+        const preview = core.preview(move('A', '2026-03-05T00:00Z'));
+        expect(preview.entries.get('A').scheduled[0].start).toEqual(
+            at('2026-03-04T00:00Z'),
+        );
+        expect(preview.refusal).toEqual({
+            cause: {
+                instant: at('2026-03-07T00:00Z'),
+                limit: core.state.entry('B').planned[0].end.latest[0],
+            },
+        });
+    });
+
+    test('an edge that landed later is refused with the earliest cause', () => {
+        // The State as a preview of B asked before A's end.
+        const { core } = setup();
+        const refusal = refusalOf(
+            core.state,
+            move('B', '2026-03-02T00:00Z'),
+            core.problems,
+            keptProblems(core.problems),
+        );
+        expect(refusal).toEqual({
+            cause: {
+                instant: at('2026-03-04T00:00Z'),
+                limit: core.state.entry('B').planned[0].start.earliest[1],
+            },
+        });
+    });
+
+    test('a move asked in unavailable time is not refused', () => {
+        const core = new Core({ now: NOW });
+        core.load({ availability: weekdays, entries: [entry(A)] });
+        // Saturday 03-07 lands on Monday 03-09.
+        const preview = core.preview(move('A', '2026-03-07T00:00Z'));
+        expect(preview.entries.get('A').scheduled[0].start).toEqual(
+            at('2026-03-09T00:00Z'),
+        );
+        expect(preview.refusal).toBeNull();
+    });
+
+    test('a new conflict is refused with its limit on the dragged entry', () => {
+        const { core } = setup([
+            A,
+            {
+                id: 'D',
+                start: { earliest: 'A.end' },
+                end: { latest: '3d after A.end' },
+                effort: '3d',
+            },
+        ]);
+        expect(core.problems).toEqual([]);
+        const preview = core.preview(resizeEnd('D', '2026-03-09T00:00Z'));
+        const [endLatest] = core.state.entry('D').planned[0].end.latest;
+        expect(preview.refusal).toEqual({
+            cause: { instant: at('2026-03-07T00:00Z'), limit: endLatest },
+        });
+    });
+
+    test('a new conflict names its first limit on the dragged entry, else its first', () => {
+        const C = { id: 'C', start: { earliest: '2026-03-01' }, effort: '1d' };
+        const { core } = setup([A, B, C]);
+        const [onA] = core.state.entry('A').planned[0].start.earliest;
+        const onB = core.state.entry('B').planned[0].start.earliest[1];
+        const conflict = {
+            code: 'conflict',
+            ids: ['A', 'B'],
+            limits: [onA, onB],
+        };
+        const causeFor = (id) =>
+            refusalOf(
+                core.state,
+                { type: 'progress', id, progress: 1 },
+                [conflict],
+                keptProblems([]),
+            ).cause;
+        expect(causeFor('B')).toEqual({
+            instant: at('2026-03-04T00:00Z'),
+            limit: onB,
+        });
+        expect(causeFor('C')).toEqual({
+            instant: at('2026-03-02T00:00Z'),
+            limit: onA,
         });
     });
 
