@@ -7,7 +7,7 @@ import {
     shiftInAvailableTime,
     slackOf,
 } from '../core/index.js';
-import { gapBars, gapEnds, gapHint, gapLabel } from './gaps.js';
+import { gapBars, gapEnds, gapHint, gapLabel, outsideShape } from './gaps.js';
 import { progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
 import {
@@ -29,8 +29,10 @@ const SLACK_TICK_HALF_HEIGHT = 4;
 const LATE_LIMIT_REACH = 8;
 // Vertical space between the bar's edge and a gap bar's, each side.
 const GAP_BAR_WAIST = 2;
-// Resize handles lie inside the bar's edges, gap handles outside.
 const HANDLE_WIDTH = 3;
+// Px from a zero gap's edge, outside the shape, to the centre of its knob.
+export const ZERO_GAP_KNOB_OFFSET = 10;
+const ZERO_GAP_KNOB_RADIUS = 4;
 export const LABEL_GAP = 3;
 
 /**
@@ -327,8 +329,9 @@ export default class Bar {
 
     /**
      * Draws each gap of the entry as a faint bar beside the edge it limits,
-     * in a group per bar that follows that edge's shown offset, with a
-     * `.handle.gap` between gap bar and bar.
+     * outside the bar's shape, in a group per bar that follows that edge's
+     * shown offset, with a `.handle.gap` at its middle; a zero gap draws no
+     * bar, only its handle as a knob outside the edge.
      */
     drawGapBars() {
         const { entry } = this;
@@ -340,6 +343,7 @@ export default class Bar {
         const nameOf = entryNames(state);
         const toX = (instant) => this.chart.viewport.dateToX(instant);
         const { y, height } = this.barRect();
+        const shape = shapeBox(entry.kind, this.barRect());
         const cornerRadius = this.$bar.getAttribute('rx');
         if (!this.$gapBars?.isConnected) {
             this.$gapBars = createSVG('g', {
@@ -348,22 +352,20 @@ export default class Bar {
             });
         }
         this.$gapBars.replaceChildren();
-        for (const { side, list, limit, x1, x2 } of gapBars(
-            entry,
-            state,
-            toX,
-        )) {
+        for (const gap of gapBars(entry, state, toX)) {
+            const { side, limit } = gap;
+            const { x1, x2 } = outsideShape(gap, shape);
+            const hint = gapHint(entry, side, limit, timeZone, nameOf);
+            const handle = this.drawGapHandle(gap, x1, x2, hint);
+            if (x2 <= x1) {
+                this.gapBarGroups.push({ side, group: null, handle });
+                continue;
+            }
             const group = createSVG('g', {
                 class: 'gap-bar-group',
                 append_to: this.$gapBars,
             });
-            createSVG('title', { append_to: group }).textContent = gapHint(
-                entry,
-                side,
-                limit,
-                timeZone,
-                nameOf,
-            );
+            createSVG('title', { append_to: group }).textContent = hint;
             const rect = createSVG('rect', {
                 x: x1,
                 y: y + GAP_BAR_WAIST,
@@ -383,17 +385,17 @@ export default class Bar {
             });
             label.textContent = gapLabel(limit);
             if (label.getBBox().width > x2 - x1) label.remove();
-            const handle = this.drawGapHandle(side, list, limit);
             this.gapBarGroups.push({ side, group, handle });
         }
     }
 
     /**
-     * The `.handle.gap` of the gap of `limit` in `list` on `side`, just outside the
-     * drawn shape, naming the anchor for a `gap` edit; none while dates are
+     * The `.handle.gap` of a gap drawn over `[x1, x2]`, naming its anchor
+     * for a `gap` edit: at the middle of the gap bar, or for an empty one a
+     * knob `ZERO_GAP_KNOB_OFFSET` px outside it; none while dates are
      * read-only.
      */
-    drawGapHandle(side, list, limit) {
+    drawGapHandle({ side, list, limit }, x1, x2, hint) {
         const { options } = this.chart;
         if (options.readonly || options.readonly_dates) return null;
         if (!this.$gapHandles?.isConnected) {
@@ -402,28 +404,44 @@ export default class Bar {
                 append_to: this.handle_group,
             });
         }
-        const box = shapeBox(this.entry.kind, this.barRect());
         const height = this.getHeight();
-        return createSVG('rect', {
-            x: side === 'start' ? box.x - HANDLE_WIDTH : box.x + box.width,
-            y: this.getY() + height / 4,
-            width: HANDLE_WIDTH,
-            height: height / 2,
-            rx: 2,
-            ry: 2,
+        const attributes = {
             class: 'handle gap',
             'data-side': side,
             'data-list': list,
             'data-ref': `${limit.ref}.${limit.edge}`,
             append_to: this.$gapHandles,
-        });
+        };
+        const handle =
+            x2 > x1
+                ? createSVG('rect', {
+                      x: (x1 + x2) / 2 - HANDLE_WIDTH / 2,
+                      y: this.getY() + height / 4,
+                      width: HANDLE_WIDTH,
+                      height: height / 2,
+                      rx: 2,
+                      ry: 2,
+                      ...attributes,
+                  })
+                : createSVG('circle', {
+                      cx:
+                          side === 'start'
+                              ? x1 - ZERO_GAP_KNOB_OFFSET
+                              : x2 + ZERO_GAP_KNOB_OFFSET,
+                      cy: this.getY() + height / 2,
+                      r: ZERO_GAP_KNOB_RADIUS,
+                      ...attributes,
+                  });
+        handle.classList.toggle('knob', x2 <= x1);
+        createSVG('title', { append_to: handle }).textContent = hint;
+        return handle;
     }
 
     /** Moves each gap bar and its handle with the shown offset of the edge it limits. */
     updateGapBars() {
         for (const { side, group, handle } of this.gapBarGroups ?? []) {
             const transform = `translate(${this.shownOffset[side]} 0)`;
-            group.setAttribute('transform', transform);
+            group?.setAttribute('transform', transform);
             handle?.setAttribute('transform', transform);
         }
     }
@@ -792,7 +810,7 @@ export default class Bar {
             // Right handle
             this.handles.push(
                 createSVG('rect', {
-                    x: this.$bar.getEndX() - HANDLE_WIDTH,
+                    x: this.$bar.getEndX() - HANDLE_WIDTH / 2,
                     y: this.$bar.getY() + height / 4,
                     width: HANDLE_WIDTH,
                     height: height / 2,
@@ -806,7 +824,7 @@ export default class Bar {
             // Left handle
             this.handles.push(
                 createSVG('rect', {
-                    x: this.$bar.getX(),
+                    x: this.$bar.getX() - HANDLE_WIDTH / 2,
                     y: this.$bar.getY() + height / 4,
                     width: HANDLE_WIDTH,
                     height: height / 2,
@@ -1077,10 +1095,13 @@ export default class Bar {
         const progressHandle = this.group.querySelector('.handle.progress');
 
         if (leftHandle) {
-            leftHandle.setAttribute('x', this.$bar.getX());
+            leftHandle.setAttribute('x', this.$bar.getX() - HANDLE_WIDTH / 2);
         }
         if (rightHandle) {
-            rightHandle.setAttribute('x', this.$bar.getEndX() - HANDLE_WIDTH);
+            rightHandle.setAttribute(
+                'x',
+                this.$bar.getEndX() - HANDLE_WIDTH / 2,
+            );
         }
         if (progressHandle) {
             progressHandle.setAttribute('cx', this.$bar_progress.getEndX());

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { gapBars, gapHint } from '../../src/render/gaps.js';
+import { gapBars, gapHint, outsideShape } from '../../src/render/gaps.js';
 import { State } from '../../src/core/state.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { TimeSet } from '../../src/time/time_set.js';
@@ -133,12 +133,20 @@ describe('gapBars', () => {
         ]);
     });
 
-    test('draws none for the other lists and sides, zero gaps, inner edges, groups and unknown TimeSets', () => {
-        const zero = anchor({ gap: Temporal.Duration.from('PT0S') });
+    test('a zero gap spans nothing at its edge, so its handle stays', () => {
+        const limit = anchor({ gap: Temporal.Duration.from('PT0S') });
+        const entry = entryWith({ start: edge([limit]) });
+        const start = toX(at('2026-03-04T00:00Z'));
+        expect(gapBars(entry, state, toX)).toEqual([
+            { side: 'start', list: 'earliest', limit, x1: start, x2: start },
+        ]);
+    });
+
+    test('draws none for the other lists and sides, inner edges, groups and unknown TimeSets', () => {
         const before = anchor({ side: 'before' });
         const unknown = anchor({ gapIn: 'nowhere' });
         const entry = entryWith({
-            start: edge([before, zero, unknown], [anchor()]),
+            start: edge([before, unknown], [anchor()]),
             end: edge([anchor()], [anchor()]),
         });
         expect(gapBars(entry, state, toX)).toEqual([]);
@@ -158,6 +166,28 @@ describe('gapBars', () => {
         const entry = entryWith({ start: edge([anchor()]) });
         entry.scheduled = [];
         expect(gapBars(entry, state, toX)).toEqual([]);
+    });
+});
+
+describe('outsideShape', () => {
+    const box = { x: 100, width: 20 };
+
+    test('ends a start gap at the left of the shape, starts an end gap at its right', () => {
+        expect(outsideShape({ side: 'start', x1: 60, x2: 110 }, box)).toEqual({
+            x1: 60,
+            x2: 100,
+        });
+        expect(outsideShape({ side: 'end', x1: 110, x2: 160 }, box)).toEqual({
+            x1: 120,
+            x2: 160,
+        });
+    });
+
+    test('a gap shorter than the shape shrinks to its edge', () => {
+        expect(outsideShape({ side: 'start', x1: 105, x2: 110 }, box)).toEqual({
+            x1: 100,
+            x2: 100,
+        });
     });
 });
 

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { mountGantt } from '../render/dom.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { progressEnd } from '../../src/render/progress.js';
+import { ZERO_GAP_KNOB_OFFSET } from '../../src/render/bar.js';
 
 const stateSpec = {
     timeZone: 'UTC',
@@ -689,6 +690,12 @@ describe('drag feel', () => {
                     start: { earliest: ['1d after A.end', '2026-03-10'] },
                     effort: '1d',
                 },
+                {
+                    id: 'N',
+                    name: 'N',
+                    kind: 'milestone',
+                    end: { latest: '1d before L.start' },
+                },
             ],
         };
         const instant = (iso) => Temporal.Instant.from(`${iso}T00:00Z`);
@@ -720,6 +727,76 @@ describe('drag feel', () => {
             expect(attributes('B')).toEqual(['start', 'earliest', 'A.end']);
             expect(attributes('E')).toEqual(['end', 'latest', 'L.start']);
             expect(gapHandle('A')).toBe(null);
+        });
+
+        const right = (element) =>
+            +element.getAttribute('x') + +element.getAttribute('width');
+        const middle = (element) =>
+            +element.getAttribute('x') + +element.getAttribute('width') / 2;
+
+        test("a milestone's gap bars and handles stay off its diamond", () => {
+            const { bar, gapHandle, gapBar } = mountGaps();
+            for (const id of ['M', 'N']) {
+                const diamond = bar(id);
+                const center = middle(diamond);
+                const tip = (+diamond.getAttribute('width') * Math.SQRT2) / 2;
+                const [left, rightTip] = [center - tip, center + tip];
+                const outside = (x1, x2) =>
+                    x2 <= left + 1e-6 || x1 >= rightTip - 1e-6;
+                const gap = gapBar(id);
+                expect(outside(+gap.getAttribute('x'), right(gap))).toBe(true);
+                const handle = gapHandle(id);
+                expect(outside(+handle.getAttribute('x'), right(handle))).toBe(
+                    true,
+                );
+            }
+        });
+
+        test('the gap handle sits at the middle of its gap bar, also while dragging', () => {
+            const chart = mountGaps();
+            const { bar, gapHandle, gapBar, day } = chart;
+            expect(middle(gapHandle('B'))).toBeCloseTo(middle(gapBar('B')));
+            const b = bar('B').getX();
+            chart.press(gapHandle('B'), b);
+            chart.moveTo(b + 2 * day);
+            expect(middle(gapHandle('B'))).toBeCloseTo(middle(gapBar('B')));
+            expect(+gapBar('B').getAttribute('width')).toBeCloseTo(3 * day);
+        });
+
+        test('resize handles stay centred on the edges after an update', () => {
+            const chart = mountGaps();
+            const { bar, handle, day } = chart;
+            const end = right(bar('A'));
+            chart.press(handle('A', 'right'), end);
+            chart.moveTo(end + day);
+            expect(middle(handle('A', 'right'))).toBeCloseTo(right(bar('A')));
+            expect(middle(handle('A', 'left'))).toBeCloseTo(bar('A').getX());
+        });
+
+        test('a gap dragged to zero keeps a knob that grows it again', () => {
+            const chart = mountGaps();
+            const { wrapper, bar, gapHandle, gapBar, day, requests } = chart;
+            const b = bar('B').getX();
+            chart.press(gapHandle('B'), b);
+            chart.moveTo(b - 2 * day);
+            chart.release(b - 2 * day);
+            expect(requests.mock.calls[0][0].gap.sign).toBe(0);
+            expect(gapBar('B')).toBe(null);
+            const knob = gapHandle('B');
+            const zeroX = bar('B').getX();
+            expect(+knob.getAttribute('cx')).toBeCloseTo(
+                zeroX - ZERO_GAP_KNOB_OFFSET,
+            );
+
+            requests.mockClear();
+            chart.press(knob, +knob.getAttribute('cx'));
+            chart.moveTo(+knob.getAttribute('cx') + 2 * day);
+            chart.release(+knob.getAttribute('cx') + 2 * day);
+            expect(requests).toHaveBeenCalledTimes(1);
+            expect(requests.mock.calls[0][0].gap).toEqual(days(2));
+            expect(
+                wrapper.querySelector('.bar-wrapper[data-id="B"] .gap-bar'),
+            ).not.toBe(null);
         });
 
         test('no gap handles on a read-only chart', () => {

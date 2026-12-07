@@ -11,7 +11,8 @@ import { shortDuration } from './slack.js';
  * The gap bars of an entry: an `after` anchor in the first start's
  * `earliest` spans `[start - gap, start]`, a `before` anchor in the last
  * end's `latest` spans `[end, end + gap]`, a gap in a TimeSet the calendar
- * span it covers. None for a zero or unusable gap, other anchors, or groups.
+ * span it covers; a zero gap spans nothing at its edge. None for an
+ * unusable gap, other anchors, or groups.
  * @param {(instant: Temporal.Instant) => number} toX
  * @returns {{ side: 'start' | 'end', list: 'earliest' | 'latest', limit: object, x1: number, x2: number }[]}
  */
@@ -24,7 +25,7 @@ export function gapBars(entry, state, toX) {
             edge === 'start'
                 ? list === 'earliest' && limit.side === 'after'
                 : list === 'latest' && limit.side === 'before';
-        if (!isOutside || limit.gap.sign === 0 || !edges[edge]) continue;
+        if (!isOutside || !edges[edge]) continue;
         const other = shiftByGap(
             edges[edge],
             limit,
@@ -36,6 +37,20 @@ export function gapBars(entry, state, toX) {
         bars.push({ side: edge, list, limit, x1, x2 });
     }
     return bars;
+}
+
+/**
+ * The part of a gap bar outside the shape `box` (`{ x, width }`), so it
+ * leaves the shape's click surface free: a start gap ends at the shape's
+ * left, an end gap starts at its right.
+ */
+export function outsideShape({ side, x1, x2 }, box) {
+    if (side === 'start') {
+        const end = Math.min(x2, box.x);
+        return { x1: Math.min(x1, end), x2: end };
+    }
+    const start = Math.max(x1, box.x + box.width);
+    return { x1: start, x2: Math.max(x2, start) };
 }
 
 /**
