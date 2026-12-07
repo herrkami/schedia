@@ -1028,9 +1028,10 @@ describe('Planner move writes a placement', () => {
     });
 
     describe("with move_writes 'gap'", () => {
-        const gapSetup = (specs, timeSets) => {
+        const gapSetup = (specs, timeSets, availability) => {
             const state = new State({ now: NOW });
             if (timeSets) state.timeSets = timeSets;
+            if (availability) state.availability = availability;
             state.replaceAll(
                 specs.map((spec) => parseEntry(spec, 'UTC').entry),
             );
@@ -1151,6 +1152,100 @@ describe('Planner move writes a placement', () => {
                 end: { latest: '3d before L.start' },
             });
             expect(state.entry('C').placement).toBeFalsy();
+            schedule(state);
+            expect(iso(state.entry('C').scheduled[0].start)).toBe(
+                '2026-03-15T00:00:00Z',
+            );
+        });
+
+        test('an entry scheduled from its end with a placement lands where moved across a weekend', () => {
+            // L starts Friday 03-20; C ends at 03-19 with -1d: Tue 03-17.
+            const { state, planner } = gapSetup(
+                [
+                    {
+                        id: 'L',
+                        start: { earliest: '2026-03-20' },
+                        effort: '1d',
+                    },
+                    {
+                        id: 'C',
+                        end: { latest: '1d before L.start' },
+                        placement: '-1d',
+                        effort: '1d',
+                    },
+                ],
+                undefined,
+                weekdays,
+            );
+            expect(iso(state.entry('C').scheduled[0].start)).toBe(
+                '2026-03-17T00:00:00Z',
+            );
+            // Friday 03-13 ends Saturday; -1d puts the latest end at Tuesday.
+            expect(planner.apply(move('C', '13')).granted).toBe(true);
+            expect(formatted(state, 'C')).toMatchObject({
+                end: { latest: '3d before L.start' },
+                placement: '-1d',
+            });
+            schedule(state);
+            expect(iso(state.entry('C').scheduled[0].start)).toBe(
+                '2026-03-13T00:00:00Z',
+            );
+        });
+
+        test('an anchor on the end lands the move where asked across a weekend', () => {
+            const { state, planner } = gapSetup(
+                [
+                    A,
+                    {
+                        id: 'E',
+                        end: { earliest: '1d after A.end' },
+                        effort: '2d',
+                    },
+                ],
+                undefined,
+                weekdays,
+            );
+            // A ends Thursday 03-05; E runs Wednesday to Friday 03-06.
+            expect(iso(state.entry('E').scheduled[0].start)).toBe(
+                '2026-03-04T00:00:00Z',
+            );
+            expect(planner.apply(move('E', '06')).granted).toBe(true);
+            expect(formatted(state, 'E').end).toEqual({
+                earliest: '5d after A.end',
+            });
+            schedule(state);
+            expect(iso(state.entry('E').scheduled[0].start)).toBe(
+                '2026-03-06T00:00:00Z',
+            );
+        });
+
+        test('a kept placement lands the move where asked across a weekend', () => {
+            const { state, planner } = gapSetup(
+                [
+                    { ...A, effort: '2d' },
+                    {
+                        id: 'E',
+                        start: { earliest: 'A.end' },
+                        placement: '+1d',
+                        effort: '1d',
+                    },
+                ],
+                undefined,
+                weekdays,
+            );
+            // A ends Wednesday 03-04; E sits on Thursday 03-05.
+            expect(iso(state.entry('E').scheduled[0].start)).toBe(
+                '2026-03-05T00:00:00Z',
+            );
+            expect(planner.apply(move('E', '09')).granted).toBe(true);
+            expect(formatted(state, 'E')).toMatchObject({
+                start: { earliest: '2d after A.end' },
+                placement: '+1d',
+            });
+            schedule(state);
+            expect(iso(state.entry('E').scheduled[0].start)).toBe(
+                '2026-03-09T00:00:00Z',
+            );
         });
 
         test('an unknown mode writes the placement', () => {

@@ -114,6 +114,32 @@ const withLimitReplaced = (entry, limit, replacement) => {
     };
 };
 
+/**
+ * The instant of the edge holding `limit` when the PlannedSlots run back to
+ * back from the first start `allowedEdge` (`forward`) or to the last end
+ * `allowedEdge`, each taking its effort of available time.
+ */
+function limitedEdgeAt(state, entry, limit, allowedEdge, forward) {
+    const holds = (edge) =>
+        edge.earliest.includes(limit) || edge.latest.includes(limit);
+    const order = forward ? entry.planned : entry.planned.toReversed();
+    const [near, far] = forward ? ['start', 'end'] : ['end', 'start'];
+    const direction = forward ? 1 : -1;
+    let instant = allowedEdge;
+    for (const planned of order) {
+        if (holds(planned[near])) return instant;
+        instant = shiftInAvailableTime(
+            state,
+            entry,
+            instant,
+            planned.effort,
+            direction,
+        );
+        if (holds(planned[far])) return instant;
+    }
+    return allowedEdge;
+}
+
 /** The only writer of `planned` and `progress`; grants or rejects edits. */
 export class Planner {
     snapDuration = Temporal.Duration.from('P1D');
@@ -436,33 +462,43 @@ export class Planner {
     }
 
     /**
-     * Changes the gap of the own anchor that sets the earliest allowed start
-     * (latest allowed end for an entry scheduled from its end) by the
-     * distance that edge moves to `start` (`end`), in the gap's TimeSet or
-     * calendar time; rejects a gap below zero. Undefined when no own anchor
-     * sets it.
+     * Writes the gap of the own anchor that sets the earliest allowed start
+     * (latest allowed end for an entry scheduled from its end) so that the
+     * kept placement puts the entry at `start` (`end`); rejects a gap below
+     * zero. Undefined when no own anchor sets it.
      */
     #writeGap(entry, start, end) {
-        const allowed = allowedEdgesOf(this.state, entry);
+        const { state } = this;
+        const allowed = allowedEdgesOf(state, entry);
         const forward = isScheduledForward(entry);
         const limit = forward
             ? allowed?.earliestAllowedStart?.limit
             : allowed?.latestAllowedEnd?.limit;
         if (!limit || isFixed(limit)) return undefined;
+        const placed = entry.placement?.duration ?? new Temporal.Duration();
+        const allowedEdge = forward
+            ? shiftInAvailableTime(state, entry, start, placed, -1)
+            : shiftInAvailableTime(state, entry, end, placed, 1);
+        const limited = limitedEdgeAt(
+            state,
+            entry,
+            limit,
+            allowedEdge,
+            forward,
+        );
         const timeSet = limit.gapIn
-            ? this.state.timeSets.get(limit.gapIn)
+            ? state.timeSets.get(limit.gapIn)
             : TimeSet.always;
-        const moved = forward
-            ? measureBetween(timeSet, scheduledStart(entry), start)
-            : measureBetween(timeSet, scheduledEnd(entry), end);
+        const anchored = resolveAnchor(
+            { ...limit, gap: new Temporal.Duration() },
+            state,
+        );
         const gap =
-            exactNanoseconds(limit.gap) +
-            (limit.side === 'after' ? moved : -moved);
-        if (gap < 0n) {
-            const zeroGap = { ...limit, gap: new Temporal.Duration() };
-            const instant = resolveAnchor(zeroGap, this.state);
-            return this.#outsideSlack(entry.id, { instant, limit });
-        }
+            limit.side === 'after'
+                ? measureBetween(timeSet, anchored, limited)
+                : measureBetween(timeSet, limited, anchored);
+        if (gap < 0n)
+            return this.#outsideSlack(entry.id, { instant: anchored, limit });
         const regapped = { ...limit, gap: nanosecondsToDuration(gap) };
         return this.#replace(
             withLimitReplaced(entry, limit, regapped),
