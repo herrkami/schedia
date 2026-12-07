@@ -38,6 +38,25 @@ export function edgePath({ x1, y1, x2, y2, curve, margin, turn, head }) {
 }
 
 /**
+ * The path of a `latest` edge arrow from `(x1, y1)` to `(x2, y2)`: it leaves
+ * horizontally to the right, turns toward the target's row `margin` right of
+ * both points, and enters horizontally from the right, with arcs of radius
+ * `curve` (shrunk to fit the rows). `head` is the arrowhead's half size.
+ */
+export function latestEdgePath({ x1, y1, x2, y2, curve, margin, head }) {
+    const arrowHead = ` m ${head} ${-head} l ${-head} ${head} l ${head} ${head}`;
+    const dy = y2 - y1;
+    if (dy === 0) return `M ${x1} ${y1} H ${x2}${arrowHead}`;
+    const sign = Math.sign(dy);
+    const radius = Math.min(curve, Math.abs(dy) / 2);
+    const sweep = sign > 0 ? 1 : 0;
+    const arc = (dx) =>
+        `a ${radius} ${radius} 0 0 ${sweep} ${dx * radius} ${sign * radius}`;
+    const column = Math.max(x1, x2) + margin;
+    return `M ${x1} ${y1} H ${column - radius} ${arc(1)} V ${y2 - sign * radius} ${arc(-1)} H ${x2}${arrowHead}`;
+}
+
+/**
  * Arrow - Renders an anchor arrow between two bars
  *
  * Visual layer only - queries bars for positions.
@@ -195,9 +214,9 @@ export default class Arrow {
 
 /**
  * EdgeArrow - one arrow per anchor limit, from the edge it anchors to the
- * edge it limits (or the outer end of that edge's gap bar): from the
- * anchored edge for an `earliest` limit, to it for a `latest` one. Reads the
- * shown edges of both bars, so it follows drags and glides.
+ * edge it limits (or the outer end of that edge's gap bar); an `earliest`
+ * arrow enters from the left, a `latest` one from the right. Reads the shown
+ * edges of both bars, so it follows drags and glides.
  */
 export class EdgeArrow {
     /**
@@ -212,7 +231,7 @@ export class EdgeArrow {
         this.refBar = refBar;
         this.anchor = anchor;
         const isLatest = anchor.list === 'latest';
-        [this.fromBar, this.toBar] = isLatest ? [bar, refBar] : [refBar, bar];
+        [this.fromBar, this.toBar] = [refBar, bar];
         this.element = createSVG('path', {
             'data-from': this.fromBar.entry.id,
             'data-to': this.toBar.entry.id,
@@ -231,22 +250,26 @@ export class EdgeArrow {
         return limitHint(entry, edge, list, limit, timeZone, nameOf);
     }
 
-    /** The ends of the arrow in the order it is drawn, null while unscheduled. */
+    /** The anchored end and the limited end, null while unscheduled. */
     points() {
         const { planned, edge, list, limit } = this.anchor;
         const own = this.bar.arrowEnd(planned, edge, list, limit);
         const refPlanned =
             limit.edge === 'start' ? 0 : this.refBar.entry.planned.length - 1;
-        const ref = this.refBar.arrowEnd(refPlanned, limit.edge);
+        // Arrows leave to the right, so from a milestone's right tip.
+        const refEdge =
+            this.refBar.entry.kind === 'milestone' ? 'end' : limit.edge;
+        const ref = this.refBar.arrowEnd(refPlanned, refEdge);
         if (!own || !ref) return null;
-        return list === 'latest' ? [own, ref] : [ref, own];
+        return [ref, own];
     }
 
     update() {
         const points = this.points();
         const { padding, bar_height, arrow_curve } = this.chart.options;
+        const route = this.anchor.list === 'latest' ? latestEdgePath : edgePath;
         const path = points
-            ? edgePath({
+            ? route({
                   x1: points[0].x,
                   y1: points[0].y,
                   x2: points[1].x,
