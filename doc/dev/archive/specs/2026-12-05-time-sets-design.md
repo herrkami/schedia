@@ -1,6 +1,6 @@
 # Step 2: time sets
 
-Status: design, 2026-12-05. Second of four steps in the open proposal *entries with planned/scheduled slots, time sets and contexts* ([decisions.md](../decisions.md)). Builds on [step 1](2026-12-04-core-split-design.md); its Terms still hold.
+Status: design, 2026-12-05. Second of four steps in the open proposal *entries with planned/scheduled slots, time sets and contexts* ([decisions.md](../../decisions.md)). Builds on [step 1](2026-12-04-core-split-design.md); its Terms still hold.
 
 ## Terms
 

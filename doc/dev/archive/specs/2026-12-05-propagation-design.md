@@ -1,6 +1,6 @@
 # Step 3: references and propagation
 
-Status: design, 2026-12-05. Third of four steps in the open proposal *entries with planned/scheduled slots, time sets and contexts* ([decisions.md](../decisions.md)). Builds on [step 1](2026-12-04-core-split-design.md) and [step 2](2026-12-05-time-sets-design.md); their Terms still hold.
+Status: design, 2026-12-05. Third of four steps in the open proposal *entries with planned/scheduled slots, time sets and contexts* ([decisions.md](../../decisions.md)). Builds on [step 1](2026-12-04-core-split-design.md) and [step 2](2026-12-05-time-sets-design.md); their Terms still hold.
 
 ## Terms
 

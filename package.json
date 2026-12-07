@@ -13,7 +13,9 @@
         "lint": "eslint src test",
         "prettier": "prettier --write \"{src,test}/**/*.js\"",
         "prettier-check": "prettier --check \"{src,test}/**/*.js\"",
-        "test": "vitest run",
+        "test": "vitest run --exclude '**/*.slow.test.js'",
+        "test:slow": "vitest run slow.test",
+        "test:all": "vitest run",
         "look": "node tools/look.mjs"
     },
     "repository": {

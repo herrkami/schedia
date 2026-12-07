@@ -1,6 +1,6 @@
 # Step 1: split into spec layer, core and renderer
 
-Status: design, 2026-12-04. First of four steps in the open proposal *entries with planned/scheduled slots, time sets and contexts* ([decisions.md](../decisions.md)). Read that proposal first; this document only covers step 1.
+Status: design, 2026-12-04. First of four steps in the open proposal *entries with planned/scheduled slots, time sets and contexts* ([decisions.md](../../decisions.md)). Read that proposal first; this document only covers step 1.
 
 ## Terms
 
@@ -38,10 +38,10 @@ Step 1 crystallizes those interfaces now, with a deliberately trivial scheduler,
 - Backward propagation, slack, critical path, policies (step 3).
 - `kind: group` and `kind: milestone` behaviour. The field exists; only `task` is accepted.
 - Replacing `ignore` / `holidays` / `is_weekend`. They stay in the renderer unchanged and are replaced in step 2.
-- **The public API.** Designed as its own project after step 1 ([issues.md](../issues.md)). Step 1 has a provisional facade (below).
+- **The public API.** Designed as its own project after step 1 ([issues.md](../../issues.md)). Step 1 has a provisional facade (below).
 - Snapping to other entries' start or end.
 - A Frappe input adapter. Possible later as a separate module.
-- The 20 000 px scroll limit; renaming the package away from `frappe-gantt` ([issues.md](../issues.md)).
+- The 20 000 px scroll limit; renaming the package away from `frappe-gantt` ([issues.md](../../issues.md)).
 
 ## Anti-goals
 

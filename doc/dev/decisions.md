@@ -244,12 +244,12 @@ Unavailable time and highlights are filled rects spanning the full grid body bel
 
 The direction is agreed; each step is decided in its own design. Built in four steps, each designed separately:
 
-1. Done: restructure into spec layer, State, Planner, Scheduler and renderer with planned/scheduled as the interfaces; scheduler trivial. Design: [specs/2026-12-04-core-split-design.md](specs/2026-12-04-core-split-design.md).
-2. Done: time sets; renderer highlights move onto them. Design: [specs/2026-12-05-time-sets-design.md](specs/2026-12-05-time-sets-design.md).
-3. Done: references and constraint propagation. Design: [specs/2026-12-05-propagation-design.md](specs/2026-12-05-propagation-design.md). The step 2 design's non-goal "the Scheduler placing only the remaining effort after progress (step 3)" moved to step 4, then to the refinement step (see "Only remaining effort is placed from now on").
+1. Done: restructure into spec layer, State, Planner, Scheduler and renderer with planned/scheduled as the interfaces; scheduler trivial. Design: [specs/2026-12-04-core-split-design.md](archive/specs/2026-12-04-core-split-design.md).
+2. Done: time sets; renderer highlights move onto them. Design: [specs/2026-12-05-time-sets-design.md](archive/specs/2026-12-05-time-sets-design.md).
+3. Done: references and constraint propagation. Design: [specs/2026-12-05-propagation-design.md](archive/specs/2026-12-05-propagation-design.md). The step 2 design's non-goal "the Scheduler placing only the remaining effort after progress (step 3)" moved to step 4, then to the refinement step (see "Only remaining effort is placed from now on").
 4. Paused: contexts with capacity, and placement. The chart is usable as it is; the missing features should come from using it, so a refinement step came first.
-5. Done: refinement: now, remaining effort, sequential PlannedSlots, labelled marks, interactive dragging, scroll range, DOM tests, demo. Design: [specs/2026-12-06-refinement-design.md](specs/2026-12-06-refinement-design.md). The Terms of steps 1–3 hold.
-6. Done (project 1 of the range model): limits and windows. Design: [specs/2026-12-06-windows-design.md](specs/2026-12-06-windows-design.md). Projects 2 (editing and visuals) and 3 (preferences and policies) follow.
+5. Done: refinement: now, remaining effort, sequential PlannedSlots, labelled marks, interactive dragging, scroll range, DOM tests, demo. Design: [specs/2026-12-06-refinement-design.md](archive/specs/2026-12-06-refinement-design.md). The Terms of steps 1–3 hold.
+6. Done (project 1 of the range model): limits and windows. Design: [specs/2026-12-06-windows-design.md](archive/specs/2026-12-06-windows-design.md). Projects 2 (editing and visuals) and 3 (preferences and policies) follow.
 
 - **Temporal only inside.** Readable values (`'2d'`, date-only) are converted by the spec layer, in both directions; engines never see strings.
 - **Entries with PlannedSlots and ScheduledSlots, split by writer.** An entry is one chart row. `planned` (user via Planner only): PlannedSlots with effort, `from` / `until`, constraints, preferences. `scheduled` (Scheduler only): ScheduledSlots (`start`, `end`), each pointing to its PlannedSlot. The renderer reads `scheduled` and turns drags into `planned` edits. An entry crossing unavailable time gets several ScheduledSlots; the renderer draws the gaps.
@@ -394,7 +394,7 @@ The Scheduler runs a forward pass (earliest start, own latest end, a first place
 
 ### Termination is by construction
 
-Every loop in `schedule()` runs over a finite list (entries in reference order, PlannedSlots) or is bounded by `SEARCH_LIMIT_YEARS` (`take`, `takeBefore`); there is no recursion over references. Cycles are detected (Kahn's order) and reported, never followed. A seeded randomized test (`test/core/termination.test.js`) builds many States with random kinds, offsets, cycles, unknown ids and sparse or `never` availabilities and asserts that `schedule()` returns.
+Every loop in `schedule()` runs over a finite list (entries in reference order, PlannedSlots) or is bounded by `SEARCH_LIMIT_YEARS` (`take`, `takeBefore`); there is no recursion over references. Cycles are detected (Kahn's order) and reported, never followed. A seeded randomized test (`test/core/termination.slow.test.js`) builds many States with random kinds, offsets, cycles, unknown ids and sparse or `never` availabilities and asserts that `schedule()` returns.
 
 - Why: a host feeding user data must never hang the page.
 - Rejected: approach C, bound tightening in a loop until nothing changes; deferred until cyclic rules are allowed, and then it needs a guard against tightening forever.
@@ -682,7 +682,7 @@ The shade past a latest limit is `late` (classes, helpers, theme variable `--g-l
 
 ### The superseded arbitration options
 
-The arbitration-policies design (`specs/2026-12-06-arbitration-policies-design.md`, with its plan) is superseded by the windows design and kept for its option analysis. It proposed Scheduler options (`overdueEffort`: `'pushToNow'` or `'flag'`; `chooseLatestEndBy`; `placeWithoutFrom`) and Planner options (`dragUnstartedBeforeNow`, `dragReferencing`, `resizeKeeps`) on top of the three phases. Not built as options: overdue effort is flagged (the `'flag'` value) without an option, and the rest wait for the policies of project 3 on top of windows.
+The arbitration-policies design (`archive/specs/2026-12-06-arbitration-policies-design.md`, with its plan) is superseded by the windows design and kept for its option analysis. It proposed Scheduler options (`overdueEffort`: `'pushToNow'` or `'flag'`; `chooseLatestEndBy`; `placeWithoutFrom`) and Planner options (`dragUnstartedBeforeNow`, `dragReferencing`, `resizeKeeps`) on top of the three phases. Not built as options: overdue effort is flagged (the `'flag'` value) without an option, and the rest wait for the policies of project 3 on top of windows.
 
 - Why: the options patched the one-directional phases, and the range model decides conflicts by one named rule (policy A) instead; the overdue-effort part and the rename to late carried over.
 - Rejected: building the options on the old phases first (the work would be thrown away by the window model).
