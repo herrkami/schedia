@@ -437,6 +437,32 @@ describe('drag feel', () => {
         );
     });
 
+    test('a release that re-renders the chart settles from where the bar was shown', () => {
+        const spec = {
+            timeZone: 'UTC',
+            entries: [
+                { id: 'A', name: 'A', end: { latest: '2026-03-10' }, effort: '3d' },
+            ],
+        };
+        const { gantt, motion, bar, press, moveTo, release } = mountChain(
+            {},
+            spec,
+        );
+        const a = bar('A').getX();
+        press(bar('A'), a + 5);
+        // Far left: the request extends the scroll range and renders anew.
+        moveTo(300);
+        const shownAt = gantt.chart.viewport.xToDate(bar('A').getX());
+        const render = vi.spyOn(gantt, 'render');
+        release(300);
+        expect(render).toHaveBeenCalled();
+        expect(motion.running).toBe(true);
+        expect(bar('A').getX()).toBeCloseTo(
+            gantt.chart.viewport.dateToX(shownAt),
+            0,
+        );
+    });
+
     test('grabbing a gliding bar holds it where it is shown', () => {
         const { motion, bar, day, press, moveTo, release } = mountChain();
         const a = bar('A').getX();

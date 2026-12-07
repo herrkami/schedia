@@ -311,15 +311,38 @@ export default class Drag {
             ?.classList.remove('visible');
 
         const { bars } = this.chart;
-        const shown =
-            state.feel.snap === 'magnetic'
-                ? bars.shownEdges(state.id)
-                : undefined;
+        // As instants: a granted request may render anew at another origin.
+        const shownAt =
+            state.feel.snap === 'magnetic' &&
+            this._edgesAt(bars.shownEdges(state.id));
         const result = state.edit && this.chart.core.request(state.edit);
         // Granted changes are already redrawn through the change event.
         bars.endPreview(result?.changed ?? []);
-        if (shown) bars.settle(state.id, shown);
+        if (shownAt) bars.settle(state.id, this._edgesX(shownAt));
         if (result?.granted) this._dropped(state.id);
+    }
+
+    /** The instants at `edges` px, as `Bars#shownEdges` gives them. @private */
+    _edgesAt(edges) {
+        if (!edges) return null;
+        const { viewport } = this.chart;
+        return Object.fromEntries(
+            Object.entries(edges).map(([name, x]) => [
+                name,
+                viewport.xToDate(x),
+            ]),
+        );
+    }
+
+    /** The px of `instants` from `_edgesAt` in the current viewport. @private */
+    _edgesX(instants) {
+        const { viewport } = this.chart;
+        return Object.fromEntries(
+            Object.entries(instants).map(([name, instant]) => [
+                name,
+                viewport.dateToX(instant),
+            ]),
+        );
     }
 
     /** @private */
