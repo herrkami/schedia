@@ -293,7 +293,7 @@
                 {
                     id: 'feel',
                     title: 'Drag feel',
-                    text: 'Drag a bar near a snap point and past its limit, release, and move a task that others depend on. Switch the feel off or on below; dragging near the left or right edge scrolls.',
+                    text: 'Drag a bar near a snap point and past its limit, release, and move a task that others depend on. Switch the feel off or on below; dragging near the left or right side scrolls.',
                     stateSpec: {
                         entries: [
                             {
@@ -367,7 +367,8 @@
                         const label = document.createElement('label');
                         const box = document.createElement('input');
                         box.type = 'checkbox';
-                        box.checked = true;
+                        const value = gantt.options[name];
+                        box.checked = value !== false && value !== 'step';
                         box.addEventListener('change', () =>
                             gantt.updateOptions({
                                 [name]: toOption(box.checked),

@@ -692,26 +692,26 @@ Pointer and scroll handling (drag state, gesture to edit, preview and request, h
 
 ### Drag feel: magnetic display, rubber band, glides
 
-While dragging, the bar is shown where the pointer pulls it, not where the edit will land. The shown x is the pointer's x run through a sine map around the nearest snap point (`magnetic`): sticky at the snap point, free half a step away. The preview and the released edit still use the nearest snap point, so the feel never changes what is requested. The map is a blend of the single sine map and the sine map applied twice, weighted by `MAGNETIC_PULL` (0.85, still being tuned).
+While dragging, the bar is shown where the pointer pulls it, not where the edit will land. The shown x is the pointer's x run through a sine map around the nearest snap point (`magnetic`): sticky at the snap point, free half a step away. The preview and the released edit still use the nearest snap point, so the feel never changes what is requested. The map is a blend of the single sine map and the sine map applied twice, weighted by `MAGNETIC_PULL` in `src/input/feel.js` (higher pulls tighter; the value is still being tuned).
 
 - Why: snapping every step reads as jumpy; the pull keeps the bar under the pointer while still showing where it will go.
-- Rejected: free dragging with a snap on release (the preview jumps at release and the shown bar disagrees with the preview); a threshold that flips at a fixed distance (a visible jump); the single sine map alone (the user found it too loose); a power curve (a steep flip at half a step). Threshold and free snapping were tried in the spike.
+- Rejected: free dragging with a snap on release (the preview jumps at release and the shown bar disagrees with the preview); a threshold that flips at a fixed distance (a visible jump); the single sine map alone (the user found it too loose); a power curve (a steep flip at half a step). A threshold and free snapping were tried: the threshold made the bar jump at the flip, and free dragging left the shown bar off the previewed position.
 - Progress is magnetic in available time, gaps excluded, because progress is measured in effort, not calendar time.
 
 ### Rubber band when the drag stops
 
-`rubberBand(d) = sign(d)·L·c·|d| / (L + c·|d|)` with `L = 120` px and `c = 0.55` (`RUBBER_REACH_PX`, `RUBBER_STIFFNESS`): the bar follows the pointer with growing resistance. It applies when the drag is not granted, granted with a cause, a resize at its minimum length, or progress past the bar's ends. When the Planner merely adjusts a position, the bar follows the pointer instead.
+`rubberBand(d) = sign(d)·L·c·|d| / (L + c·|d|)` with `L = 120` px and `c = 0.55` (`RUBBER_REACH_PX`, `RUBBER_STIFFNESS`): the bar follows the pointer with growing resistance to the overshoot `d`, how far the pointer is past where the drag is stopped. It applies when the drag is not granted, granted with a cause, a resize at its minimum length, or progress past the bar's ends. When the Planner merely adjusts a position, the bar follows the pointer instead.
 
 - Why: resistance says that something stops the drag; an adjusted position is not a stop, and a bar that resisted there would look blocked.
-- Rejected: rubber on any mismatch between the snapped position and the pointer (it fires on every ordinary snap); a hard stop (no sense of how far past the limit the pointer is).
+- Rejected: rubber on any mismatch between the snapped position and the pointer (it fires on every ordinary snap); a hard stop (no sense of how far past where the drag is stopped the pointer is).
 
 ### Animation loop in render, not CSS transitions
 
-`Motion` in `src/render/` runs a spring per bar offset with `requestAnimationFrame`, only while an offset springs. Bars draw at their rest edges plus offsets. The spring is sub-stepped at 16 ms or less (semi-implicit Euler diverges above about 24 ms with these constants) and a frame is capped at 100 ms.
+`Motion` in `src/render/` runs a spring per edge offset (start, end, progress) of each bar with `requestAnimationFrame`, only while an offset springs. Bars draw at their rest edges plus offsets. The spring is sub-stepped at 16 ms or less (semi-implicit Euler diverges above about 24 ms with these constants) and a frame is capped at 100 ms.
 
 - Why: arrows, cause lines, labels and shades are computed from the bar's edges and cannot follow a CSS transform; one loop moves them all. An offset drawn by the bar is also the single source for a grab mid-motion.
 - Rejected: CSS transitions or transforms on the bar group (arrows and cause lines stay behind); animating whole layers (the dragged bar and its dependents move differently); one big time step per frame (unstable after a long frame).
-- Grabbing a bar mid-motion holds it at its shown edges, so the drag starts from what the user sees, not from the rest place.
+- Grabbing a bar mid-motion holds it at its shown edges, so the drag starts from what the user sees, not from the rest edges.
 - Bars that a preview moves glide from where they were shown. A full render cancels all motion.
 
 ### Reduced motion steps without glide
@@ -723,10 +723,10 @@ While dragging, the bar is shown where the pointer pulls it, not where the edit 
 
 ### Scrollbars hidden by default, auto-scroll while dragging
 
-The option `scrollbars` is `false` by default (`hide-scrollbars` class); the chart scrolls by wheel, touch, drag and auto-scroll. While any drag runs, `AutoScroll` scrolls each animation frame when the pointer is within 40 px of an edge, faster the deeper it is, at the maximum speed past the edge (the pointer is tracked on `document` during a drag), and stops when `scrollLeft` stops changing.
+The option `scrollbars` is `false` by default (`hide-scrollbars` class); the chart scrolls by wheel, touch, drag and auto-scroll. While any drag runs, `AutoScroll` scrolls each animation frame when the pointer is within 40 px of the container's left or right side, faster the deeper it is, at the maximum speed past that side (the pointer is tracked on `document` during a drag), and stops when `scrollLeft` stops changing.
 
 - Why: the scrollbar frames a chart whose range is large and mostly empty; auto-scroll makes dragging a bar far in time possible without letting go.
-- Rejected: scrollbars shown by default (they take rows from the chart and invite scrolling a range with nothing in it); speed by pointer movement (a still pointer in the zone must keep scrolling); stopping at the edge (a pointer that leaves the container would stop the scroll).
+- Rejected: scrollbars shown by default (they take rows from the chart and invite scrolling a range with nothing in it); speed by pointer movement (a still pointer in the zone must keep scrolling); stopping at the side (a pointer that leaves the container would stop the scroll).
 
 ### Options `drag_snap`, `drag_rubber`, `glide`, `scrollbars`
 
