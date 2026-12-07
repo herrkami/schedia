@@ -300,8 +300,8 @@
         border-radius: 4px;
     }
 
-    & .bar-gap {
-        fill: var(--g-bar-gap-color);
+    & .bar-unavailable {
+        fill: var(--g-bar-unavailable-color);
         pointer-events: none;
     }
 

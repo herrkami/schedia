@@ -150,7 +150,7 @@ export default class Bar {
         this.drawBar();
         if (this.entry.kind === 'task') this.drawProgressBar();
         this.drawDateHighlight();
-        this.drawGaps();
+        this.drawUnavailable();
         this.drawGapBars();
         this.drawScheduleMarks();
         this.drawLabel();
@@ -293,28 +293,29 @@ export default class Bar {
         this.$date_highlight?.classList.toggle('hide', !shown);
     }
 
-    /** Shades the gaps between ScheduledSlots inside the bar. */
-    drawGaps() {
+    /** Shades the unavailable time between ScheduledSlots inside the bar. */
+    drawUnavailable() {
         if (this.entry.display.invalid) return;
-        if (!this.$gaps?.isConnected) {
-            this.$gaps = createSVG('g', {
-                class: 'bar-gaps',
+        if (!this.$unavailable?.isConnected) {
+            this.$unavailable = createSVG('g', {
+                class: 'bar-unavailables',
                 append_to: this.bar_group,
             });
         }
-        this.$gaps.replaceChildren();
+        this.$unavailable.replaceChildren();
         const y = this.getY();
         const height = this.getHeight();
-        for (const { x, width } of shadeRects(this.gapIntervals(), (instant) =>
-            this.chart.viewport.dateToX(instant),
+        for (const { x, width } of shadeRects(
+            this.unavailableIntervals(),
+            (instant) => this.chart.viewport.dateToX(instant),
         )) {
             createSVG('rect', {
                 x,
                 y,
                 width,
                 height,
-                class: 'bar-gap',
-                append_to: this.$gaps,
+                class: 'bar-unavailable',
+                append_to: this.$unavailable,
             });
         }
     }
@@ -618,7 +619,7 @@ export default class Bar {
         );
     }
 
-    gapIntervals() {
+    unavailableIntervals() {
         const { scheduled } = this.entry;
         return scheduled
             .slice(1)
@@ -888,9 +889,9 @@ export default class Bar {
         this.updateProgressBarPosition();
         this.updateLate();
         this.updateOverdueEffort();
-        this.drawGaps();
+        this.drawUnavailable();
         const rest = this.barRect();
-        this.$gaps?.setAttribute(
+        this.$unavailable?.setAttribute(
             'transform',
             `translate(${this.$bar.getX() - rest.x} 0)`,
         );
