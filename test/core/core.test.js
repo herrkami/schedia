@@ -1076,6 +1076,30 @@ describe('Core gap drags', () => {
         expect(gapAt(core, afterA, '2026-03-03T00:00Z')).toEqual(days(-1));
     });
 
+    test('a gap edit of an anchor already late is not refused for that lateness', () => {
+        // A ends 03-04; G ends 03-06, 3d after its latest end 03-03.
+        const core = load([
+            A,
+            {
+                id: 'G',
+                start: { earliest: '2026-03-03' },
+                end: { latest: '1d before A.end' },
+                effort: '3d',
+            },
+        ]);
+        expect(core.problems.map(({ code }) => code)).toContain('late');
+        const preview = core.preview({
+            type: 'gap',
+            id: 'G',
+            edge: 'end',
+            list: 'latest',
+            ref: { id: 'A', edge: 'end' },
+            gap: days(0),
+        });
+        expect(preview.granted).toBe(true);
+        expect(preview.refusal).toBeNull();
+    });
+
     test('gapAt keeps the outer end of the gap with a placement', () => {
         const core = load([A, gapped('1d after A.end', { placement: '+1d' })]);
         expect(startOf(core, 'G')).toBe('2026-03-06T00:00:00Z');

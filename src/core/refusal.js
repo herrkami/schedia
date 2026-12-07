@@ -10,16 +10,26 @@ const sameSet = (a, b) =>
     a.length === b.length && a.every((item) => b.includes(item));
 
 /**
+ * A limit's identity across edits: an anchor by what it anchors to, since a
+ * gap edit replaces the anchor object; any other limit by itself.
+ */
+const limitKey = (limit) =>
+    limit?.ref
+        ? `${limit.ref}.${limit.edge} ${limit.side} ${limit.gapIn ?? ''}`
+        : limit;
+
+/**
  * The `late` and `conflict` problems of a schedule, indexed to tell new ones
- * from these: `late` by its limit.
+ * from these: `late` by its limit's key.
  */
 export function keptProblems(problems) {
     const lateByLimit = new Map();
     for (const problem of problems) {
         if (problem.code !== 'late') continue;
-        const same = lateByLimit.get(problem.limit) ?? [];
+        const key = limitKey(problem.limit);
+        const same = lateByLimit.get(key) ?? [];
         same.push(problem);
-        lateByLimit.set(problem.limit, same);
+        lateByLimit.set(key, same);
     }
     const conflicts = problems.filter(({ code }) => code === 'conflict');
     return { lateByLimit, conflicts };
@@ -27,14 +37,17 @@ export function keptProblems(problems) {
 
 function isKept(problem, kept) {
     if (problem.code === 'late')
-        return (kept.lateByLimit.get(problem.limit) ?? []).some(
+        return (kept.lateByLimit.get(limitKey(problem.limit)) ?? []).some(
             (late) =>
                 late.edge === problem.edge && sameSet(late.ids, problem.ids),
         );
     return kept.conflicts.some(
         (conflict) =>
             sameSet(conflict.ids, problem.ids) &&
-            sameSet(conflict.limits, problem.limits),
+            sameSet(
+                conflict.limits.map(limitKey),
+                problem.limits.map(limitKey),
+            ),
     );
 }
 
