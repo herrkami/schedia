@@ -277,7 +277,9 @@ describe('the overdue shade', () => {
             wrapper.querySelector(
                 '.bar-wrapper[data-id="T"] .overdue-effort rect',
             );
-        return { bars: gantt.chart.bars, rect };
+        const bar = () =>
+            wrapper.querySelector('.bar-wrapper[data-id="T"] .bar');
+        return { bars: gantt.chart.bars, rect, bar };
     }
 
     test('moves with the shown offset and keeps its right end at now', () => {
@@ -301,5 +303,19 @@ describe('the overdue shade', () => {
         expect(rect().getWidth()).toBeCloseTo(width - 20);
         bars.setDragOffset('T', {});
         expect(rect().getX()).toBe(x);
+    });
+
+    test('ends at the shown bar end once that is before now, then hides', () => {
+        const { bars, rect, bar } = overdueSetup();
+        const nowX = rect().getX() + rect().getWidth();
+        const shrink = bar().getEndX() - nowX + 10;
+        bars.setDragOffset('T', { end: -shrink });
+        expect(rect().getX() + rect().getWidth()).toBeCloseTo(bar().getEndX());
+        expect(rect().getX() + rect().getWidth()).toBeCloseTo(nowX - 10);
+        bars.setDragOffset('T', { end: -1000 });
+        expect(rect().parentNode.getAttribute('display')).toBe('none');
+        bars.setDragOffset('T', {});
+        expect(rect().parentNode.getAttribute('display')).toBe('inline');
+        expect(rect().getX() + rect().getWidth()).toBeCloseTo(nowX);
     });
 });
