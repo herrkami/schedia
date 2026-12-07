@@ -68,6 +68,19 @@ function malformation(edit) {
             if (edit.end !== undefined && !isFixed(edit.end))
                 return 'resize end must be an Instant';
             return null;
+        case 'gap':
+            if (!['start', 'end'].includes(edit.edge))
+                return 'gap edge must be start or end';
+            if (!['earliest', 'latest'].includes(edit.list))
+                return 'gap list must be earliest or latest';
+            if (
+                !isId(edit.ref?.id) ||
+                !['start', 'end'].includes(edit.ref.edge)
+            )
+                return 'gap ref must be { id, edge }';
+            return edit.gap instanceof Temporal.Duration
+                ? null
+                : 'gap must be a Duration';
         default:
             return `unknown edit type ${edit.type}`;
     }
@@ -185,6 +198,8 @@ export class Planner {
                 return this.#move(known, this.snap(edit.from));
             case 'resize':
                 return this.#resize(known, edit);
+            case 'gap':
+                return this.#setGap(known, edit);
         }
     }
 
@@ -502,6 +517,51 @@ export class Planner {
         const regapped = { ...limit, gap: nanosecondsToDuration(gap) };
         return this.#replace(
             withLimitReplaced(entry, limit, regapped),
+            entry.placement ?? null,
+        );
+    }
+
+    /**
+     * Writes `gap` into the anchor to `ref` ({ id, edge }) in the `list` of
+     * the first start / last end (`edge`), keeping its time set and the
+     * placement. A negative gap carries the anchor as `limit` and the instant
+     * where its gap is zero as `instant`.
+     */
+    #setGap(entry, { id, edge, list, ref, gap }) {
+        const planned =
+            edge === 'start' ? entry.planned[0] : entry.planned.at(-1);
+        const limit = planned?.[edge][list].find(
+            (each) =>
+                !isFixed(each) && each.ref === ref.id && each.edge === ref.edge,
+        );
+        if (!limit) {
+            return reject(
+                'unknown-anchor',
+                `${id} has no anchor to ${ref.id}.${ref.edge} in ${edge}.${list}`,
+                [id],
+            );
+        }
+        if (!isExactDuration(gap)) {
+            return reject(
+                'non-exact-gap',
+                `${id} cannot have a gap in months or years`,
+                [id],
+            );
+        }
+        if (gap.sign < 0) {
+            const instant = resolveAnchor(
+                { ...limit, gap: new Temporal.Duration() },
+                this.state,
+            );
+            return reject(
+                'invalid-edit',
+                `invalid edit: ${id} cannot have a negative gap`,
+                [id],
+                { instant: instant ?? null, limit },
+            );
+        }
+        return this.#replace(
+            withLimitReplaced(entry, limit, { ...limit, gap }),
             entry.placement ?? null,
         );
     }

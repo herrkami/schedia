@@ -808,3 +808,11 @@ A Planner mode (`Planner#setMoveWrites`, `Core#setMoveWrites`, facade option `mo
 - A gap below zero is `outside-slack` with the anchor as `limit` and the anchor resolved with a zero gap as `instant`, so stepping stops at gap zero with a cause line there.
 - Any value but `'gap'` is `'placement'`, without a problem. Why: the other enum option, `drag_snap`, is not validated either. Rejected: an `invalid-option` problem (only `now` reports one, since an unparseable time has no obvious fallback).
 - The preview's Planner copies the mode, so stepping previews what the release requests.
+
+### The `gap` edit
+
+Planner edit `{ type: 'gap', id, edge, list, ref, gap }` writes the gap of one anchor, for the gap handles. Points the spec leaves open:
+
+- `ref` is the anchored edge `{ id, edge }` (the shape of a cause carried from another entry's edge); the facade takes `'<id>.<start|end>'` and `gap` as a spec duration. Why: an anchor is identified within a list by its entry and edge. Two anchors to the same edge in one list (`after` and `before` sides) are not told apart; the first is written.
+- A negative gap is `invalid-edit` with the anchor as `limit` and the anchor at gap zero as `instant` (null when it does not resolve), unlike a move, which is `outside-slack`. Why: the gap is asked for directly, not reached by a placement or a move's span.
+- The edit reuses `withLimitReplaced` and `non-exact-gap` (from the Scheduler's anchor problems); it keeps the placement, so the bar follows through the scheduler.

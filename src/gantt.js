@@ -1,4 +1,9 @@
-import { parseDuration, parseDurationString } from './time/temporal_utils';
+import {
+    Temporal,
+    parseDuration,
+    parseDurationString,
+    tryParseDuration,
+} from './time/temporal_utils';
 import { Core } from './core/index.js';
 import { Emitter } from './core/events.js';
 import {
@@ -62,6 +67,23 @@ function parseEntryEdit(edit, state) {
     return { edit: { ...edit, entry: parsed.entry } };
 }
 
+const REF_FORM = /^(.+)\.(start|end)$/;
+
+/** Parses `gap` (a duration) and `ref` (`<id>.<start|end>`) into `parsed`. */
+function parseGapEdit(edit, parsed, ids) {
+    const gap =
+        edit.gap instanceof Temporal.Duration
+            ? edit.gap
+            : tryParseDuration(edit.gap);
+    if (!gap) return invalidSpec(`gap: invalid value ${edit.gap}`, ids);
+    parsed.gap = gap;
+    if (typeof edit.ref !== 'string') return undefined;
+    const match = REF_FORM.exec(edit.ref);
+    if (!match) return invalidSpec(`ref: invalid value ${edit.ref}`, ids);
+    parsed.ref = { id: match[1], edge: match[2] };
+    return undefined;
+}
+
 function parseEditValues(edit, timeZone) {
     const ids = typeof edit?.id === 'string' ? [edit.id] : [];
     const parsed = {};
@@ -76,6 +98,10 @@ function parseEditValues(edit, timeZone) {
         if (!parsed.end) {
             return invalidSpec(`end: invalid value ${edit.end}`, ids);
         }
+    }
+    if (edit?.type === 'gap') {
+        const failed = parseGapEdit(edit, parsed, ids);
+        if (failed) return failed;
     }
     if (edit?.progress !== undefined && !Number.isFinite(edit.progress)) {
         return invalidSpec('progress: must be a finite number', ids);

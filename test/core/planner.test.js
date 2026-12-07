@@ -1259,3 +1259,157 @@ describe('Planner move writes a placement', () => {
         });
     });
 });
+
+describe('Planner gap edit', () => {
+    const at = (iso) => Temporal.Instant.from(iso);
+    const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '3d' };
+    const B = { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' };
+    const weekdays = TimeSet.weekly(
+        Object.fromEntries(
+            ['mon', 'tue', 'wed', 'thu', 'fri'].map((day) => [
+                day,
+                [['00:00', '24:00']],
+            ]),
+        ),
+        'UTC',
+    );
+    function setup(specs, timeSets) {
+        const state = new State({ now: NOW });
+        if (timeSets) state.timeSets = timeSets;
+        state.replaceAll(specs.map((spec) => parseEntry(spec, 'UTC').entry));
+        schedule(state);
+        return { state, planner: new Planner(state) };
+    }
+    const gap = (duration, extra) => ({
+        type: 'gap',
+        id: 'B',
+        edge: 'start',
+        list: 'earliest',
+        ref: { id: 'A', edge: 'end' },
+        gap: Temporal.Duration.from(duration),
+        ...extra,
+    });
+    const startOfB = (state) => formatEntry(state.entry('B'), 'UTC').start;
+
+    test('grows a gap and keeps the placement', () => {
+        const { state, planner } = setup([A, { ...B, placement: '+1d' }]);
+        expect(planner.apply(gap('P3D')).granted).toBe(true);
+        expect(startOfB(state)).toEqual({ earliest: '3d after A.end' });
+        expect(formatEntry(state.entry('B'), 'UTC').placement).toBe('+1d');
+        schedule(state);
+        expect(state.entry('B').scheduled[0].start.toString()).toBe(
+            '2026-03-09T00:00:00Z',
+        );
+    });
+
+    test('shrinks a gap to zero', () => {
+        const { state, planner } = setup([A, B]);
+        expect(planner.apply(gap('PT0S')).granted).toBe(true);
+        expect(startOfB(state)).toEqual({ earliest: 'A.end' });
+    });
+
+    test('keeps the time set the gap counts in', () => {
+        const { state, planner } = setup(
+            [
+                A,
+                {
+                    ...B,
+                    start: {
+                        earliest: {
+                            after: 'A.end',
+                            gap: { duration: '1d', in: 'office' },
+                        },
+                    },
+                },
+            ],
+            new Map([['office', weekdays]]),
+        );
+        expect(planner.apply(gap('P2D')).granted).toBe(true);
+        expect(state.entry('B').planned[0].start.earliest[0]).toMatchObject({
+            gapIn: 'office',
+            gap: Temporal.Duration.from('P2D'),
+        });
+    });
+
+    test('writes the gap of a milestone', () => {
+        const { state, planner } = setup([
+            A,
+            {
+                id: 'M',
+                kind: 'milestone',
+                end: { earliest: '1d after A.end' },
+            },
+        ]);
+        const edit = gap('P2D', { id: 'M', edge: 'end' });
+        expect(planner.apply(edit).granted).toBe(true);
+        expect(formatEntry(state.entry('M'), 'UTC').end).toEqual({
+            earliest: '2d after A.end',
+        });
+    });
+
+    test('writes a gap of the latest list', () => {
+        const { state, planner } = setup([
+            { id: 'L', start: { earliest: '2026-03-02' }, effort: '1d' },
+            {
+                id: 'C',
+                end: { latest: '1d before L.start' },
+                effort: '1d',
+            },
+        ]);
+        const edit = gap('P2D', {
+            id: 'C',
+            edge: 'end',
+            list: 'latest',
+            ref: { id: 'L', edge: 'start' },
+        });
+        expect(planner.apply(edit).granted).toBe(true);
+        expect(formatEntry(state.entry('C'), 'UTC').end).toEqual({
+            latest: '2d before L.start',
+        });
+    });
+
+    test('rejects an anchor the edge does not have', () => {
+        const { state, planner } = setup([A, B]);
+        const before = state.entry('B');
+        for (const edit of [
+            gap('P1D', { edge: 'end' }),
+            gap('P1D', { list: 'latest' }),
+            gap('P1D', { ref: { id: 'A', edge: 'start' } }),
+            gap('P1D', { ref: { id: 'X', edge: 'end' } }),
+        ]) {
+            expect(planner.apply(edit).rejection.code).toBe('unknown-anchor');
+        }
+        expect(state.entry('B')).toBe(before);
+    });
+
+    test('rejects a gap in months or years', () => {
+        const { planner } = setup([A, B]);
+        expect(planner.apply(gap('P1M')).rejection).toMatchObject({
+            code: 'non-exact-gap',
+            ids: ['B'],
+        });
+    });
+
+    test('rejects a negative gap naming the anchor and where its gap is zero', () => {
+        const { state, planner } = setup([A, B]);
+        const limit = state.entry('B').planned[0].start.earliest[0];
+        expect(planner.apply(gap('-P1D')).rejection).toMatchObject({
+            code: 'invalid-edit',
+            instant: at('2026-03-05T00:00Z'),
+            limit,
+        });
+        expect(state.entry('B').planned[0].start.earliest[0]).toBe(limit);
+    });
+
+    test('rejects a malformed edit', () => {
+        const { planner } = setup([A, B]);
+        for (const edit of [
+            gap('P1D', { gap: '1d' }),
+            gap('P1D', { edge: 'middle' }),
+            gap('P1D', { list: 'both' }),
+            gap('P1D', { ref: 'A.end' }),
+        ]) {
+            expect(planner.apply(edit).rejection.code).toBe('invalid-edit');
+        }
+    });
+});

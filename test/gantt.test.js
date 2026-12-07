@@ -218,3 +218,43 @@ describe('parseEdit resize end', () => {
         expect(rejection.code).toBe('invalid-spec');
     });
 });
+
+describe('parseEdit gap', () => {
+    const entries = [
+        A,
+        { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' },
+    ];
+    const gapEdit = (extra) => ({
+        type: 'gap',
+        id: 'B',
+        edge: 'start',
+        list: 'earliest',
+        ref: 'A.end',
+        gap: '2d',
+        ...extra,
+    });
+
+    test('a duration string and a ref string are parsed and granted', () => {
+        const core = new Core({ now: NOW, timeZone: tz });
+        core.load({
+            timeZone: tz,
+            entries: entries.map((spec) => parseEntry(spec, tz).entry),
+        });
+        const { edit } = parseEdit(gapEdit(), core.state);
+        expect(edit.gap.toString()).toBe('P2D');
+        expect(edit.ref).toEqual({ id: 'A', edge: 'end' });
+        expect(core.request(edit).granted).toBe(true);
+        expect(formatEntry(core.state.entry('B'), tz).start).toEqual({
+            earliest: '2d after A.end',
+        });
+    });
+
+    test('an unparseable gap or ref is invalid-spec', () => {
+        const state = stateWith(...entries);
+        for (const extra of [{ gap: 'soon' }, { ref: 'A' }]) {
+            expect(parseEdit(gapEdit(extra), state).rejection.code).toBe(
+                'invalid-spec',
+            );
+        }
+    });
+});
