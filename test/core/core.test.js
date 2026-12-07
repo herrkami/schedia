@@ -28,6 +28,15 @@ const startOf = (core, id) =>
     core.state.entry(id).scheduled[0].start.toString();
 const entry = (spec) => parseEntry(spec, 'UTC').entry;
 
+describe('Core#setSnap', () => {
+    test.each(['PT0S', '-P1D'])('refuses a snap of %s', (snap) => {
+        const { core } = setup();
+        expect(() => core.setSnap(Temporal.Duration.from(snap))).toThrow(
+            RangeError,
+        );
+    });
+});
+
 describe('Core requests', () => {
     test('move snaps, pushes dependents and emits one change', () => {
         const { core, events } = setup();

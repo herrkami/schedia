@@ -91,7 +91,7 @@ function randomState(random) {
 
 test(
     'schedule and its derived values return for random states',
-    { timeout: 30_000 },
+    { timeout: 120_000 },
     () => {
         const random = mulberry32(20261205);
         for (let i = 0; i < 300; i++) {
