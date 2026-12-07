@@ -555,3 +555,46 @@ describe('edge specs', () => {
         expect(roundTrip(spec).start).toEqual({ at: '1d after A.end' });
     });
 });
+
+describe('placement', () => {
+    const ok = { id: 'A', start: { earliest: 'B.end' }, effort: '1d' };
+    const problemOf = (spec) => parseEntry(spec, tz).problem;
+
+    test.each(['+2d', '-1d 4h'])('%s survives a round trip', (placement) => {
+        const spec = { ...ok, placement };
+        expect(roundTrip(spec)).toEqual(spec);
+    });
+
+    test('parses to a sign and a duration', () => {
+        expect(parse({ ...ok, placement: '-1d 4h' }).placement).toEqual({
+            sign: -1,
+            duration: Temporal.Duration.from({ days: 1, hours: 4 }),
+        });
+        expect(parse(ok).placement).toBeNull();
+    });
+
+    test('a zero placement is omitted', () => {
+        expect(parse({ ...ok, placement: '+0d' }).placement).toBeNull();
+        expect(roundTrip({ ...ok, placement: '+0d' })).toEqual(ok);
+    });
+
+    test.each([
+        ['months', { ...ok, placement: '+1mo' }],
+        ['no sign', { ...ok, placement: '2d' }],
+        ['not a duration', { ...ok, placement: '+soon' }],
+        [
+            'a group',
+            {
+                id: 'G',
+                kind: 'group',
+                start: { earliest: 'B.start' },
+                end: { latest: 'C.end' },
+                placement: '+1d',
+            },
+        ],
+    ])('%s is invalid', (_, spec) => {
+        const problem = problemOf(spec);
+        expect(problem.code).toBe('invalid-spec');
+        expect(problem.message).toMatch(/^placement: /);
+    });
+});

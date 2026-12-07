@@ -2125,3 +2125,153 @@ describe('a conflict between limits', () => {
         });
     });
 });
+
+describe('placement', () => {
+    const allDayWeekdays = TimeSet.weekly(
+        Object.fromEntries(
+            ['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [
+                d,
+                [['00:00', '24:00']],
+            ]),
+        ),
+        'UTC',
+    );
+    const placement = (sign, duration) => ({
+        sign,
+        duration: Temporal.Duration.from(duration),
+    });
+    const placed = (entrySpec, value) => ({ ...entrySpec, placement: value });
+    function run(entries) {
+        const state = new State({
+            now: NOW,
+            timeZone: 'UTC',
+            availability: allDayWeekdays,
+        });
+        state.replaceAll(entries);
+        return { state, ...schedule(state) };
+    }
+    const startOfB = (state) => state.entry('B').scheduled[0].start;
+    const spanOfB = (state) => {
+        const [{ start, end }] = state.entry('B').scheduled;
+        return [start, end];
+    };
+    // A ends at `end` (00:00, a weekday).
+    const chain = (end, bPlacement = placement(1, 'P2D')) => [
+        entry('A', { end: { latest: [end] } }),
+        placed(entry('B', { start: { earliest: [endOf('A')] } }), bPlacement),
+    ];
+
+    test('+2d starts two days of available time after the earliest allowed start', () => {
+        const { state, problems } = run(chain(day('12-07')));
+        expect(problems).toEqual([]);
+        expect(startOfB(state)).toEqual(day('12-09'));
+    });
+
+    test('+2d skips the weekend', () => {
+        const { state } = run(chain(day('12-04')));
+        expect(startOfB(state)).toEqual(day('12-08'));
+    });
+
+    test('moves with its anchor', () => {
+        const { state } = run(chain(day('12-14')));
+        expect(startOfB(state)).toEqual(day('12-16'));
+    });
+
+    test('gives way rather than make the bar late', () => {
+        const { state, problems } = run([
+            entry('A', { end: { latest: [day('12-07')] } }),
+            placed(
+                entry('B', {
+                    start: { earliest: [endOf('A')] },
+                    end: { latest: [day('12-08')] },
+                }),
+                placement(1, 'P3D'),
+            ),
+        ]);
+        expect(problems).toEqual([]);
+        expect(spanOfB(state)).toEqual([day('12-07'), day('12-08')]);
+    });
+
+    test('-1d ends one day of available time before the latest end', () => {
+        const { state, problems } = run([
+            placed(
+                entry('B', { end: { latest: [day('12-14')] } }),
+                placement(-1, 'P1D'),
+            ),
+        ]);
+        expect(problems).toEqual([]);
+        // Sat and Sun hold no available time.
+        expect(spanOfB(state)).toEqual([day('12-10'), day('12-11')]);
+    });
+
+    test('-1d on an entry scheduled from its start ends before its latest end', () => {
+        const { state, problems } = run([
+            placed(
+                entry('B', {
+                    start: { earliest: [day('12-07')] },
+                    end: { latest: [day('12-11')] },
+                }),
+                placement(-1, 'P1D'),
+            ),
+        ]);
+        expect(problems).toEqual([]);
+        expect(startOfB(state)).toEqual(day('12-09'));
+    });
+
+    test('-1d does not start before the earliest start', () => {
+        const { state } = run([
+            placed(
+                entry('B', {
+                    start: { earliest: [day('12-07')] },
+                    end: { latest: [day('12-08')] },
+                }),
+                placement(-1, 'P1D'),
+            ),
+        ]);
+        expect(startOfB(state)).toEqual(day('12-07'));
+    });
+
+    test('a milestone counts elapsed time', () => {
+        const { state } = run([
+            placed(
+                entry('M', {
+                    kind: 'milestone',
+                    start: { earliest: [day('12-04')] },
+                }),
+                placement(1, 'P2D'),
+            ),
+        ]);
+        expect(state.entry('M').scheduled[0].start).toEqual(day('12-06'));
+    });
+
+    test('-1d without a latest end is unusable', () => {
+        const { state, problems } = run(
+            chain(day('12-07'), placement(-1, 'P1D')),
+        );
+        expect(problems).toEqual([
+            {
+                code: 'unusable-placement',
+                message: 'B has a placement but no latest end',
+                ids: ['B'],
+            },
+        ]);
+        expect(startOfB(state)).toEqual(day('12-07'));
+    });
+
+    test('+1d without an earliest start is unusable', () => {
+        const { state, problems } = run([
+            placed(
+                entry('B', { end: { latest: [day('12-11')] } }),
+                placement(1, 'P1D'),
+            ),
+        ]);
+        expect(problems).toEqual([
+            {
+                code: 'unusable-placement',
+                message: 'B has a placement but no earliest start',
+                ids: ['B'],
+            },
+        ]);
+        expect(startOfB(state)).toEqual(day('12-10'));
+    });
+});

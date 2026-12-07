@@ -741,3 +741,12 @@ The Scheduler step formerly called placement (`placeEntry`, `placement.js`) is n
 
 - Why: `placement` is the user-facing field for a bar's default position inside its slack; one word, one concept.
 - Rejected: naming the field otherwise (`slackPosition`, `offset`, `slackPlacement`): `placement` reads best for `'+2d'` / `'-2d'`, and the Scheduler's internal step was the easier name to change.
+
+### Placement inside the slack
+
+An entry may carry `placement: '+2d' | '-2d'` (tasks and milestones; `invalid-spec` on groups and for months or years, like gaps; a zero placement is dropped). The Scheduler starts the first PlannedSlot that much available time (elapsed time for a milestone) after the earliest allowed start, or ends the last that much before the latest end, then schedules the effort as before. A `+` placement gives way where the last end would be late; neither sign moves the bar before the earliest allowed start. A `+` placement on an entry scheduled from its end, or a `-` one without a latest end, is ignored with the problem `unusable-placement`. This pulls forward part of the "preference offsets" deferred to project 3 above.
+
+- Why: a drop should write where the bar sits in its slack, relative to what sets that slack, so the bar moves with its anchors and narrows nothing.
+- The earliest allowed start a `+` placement counts from is where the Scheduler starts the entry without one, so an entry with only an earliest end measures from the start that meets it.
+- The latest end a placement counts from includes the window's latest end (dependents' latest limits), like the Scheduler's backward scheduling; a `-` placement works on entries scheduled from their start too.
+- Rejected: a placement as a limit (it would narrow the slack and make bars late); measuring in elapsed time for tasks (a `+2d` across a weekend would land on the weekend, not two working days later).

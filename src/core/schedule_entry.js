@@ -1,5 +1,8 @@
 import {
     Temporal,
+    addNanoseconds,
+    durationNanoseconds,
+    exactDuration,
     formatEffort,
     isExactDuration,
     nanosecondsBetween,
@@ -91,11 +94,11 @@ function missingEarliest(entry, planned) {
 }
 
 /**
- * The first start from which the PlannedSlots, back to back, end at the last
- * one's earliest end; undefined without one or for an unschedulable effort.
+ * The first start from which the PlannedSlots, back to back, end at
+ * `lastEnd`; undefined without it or for an unschedulable effort.
  */
-function firstStartForLastEnd(state, entry, plannedLimits) {
-    let end = plannedLimits.at(-1).limits.earliestEnd;
+function firstStartForLastEnd(state, entry, plannedLimits, lastEnd) {
+    let end = lastEnd;
     for (const { planned } of plannedLimits.toReversed()) {
         if (!end || effortFailure(entry, planned)) return undefined;
         end = startForEnd(state, entry, planned, end);
@@ -104,16 +107,79 @@ function firstStartForLastEnd(state, entry, plannedLimits) {
 }
 
 /**
- * First to last, each starting no earlier than the previous one ends and
- * early enough for its earliest end only if that needs a later start. A
- * first start without earliest limits starts so that the last end meets
- * its earliest.
+ * Where the first PlannedSlot starts at the earliest: its own earliest
+ * limits, and without an earliest start, so that the last end meets its
+ * earliest.
  */
-function scheduleForward(state, entry, plannedLimits) {
-    const firstStart =
-        entry.planned[0].start.earliest.length === 0
-            ? firstStartForLastEnd(state, entry, plannedLimits)
-            : undefined;
+function earliestAllowedStart(state, entry, plannedLimits) {
+    const [{ planned, limits }] = plannedLimits;
+    return latestOf([
+        limits.earliestStart,
+        planned.start.earliest.length === 0 &&
+            firstStartForLastEnd(
+                state,
+                entry,
+                plannedLimits,
+                plannedLimits.at(-1).limits.earliestEnd,
+            ),
+        !effortFailure(entry, planned) &&
+            startForEnd(state, entry, planned, limits.earliestEnd),
+    ]);
+}
+
+/**
+ * `instant` moved by `duration` of available time (elapsed time for a
+ * milestone), later for `direction` 1, earlier for -1; unmoved where the
+ * available time runs out.
+ */
+function shiftInAvailableTime(state, entry, instant, duration, direction) {
+    if (entry.kind === 'milestone') {
+        const nanoseconds = durationNanoseconds(exactDuration(duration));
+        return addNanoseconds(instant, BigInt(direction) * nanoseconds);
+    }
+    const shifted =
+        direction > 0
+            ? takeAfter(state, instant, duration)?.at(-1)?.end
+            : takeBefore(state, instant, duration)?.[0]?.start;
+    return shifted ?? instant;
+}
+
+/**
+ * The first start a placement asks for, no earlier than the earliest
+ * allowed start; a `+` placement gives way where the last end would be late.
+ */
+function placedFirstStart(state, entry, plannedLimits, placement) {
+    const earliestStart = earliestAllowedStart(state, entry, plannedLimits);
+    if (!earliestStart || !placement) return earliestStart;
+    const { endLatest } = plannedLimits.at(-1).limits;
+    const { sign, duration } = placement;
+    const startFor = (lastEnd) =>
+        firstStartForLastEnd(state, entry, plannedLimits, lastEnd);
+    const placedStart =
+        sign > 0
+            ? earliestOf([
+                  shiftInAvailableTime(
+                      state,
+                      entry,
+                      earliestStart,
+                      duration,
+                      1,
+                  ),
+                  startFor(endLatest),
+              ])
+            : startFor(
+                  shiftInAvailableTime(state, entry, endLatest, duration, -1),
+              );
+    return latestOf([earliestStart, placedStart]);
+}
+
+/**
+ * First to last, each starting no earlier than the previous one ends and
+ * early enough for its earliest end only if that needs a later start. The
+ * first starts at its earliest allowed start or where the placement puts it.
+ */
+function scheduleForward(state, entry, plannedLimits, placement) {
+    const firstStart = placedFirstStart(state, entry, plannedLimits, placement);
     let previousEnd;
     return plannedLimits.map(({ planned, limits }, index) => {
         const failure = effortFailure(entry, planned);
@@ -130,9 +196,16 @@ function scheduleForward(state, entry, plannedLimits) {
     });
 }
 
-/** Last to first, each ending no later than the next one starts. */
-function scheduleBackward(state, entry, plannedLimits) {
-    let nextStart;
+/**
+ * Last to first, each ending no later than the next one starts. The last
+ * ends at its latest end or where the placement puts it.
+ */
+function scheduleBackward(state, entry, plannedLimits, placement) {
+    const { endLatest } = plannedLimits.at(-1).limits;
+    let nextStart =
+        placement &&
+        endLatest &&
+        shiftInAvailableTime(state, entry, endLatest, placement.duration, -1);
     return plannedLimits
         .toReversed()
         .map(({ planned, limits }) => {
@@ -238,6 +311,26 @@ export function missedEndLatest(entry, resolve) {
     );
 }
 
+const collect = (results) => ({
+    scheduled: results.flatMap((result) => result.scheduled),
+    problems: results.flatMap((result) => result.problems),
+});
+
+/**
+ * The limit a placement is measured from, when the entry lacks it: a `+`
+ * placement needs an earliest start (an entry scheduled from its start), a
+ * `-` one a latest end. An entry scheduled from its end without a latest end
+ * is `missing-limit` already.
+ * @returns {'earliest start'|'latest end'|undefined}
+ */
+function missingPlacementLimit(entry, plannedLimits, isForward) {
+    if (!entry.placement) return undefined;
+    if (entry.placement.sign > 0)
+        return isForward ? undefined : 'earliest start';
+    if (!isForward || plannedLimits.at(-1).limits.endLatest) return undefined;
+    return 'latest end';
+}
+
 /**
  * Schedules an entry's PlannedSlots one after another: a group spans its
  * limits; a task or milestone with an earliest limit on its first start or
@@ -255,19 +348,27 @@ export function scheduleEntry(state, entry, limitsOf) {
         planned,
         limits: limitsOf(planned),
     }));
-    let results;
     if (entry.kind === 'group')
-        results = plannedLimits.map(({ planned, limits }) =>
-            scheduleGroup(entry, planned, limits),
+        return collect(
+            plannedLimits.map(({ planned, limits }) =>
+                scheduleGroup(entry, planned, limits),
+            ),
         );
-    else if (
+    const isForward =
         entry.planned[0].start.earliest.length > 0 ||
-        entry.planned.at(-1).end.earliest.length > 0
-    )
-        results = scheduleForward(state, entry, plannedLimits);
-    else results = scheduleBackward(state, entry, plannedLimits);
-    return {
-        scheduled: results.flatMap((result) => result.scheduled),
-        problems: results.flatMap((result) => result.problems),
-    };
+        entry.planned.at(-1).end.earliest.length > 0;
+    const missing = missingPlacementLimit(entry, plannedLimits, isForward);
+    const placement = missing ? null : entry.placement;
+    const results = isForward
+        ? scheduleForward(state, entry, plannedLimits, placement)
+        : scheduleBackward(state, entry, plannedLimits, placement);
+    if (missing)
+        results.push(
+            failed(
+                entry,
+                'unusable-placement',
+                `${entry.id} has a placement but no ${missing}`,
+            ),
+        );
+    return collect(results);
 }

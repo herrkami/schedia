@@ -151,6 +151,39 @@ function parsePlannedSlot(id, kind, index, plannedSpec, timeZone) {
     return { planned: { id: `${id}#${index}`, effort, ...edges } };
 }
 
+const PLACEMENT_FORM = /^([+-])\s*(\S.*)$/;
+
+/** `'+2d'` / `'-2d'` to `{ sign, duration }`; null when absent or zero. */
+function parsePlacement(id, kind, value) {
+    if (value === undefined) return { placement: null };
+    if (kind === 'group') {
+        return { problem: invalid(id, 'placement: not allowed for a group') };
+    }
+    const match = typeof value === 'string' && PLACEMENT_FORM.exec(value);
+    const duration = match && tryParseDuration(match[2]);
+    if (!duration || duration.sign < 0) {
+        return {
+            problem: invalid(
+                id,
+                `placement: invalid value ${JSON.stringify(value)}`,
+            ),
+        };
+    }
+    if (!isExactDuration(duration)) {
+        return {
+            problem: invalid(
+                id,
+                'placement: years and months have no fixed length',
+            ),
+        };
+    }
+    if (duration.sign === 0) return { placement: null };
+    return { placement: { sign: match[1] === '+' ? 1 : -1, duration } };
+}
+
+const formatPlacement = ({ sign, duration }) =>
+    `${sign > 0 ? '+' : '-'}${formatEffort(duration)}`;
+
 /** @returns {{entry: object}|{problem: object}} */
 export function parseEntry(spec, timeZone) {
     if (spec === null || typeof spec !== 'object') {
@@ -185,6 +218,13 @@ export function parseEntry(spec, timeZone) {
 
     const retired = retiredKeyProblem(id, spec);
     if (retired) return { problem: retired };
+
+    const { placement, problem: placementProblem } = parsePlacement(
+        id,
+        kind,
+        spec.placement,
+    );
+    if (placementProblem) return { problem: placementProblem };
 
     let plannedSpecs;
     if (spec.planned !== undefined) {
@@ -232,6 +272,7 @@ export function parseEntry(spec, timeZone) {
             name: spec.name ?? id,
             kind,
             planned,
+            placement,
             scheduled: [],
             window: null,
             progress,
@@ -304,6 +345,7 @@ export function formatEntry(entry, timeZone) {
     );
     if (plannedSpecs.length === 1) Object.assign(spec, plannedSpecs[0]);
     else spec.planned = plannedSpecs;
+    if (entry.placement) spec.placement = formatPlacement(entry.placement);
     if (entry.progress !== 0) spec.progress = entry.progress;
     if (Object.keys(entry.display).length > 0)
         spec.display = { ...entry.display };
