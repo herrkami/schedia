@@ -443,17 +443,12 @@ export default class Bar {
     /** Marks from the end of the done part to now, within the bar. */
     drawOverdueEffort() {
         const { entry } = this;
-        const { core, viewport } = this.chart;
+        const { core } = this.chart;
         const overdue = overdueEffortOf(core.state, entry);
         const done = progressEnd(entry.scheduled, entry.progress);
         if (!overdue || !done) return;
         const { y, height } = this.barRect();
-        const x = viewport.dateToX(done);
-        const width =
-            Math.min(
-                viewport.dateToX(core.now()),
-                this.getX() + this.getWidth(),
-            ) - x;
+        const { x, width } = this.overdueSpan(done);
         if (width <= 0) return;
         this.$overdue = createSVG('g', { class: 'overdue-effort' });
         (this.$late ?? this.$bar_progress ?? this.$bar).after(this.$overdue);
@@ -474,6 +469,27 @@ export default class Bar {
             append_to: this.$overdue,
         });
         label.textContent = overdueEffortLabel(overdue);
+        this.updateOverdueLabel();
+    }
+
+    /** The shade's span: shown progress end to now, within the shown bar. */
+    overdueSpan(done = progressEnd(this.entry.scheduled, this.entry.progress)) {
+        const { viewport, core } = this.chart;
+        const { start, progress } = this.shownOffset;
+        const x = viewport.dateToX(done) + start + progress;
+        const end = Math.min(viewport.dateToX(core.now()), this.$bar.getEndX());
+        return { x, width: end - x };
+    }
+
+    updateOverdueEffort() {
+        if (!this.$overdue) return;
+        const { x, width } = this.overdueSpan();
+        const shade = this.$overdue.querySelector('rect');
+        shade.setAttribute('x', x);
+        shade.setAttribute('width', Math.max(0, width));
+        const label = this.$overdue.querySelector('.overdue-effort-label');
+        label.setAttribute('x', x + Math.max(0, width) / 2);
+        this.$overdue.setAttribute('display', width > 0 ? 'inline' : 'none');
         this.updateOverdueLabel();
     }
 
@@ -785,6 +801,7 @@ export default class Bar {
         this.updateHandlePosition();
         this.updateProgressBarPosition();
         this.updateLate();
+        this.updateOverdueEffort();
         this.drawGaps();
         const rest = this.barRect();
         this.$gaps?.setAttribute(

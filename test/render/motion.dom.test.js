@@ -254,3 +254,52 @@ describe('glide previews', () => {
         expect(x('B')).toBeCloseTo(restB);
     });
 });
+
+describe('the overdue shade', () => {
+    const overdueSpec = {
+        timeZone: 'UTC',
+        entries: [
+            {
+                id: 'T',
+                name: 'Draft',
+                start: { earliest: '2026-03-02' },
+                effort: '4d',
+                progress: 25,
+            },
+        ],
+    };
+    function overdueSetup() {
+        const { gantt, wrapper } = mountGantt(overdueSpec, {
+            now: '2026-03-04',
+        });
+        frames.length = 0;
+        const rect = () =>
+            wrapper.querySelector(
+                '.bar-wrapper[data-id="T"] .overdue-effort rect',
+            );
+        return { bars: gantt.chart.bars, rect };
+    }
+
+    test('moves with the shown offset and keeps its right end at now', () => {
+        const { bars, rect } = overdueSetup();
+        const x = rect().getX();
+        const right = x + rect().getWidth();
+        bars.setDragOffset('T', { start: 30, end: 30 });
+        expect(rect().getX()).toBe(x + 30);
+        expect(rect().getX() + rect().getWidth()).toBeCloseTo(right);
+        bars.setDragOffset('T', {});
+        expect(rect().getX()).toBe(x);
+        expect(rect().getWidth()).toBeCloseTo(right - x);
+    });
+
+    test('follows the progress offset and narrows by it', () => {
+        const { bars, rect } = overdueSetup();
+        const x = rect().getX();
+        const width = rect().getWidth();
+        bars.setDragOffset('T', { progress: 20 });
+        expect(rect().getX()).toBe(x + 20);
+        expect(rect().getWidth()).toBeCloseTo(width - 20);
+        bars.setDragOffset('T', {});
+        expect(rect().getX()).toBe(x);
+    });
+});
