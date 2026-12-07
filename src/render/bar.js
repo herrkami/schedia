@@ -324,7 +324,7 @@ export default class Bar {
         missedLatest = missedLatestOf(this.chart.core.state, this.entry),
     ) {
         const { entry } = this;
-        const later = slackOf(this.chart.core.state, entry)?.later ?? null;
+        const after = slackOf(this.chart.core.state, entry)?.after ?? null;
         this.late = entry.display.invalid ? null : lateOf(entry, missedLatest);
         this.$marks?.remove();
         this.$late?.remove();
@@ -335,27 +335,27 @@ export default class Bar {
         this.bar_group.prepend(this.$marks);
         this.group.classList.toggle(
             'critical',
-            !entry.display.invalid && isCritical(later),
+            !entry.display.invalid && isCritical(after),
         );
         if (entry.display.invalid) return;
 
         const bottomY = this.getY() + this.getHeight() - 1;
-        const line = slackLine(entry, later, (instant) =>
+        const line = slackLine(entry, after, (instant) =>
             this.chart.viewport.dateToX(instant),
         );
-        if (line) this.drawSlack(line, later, bottomY);
+        if (line) this.drawSlack(line, after, bottomY);
         this.drawLate(this.late);
         this.drawOverdueEffort();
     }
 
-    drawSlack({ x1, x2 }, later, y) {
+    drawSlack({ x1, x2 }, after, y) {
         const slack = createSVG('g', {
             class: 'slack',
             append_to: this.$marks,
         });
         createSVG('title', { append_to: slack }).textContent = slackHint(
             this.entry,
-            later,
+            after,
         );
         createSVG('line', {
             x1,
@@ -379,7 +379,7 @@ export default class Bar {
             class: 'slack-label',
             append_to: slack,
         });
-        label.textContent = slackLabel(later);
+        label.textContent = slackLabel(after);
         if (label.getBBox().width > x2 - x1) label.remove();
     }
 

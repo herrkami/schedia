@@ -2,7 +2,11 @@ import { expect, test } from 'vitest';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { State } from '../../src/core/state.js';
 import { schedule } from '../../src/core/scheduler.js';
-import { overdueEffortOf, slackOf } from '../../src/core/index.js';
+import {
+    allowedEdgesOf,
+    overdueEffortOf,
+    slackOf,
+} from '../../src/core/index.js';
 import { TimeSet } from '../../src/time/time_set.js';
 
 // Before every test date.
@@ -71,6 +75,7 @@ function randomState(random) {
             planned,
             scheduled: [],
             window: null,
+            resolvedLimits: null,
             progress: 0,
             display: {},
         };
@@ -95,6 +100,7 @@ test(
             expect(result.changed).toBeInstanceOf(Set);
             expect(Array.isArray(result.problems)).toBe(true);
             for (const entry of state.entries) {
+                allowedEdgesOf(state, entry);
                 slackOf(state, entry);
                 overdueEffortOf(state, entry);
             }

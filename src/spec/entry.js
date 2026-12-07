@@ -275,6 +275,7 @@ export function parseEntry(spec, timeZone) {
             placement,
             scheduled: [],
             window: null,
+            resolvedLimits: null,
             progress,
             display: { ...display },
         },

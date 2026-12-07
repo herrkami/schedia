@@ -23,3 +23,26 @@ export function earliestOf(instants) {
         undefined,
     );
 }
+
+const compareResolved = (a, b) =>
+    Temporal.Instant.compare(a.instant, b.instant);
+
+/** The `{ instant, limit }` with the latest defined instant, the first on ties. */
+export const latestResolved = (resolved) =>
+    resolved.reduce(
+        (latest, next) =>
+            next.instant && (!latest || compareResolved(next, latest) > 0)
+                ? next
+                : latest,
+        undefined,
+    );
+
+/** The `{ instant, limit }` with the earliest defined instant, the first on ties. */
+export const earliestResolved = (resolved) =>
+    resolved.reduce(
+        (earliest, next) =>
+            next.instant && (!earliest || compareResolved(next, earliest) < 0)
+                ? next
+                : earliest,
+        undefined,
+    );

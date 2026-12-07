@@ -4,21 +4,21 @@ import { Temporal, formatDuration } from '../time/temporal_utils.js';
 const endLatestOf = (entry) => entry.window?.end.latest ?? null;
 
 /**
- * From the entry's end to its window's latest end, or null unless the
- * `later` slack is positive.
- * @param {Temporal.Duration | null} later
+ * From the entry's end to its window's latest end, or null unless slack
+ * `after` is positive.
+ * @param {Temporal.Duration | null} after
  */
-export function slackLine(entry, later, toX) {
+export function slackLine(entry, after, toX) {
     const latest = endLatestOf(entry);
     const end = scheduledEnd(entry);
-    if (!later || later.sign <= 0 || !latest || !end) return null;
+    if (!after || after.sign <= 0 || !latest || !end) return null;
     if (Temporal.Instant.compare(latest, end) <= 0) return null;
     return { x1: toX(end), x2: toX(latest) };
 }
 
-/** @param {Temporal.Duration | null} later */
-export function isCritical(later) {
-    return later != null && later.sign <= 0;
+/** @param {Temporal.Duration | null} after */
+export function isCritical(after) {
+    return after != null && after.sign <= 0;
 }
 
 /**
@@ -47,9 +47,9 @@ export function lateOf(entry, missed) {
 const shortDuration = (duration) =>
     formatDuration(duration, { shortForm: true });
 
-/** `+2d slack` for positive `later` slack, else null. */
-export function slackLabel(later) {
-    return later?.sign > 0 ? `+${shortDuration(later)} slack` : null;
+/** `+2d slack` for positive slack `after`, else null. */
+export function slackLabel(after) {
+    return after?.sign > 0 ? `+${shortDuration(after)} slack` : null;
 }
 
 /** How long the entry ends after `from`. */
@@ -97,9 +97,9 @@ export const entryNames = (state) => (id) => {
     return entry ? displayName(entry) : id;
 };
 
-/** @param {Temporal.Duration} later */
-export function slackHint(entry, later) {
-    return `${displayName(entry)} can start up to ${shortDuration(later)} later without missing a latest end.`;
+/** @param {Temporal.Duration} after */
+export function slackHint(entry, after) {
+    return `${displayName(entry)} can start up to ${shortDuration(after)} later without missing a latest end.`;
 }
 
 /** @param late the entry's `lateOf` */

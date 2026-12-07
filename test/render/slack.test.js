@@ -63,8 +63,8 @@ describe('slackLine', () => {
 
     test('is null for zero, negative or null slack', () => {
         const entry = entryWith({ endLatest: at('2026-03-03T04:00Z') });
-        for (const later of [hours(0), hours(-2), null])
-            expect(slackLine(entry, later, toX)).toBe(null);
+        for (const after of [hours(0), hours(-2), null])
+            expect(slackLine(entry, after, toX)).toBe(null);
     });
 
     test('is null without a latest end after the end', () => {

@@ -936,8 +936,8 @@ function withAvailability(entries, availability) {
     return { state, ...schedule(state) };
 }
 
-const laterOf = (state, id) =>
-    slackOf(state, state.entry(id))?.later?.toString() ?? null;
+const afterOf = (state, id) =>
+    slackOf(state, state.entry(id))?.after?.toString() ?? null;
 const endLatestOf = (state, id) => state.entry(id).window?.end.latest ?? null;
 const endLatestCauseOf = (state, id) => state.entry(id).window.end.latestCause;
 
@@ -961,19 +961,41 @@ describe('schedule windows and slack', () => {
             }),
         ]);
         expect(endLatestOf(state, 'A')).toEqual(day('12-05'));
-        expect(laterOf(state, 'A')).toBe('P3D');
-        expect(slackOf(state, state.entry('A')).earlier.toString()).toBe(
-            'PT0S',
-        );
+        expect(afterOf(state, 'A')).toBe('P3D');
+        expect(slackOf(state, state.entry('A')).before.toString()).toBe('PT0S');
     });
 
-    test('earlier slack runs from the earliest start to the scheduled start', () => {
+    test('slack before runs from the earliest allowed start, anchors resolved against scheduled edges', () => {
         const { state } = run([
             entry('C', { end: { latest: [day('12-10')] } }),
             entry('D', { start: { earliest: [endOf('C'), day('12-01')] } }),
         ]);
-        expect(slackOf(state, state.entry('D')).earlier.toString()).toBe('P9D');
-        expect(slackOf(state, state.entry('C')).earlier).toBe(null);
+        expect(slackOf(state, state.entry('D')).before.toString()).toBe('PT0S');
+        expect(slackOf(state, state.entry('C')).before).toBe(null);
+    });
+
+    test('stores the limits each PlannedSlot is scheduled by', () => {
+        const { state } = run([
+            entry('A', { start: { earliest: [day('12-01')] } }),
+            entry('B', {
+                start: { earliest: [day('11-30'), endOf('A')] },
+                end: { latest: [day('12-09'), endOf('A', 'P5D')] },
+            }),
+        ]);
+        const b = state.entry('B');
+        const [start, endLatest] = [b.planned[0].start, b.planned[0].end];
+        expect(b.resolvedLimits).toEqual([
+            {
+                earliestStart: day('12-02'),
+                earliestEnd: undefined,
+                endLatest: day('12-07'),
+                setBy: {
+                    earliestStart: start.earliest[1],
+                    earliestEnd: undefined,
+                    endLatest: endLatest.latest[1],
+                },
+            },
+        ]);
     });
 
     test('a milestone measures slack in elapsed time', () => {
@@ -987,7 +1009,7 @@ describe('schedule windows and slack', () => {
             ],
             weekdays,
         );
-        expect(laterOf(state, 'M')).toBe('P2D');
+        expect(afterOf(state, 'M')).toBe('P2D');
     });
 
     test('a group has no slack', () => {
@@ -1012,7 +1034,7 @@ describe('schedule windows and slack', () => {
             ],
             weekdays,
         );
-        expect(laterOf(state, 'A')).toBe('PT16H');
+        expect(afterOf(state, 'A')).toBe('PT16H');
     });
 
     test('a latest end limit of a dependent gives its target negative slack', () => {
@@ -1023,8 +1045,8 @@ describe('schedule windows and slack', () => {
                 end: { latest: [day('12-02')] },
             }),
         ]);
-        expect(laterOf(state, 'B')).toBe('-P1D');
-        expect(laterOf(state, 'A')).toBe('-P1D');
+        expect(afterOf(state, 'B')).toBe('-P1D');
+        expect(afterOf(state, 'A')).toBe('-P1D');
         expect(endLatestOf(state, 'A')).toEqual(day('12-01'));
         expect(problems).toEqual([
             {
@@ -1049,7 +1071,7 @@ describe('schedule windows and slack', () => {
         // X#0: latest start 12-04, earliest 12-02; X#1: 12-04 and, after
         // X#0, 12-03
         expect(endLatestOf(state, 'X')).toEqual(day('12-05'));
-        expect(laterOf(state, 'X')).toBe('P1D');
+        expect(afterOf(state, 'X')).toBe('P1D');
     });
 
     test('a start anchor limits only the first PlannedSlot', () => {
@@ -1065,7 +1087,8 @@ describe('schedule windows and slack', () => {
         ]);
         expect(state.entry('X').window.start.latest).toEqual(day('12-05'));
         expect(endLatestOf(state, 'X')).toBe(null);
-        expect(laterOf(state, 'X')).toBe(null);
+        // Moving X later pushes D toward its latest end.
+        expect(afterOf(state, 'X')).toBe('P3D');
     });
 
     test('a start anchor with a gap limits through availability', () => {
@@ -1105,9 +1128,8 @@ describe('schedule windows and slack', () => {
             '2026-12-06T00:00:00Z',
         ]);
         expect(endLatestOf(state, 'X')).toBe(null);
-        expect(laterOf(state, 'X')).toBe(null);
-        // X has no latest start, so neither has D's window an end latest
-        expect(laterOf(state, 'D')).toBe(null);
+        expect(afterOf(state, 'X')).toBe(null);
+        expect(afterOf(state, 'D')).toBe('-P1D');
         expect(problems).toEqual([
             {
                 code: 'late',
@@ -1184,9 +1206,9 @@ describe('schedule windows and slack', () => {
             '2026-12-16T00:00:00Z',
         ]);
         expect(endLatestOf(state, 'C')).toEqual(day('12-15'));
-        expect(laterOf(state, 'C')).toBe('PT0S');
-        expect(laterOf(state, 'D')).toBe('PT0S');
-        expect(laterOf(state, 'M')).toBe('PT0S');
+        expect(afterOf(state, 'C')).toBe('PT0S');
+        expect(afterOf(state, 'D')).toBe('PT0S');
+        expect(afterOf(state, 'M')).toBe('PT0S');
     });
 
     describe("a group passes its dependents' limits to its end anchors", () => {
@@ -1203,18 +1225,20 @@ describe('schedule windows and slack', () => {
         test('tight', () => {
             const { state } = run(entries(day('12-05')));
             expect(endLatestOf(state, 'C')).toEqual(day('12-04'));
-            expect(laterOf(state, 'C')).toBe('PT0S');
+            expect(afterOf(state, 'C')).toBe('PT0S');
             expect(endLatestOf(state, 'P')).toEqual(day('12-04'));
-            expect(laterOf(state, 'P')).toBe(null);
+            expect(afterOf(state, 'P')).toBe(null);
             // The group's start pulls A's start, and A's end with it.
             expect(endLatestOf(state, 'A')).toEqual(day('12-05'));
-            expect(laterOf(state, 'A')).toBe('P3D');
+            // A pushes only the group's start, which has no latest limit
+            // but A's start.
+            expect(afterOf(state, 'A')).toBe(null);
         });
 
         test('with room', () => {
             const { state } = run(entries(day('12-10')));
             expect(endLatestOf(state, 'C')).toEqual(day('12-09'));
-            expect(laterOf(state, 'C')).toBe('P5D');
+            expect(afterOf(state, 'C')).toBe('P5D');
         });
     });
 
@@ -1231,7 +1255,7 @@ describe('schedule windows and slack', () => {
             }),
         ]);
         expect(endLatestOf(state, 'C')).toEqual(day('12-03'));
-        expect(laterOf(state, 'C')).toBe('-P1D');
+        expect(afterOf(state, 'C')).toBe('-P1D');
     });
 
     test('a group follows its child as scheduled last', () => {
@@ -1274,13 +1298,14 @@ describe('schedule windows and slack', () => {
         const result = (id) => [
             ...span(state, id),
             endLatestOf(state, id).toString(),
-            laterOf(state, id),
+            afterOf(state, id),
         ];
         expect(result('A')).toEqual([
             '2026-12-07T00:00:00Z',
             '2026-12-07T14:00:00Z',
             '2026-12-16T16:00:00Z',
-            'P9DT2H',
+            // B's 10h after A counts as pushed: the estimate understates.
+            'P8DT16H',
         ]);
         expect(result('B')).toEqual([
             '2026-12-08T00:00:00Z',
@@ -1308,7 +1333,7 @@ describe('schedule windows and slack', () => {
         ]);
     });
 
-    test('cycle members have no latest end and no slack', () => {
+    test('cycle members have no latest end and slack only from own limits', () => {
         const { state } = run([
             entry('A', {
                 start: { earliest: [day('03-01'), endOf('B')] },
@@ -1319,10 +1344,10 @@ describe('schedule windows and slack', () => {
                 end: { latest: [day('03-10')] },
             }),
         ]);
-        for (const id of ['A', 'B']) {
-            expect(endLatestOf(state, id)).toBe(null);
-            expect(laterOf(state, id)).toBe(null);
-        }
+        for (const id of ['A', 'B']) expect(endLatestOf(state, id)).toBe(null);
+        expect(afterOf(state, 'A')).toBe('P8D');
+        expect(state.entry('B').scheduled).toEqual([]);
+        expect(afterOf(state, 'B')).toBe(null);
     });
 
     test('a changed latest end limit of a dependent lists the anchored entry', () => {
@@ -1337,7 +1362,7 @@ describe('schedule windows and slack', () => {
         b.planned[0].end.latest = [day('12-08')];
         const { changed } = schedule(state);
         expect([...changed].sort()).toEqual(['A', 'B']);
-        expect(laterOf(state, 'A')).toBe('P5D');
+        expect(afterOf(state, 'A')).toBe('P5D');
     });
 
     test('a gap in months is a problem and the limit is unusable', () => {
@@ -1356,7 +1381,7 @@ describe('schedule windows and slack', () => {
             },
         ]);
         expect(span(state, 'B')[0]).toBe('2026-12-03T00:00:00Z');
-        expect(laterOf(state, 'A')).toBe(null);
+        expect(afterOf(state, 'A')).toBe(null);
     });
 
     test('each problem is reported once', () => {
@@ -1576,7 +1601,7 @@ describe('schedule and now', () => {
             ),
         ]);
         expect(slots(state, 'A')).toEqual(days(['03-06', '03-10']));
-        expect(laterOf(state, 'A')).toBe('PT0S');
+        expect(afterOf(state, 'A')).toBe('PT0S');
         expect(problems).toEqual([]);
     });
 
@@ -1591,7 +1616,7 @@ describe('schedule and now', () => {
                 }),
             ),
         ]);
-        expect(laterOf(state, 'A')).toBe('P5D');
+        expect(afterOf(state, 'A')).toBe('P5D');
     });
 
     test('a fully done task keeps its slack', () => {
@@ -1606,7 +1631,7 @@ describe('schedule and now', () => {
             ),
         ]);
         expect(slots(state, 'A')).toEqual(days(['03-01', '03-03']));
-        expect(laterOf(state, 'A')).toBe('P1D');
+        expect(afterOf(state, 'A')).toBe('P1D');
         expect(problems).toEqual([]);
     });
 
@@ -1719,7 +1744,7 @@ describe('schedule and now', () => {
                     },
                 ]),
             ]);
-            expect(laterOf(state, 'X')).toBe('P2D');
+            expect(afterOf(state, 'X')).toBe('P2D');
         });
 
         test('a PlannedSlot ends by the next one latest start', () => {
@@ -1736,7 +1761,7 @@ describe('schedule and now', () => {
             ]);
             // X#1 starts by 03-09, so X#0 by 03-08 and A ends by 03-08
             expect(endLatestOf(state, 'A')).toEqual(day('03-08'));
-            expect(laterOf(state, 'A')).toBe('P6D');
+            expect(afterOf(state, 'A')).toBe('P6D');
         });
     });
 });

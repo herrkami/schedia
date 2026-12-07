@@ -8,7 +8,7 @@ import {
 } from '../time/temporal_utils.js';
 import { missedLatestOf, overdueEffortOf } from './derived.js';
 import { isFixed, scheduledInstant, shiftByGap } from './limits.js';
-import { earliestOf, latestOf } from './propagators.js';
+import { earliestResolved, latestResolved } from './propagators.js';
 import { lateProblems, scheduleEntry } from './schedule_entry.js';
 import { computeWindows } from './windows.js';
 
@@ -111,29 +111,56 @@ function scheduleEntries(state, sequence, { windows, droppedLimits }, now) {
     const resolveLatest = (limit) =>
         resolveEarliest(limit) ?? windowLatestInstant(state, limit);
 
-    const limitsOf = (entry) => (planned) => {
-        const ownEndLatest = earliestOf(
-            planned.end.latest
-                .filter((limit) => !droppedLimits.has(limit))
-                .map(resolveLatest),
+    const resolvedBy = (resolve) => (limit) => ({
+        instant: resolve(limit),
+        limit,
+    });
+
+    // `setBy`: the limit behind each instant, for `allowedEdgesOf`.
+    const limitsOf = (entry, planned) => {
+        const ownEndLatest = planned.end.latest
+            .filter((limit) => !droppedLimits.has(limit))
+            .map(resolvedBy(resolveLatest));
+        const windowEnd = windows.get(planned.id)?.end;
+        const earliestStart = latestResolved(
+            planned.start.earliest.map(resolvedBy(resolveEarliest)),
+        );
+        const earliestEnd = latestResolved(
+            planned.end.earliest.map(resolvedBy(resolveEarliest)),
+        );
+        const endLatest = earliestResolved(
+            entry.kind === 'group'
+                ? ownEndLatest
+                : [
+                      ...ownEndLatest,
+                      {
+                          instant: windowEnd?.latest,
+                          limit: windowEnd?.latestCause?.limit ?? null,
+                      },
+                  ],
         );
         return {
-            earliestStart: latestOf(
-                planned.start.earliest.map(resolveEarliest),
-            ),
-            earliestEnd: latestOf(planned.end.earliest.map(resolveEarliest)),
-            endLatest:
-                entry.kind === 'group'
-                    ? ownEndLatest
-                    : earliestOf([
-                          ownEndLatest,
-                          windows.get(planned.id)?.end.latest,
-                      ]),
+            earliestStart: earliestStart?.instant,
+            earliestEnd: earliestEnd?.instant,
+            endLatest: endLatest?.instant,
+            setBy: {
+                earliestStart: earliestStart?.limit,
+                earliestEnd: earliestEnd?.limit,
+                endLatest: endLatest?.limit,
+            },
         };
     };
 
     const scheduleAndStore = (entry) => {
-        const result = scheduleEntry(state, entry, limitsOf(entry));
+        const resolvedLimits = entry.planned.map((planned) =>
+            limitsOf(entry, planned),
+        );
+        entry.resolvedLimits = resolvedLimits;
+        const result = scheduleEntry(
+            state,
+            entry,
+            (planned) => resolvedLimits[entry.planned.indexOf(planned)],
+        );
         entry.scheduled = result.scheduled;
         problems.push(...result.problems);
         const overdue = overdueEffortOf(state, entry, now);
@@ -174,12 +201,12 @@ function wholeMinutes(duration) {
 }
 
 /**
- * Recomputes `scheduled` and `window` of every entry from `planned` and
- * `progress`: the windows from all limits, then each entry inside its
- * window. `now` only marks overdue effort; it is recorded as
- * `state.scheduledAt`. `changed` holds the entries whose `scheduled`,
- * `window` or `missedLatestOf` changed: everything a chart draws from the
- * schedule.
+ * Recomputes `scheduled`, `window` and `resolvedLimits` of every entry from
+ * `planned` and `progress`: the windows from all limits, then each entry
+ * inside its window by its `resolvedLimits`. `now` only marks overdue
+ * effort; it is recorded as `state.scheduledAt`. `changed` holds the entries
+ * whose `scheduled`, `window` or `missedLatestOf` changed: everything a chart
+ * draws from the schedule.
  * @param {import('./state.js').State} state
  * @param {Temporal.Instant} now one instant for the whole run
  * @returns {{ changed: Set<string>, problems: object[] }}

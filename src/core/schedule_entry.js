@@ -10,7 +10,12 @@ import {
 } from '../time/temporal_utils.js';
 import { takeAfter, takeBefore } from './availability.js';
 import { describeLimit } from './limits.js';
-import { SEARCH_LIMIT_YEARS, earliestOf, latestOf } from './propagators.js';
+import {
+    SEARCH_LIMIT_YEARS,
+    earliestOf,
+    latestOf,
+    latestResolved,
+} from './propagators.js';
 import { plannedSpan } from './scheduled.js';
 
 const failed = (entry, code, message) => ({
@@ -108,21 +113,32 @@ function firstStartForLastEnd(state, entry, plannedLimits, lastEnd) {
 
 /**
  * The earliest allowed start: the first PlannedSlot's own earliest start, or
- * without one the start that meets the last earliest end.
+ * without one the start that meets the last earliest end; `limit` is the
+ * limit that sets it (from `setBy` of the resolved limits).
+ * @returns {{ instant: Temporal.Instant, limit: object } | undefined}
  */
-function earliestAllowedStart(state, entry, plannedLimits) {
+export function earliestAllowedStart(state, entry, plannedLimits) {
     const [{ planned, limits }] = plannedLimits;
-    return latestOf([
-        limits.earliestStart,
-        planned.start.earliest.length === 0 &&
-            firstStartForLastEnd(
-                state,
-                entry,
-                plannedLimits,
-                plannedLimits.at(-1).limits.earliestEnd,
-            ),
-        !effortFailure(entry, planned) &&
-            startForEnd(state, entry, planned, limits.earliestEnd),
+    const lastLimits = plannedLimits.at(-1).limits;
+    return latestResolved([
+        { instant: limits.earliestStart, limit: limits.setBy?.earliestStart },
+        {
+            instant:
+                planned.start.earliest.length === 0 &&
+                firstStartForLastEnd(
+                    state,
+                    entry,
+                    plannedLimits,
+                    lastLimits.earliestEnd,
+                ),
+            limit: lastLimits.setBy?.earliestEnd,
+        },
+        {
+            instant:
+                !effortFailure(entry, planned) &&
+                startForEnd(state, entry, planned, limits.earliestEnd),
+            limit: limits.setBy?.earliestEnd,
+        },
     ]);
 }
 
@@ -148,7 +164,11 @@ function shiftInAvailableTime(state, entry, instant, duration, direction) {
  * allowed start; a `+` placement gives way where the last end would be late.
  */
 function placedFirstStart(state, entry, plannedLimits, placement) {
-    const allowedStart = earliestAllowedStart(state, entry, plannedLimits);
+    const allowedStart = earliestAllowedStart(
+        state,
+        entry,
+        plannedLimits,
+    )?.instant;
     if (!allowedStart || !placement) return allowedStart;
     const { endLatest } = plannedLimits.at(-1).limits;
     const { sign, duration } = placement;
@@ -332,7 +352,9 @@ function missingPlacementLimit(entry, plannedLimits, isForward) {
  *   earliestStart?: Temporal.Instant,
  *   earliestEnd?: Temporal.Instant,
  *   endLatest?: Temporal.Instant,
- * }} limitsOf per PlannedSlot: the resolved instants to schedule by
+ *   setBy?: object,
+ * }} limitsOf per PlannedSlot: the resolved instants to schedule by and
+ *   optionally the limit behind each
  * @returns {{ scheduled: object[], problems: object[] }}
  */
 export function scheduleEntry(state, entry, limitsOf) {

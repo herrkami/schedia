@@ -750,3 +750,13 @@ An entry may carry `placement: '+2d' | '-2d'` (tasks and milestones; `invalid-sp
 - The earliest allowed start a `+` placement counts from is where the Scheduler starts the entry without one, so an entry with only an earliest end measures from the start that meets it.
 - A `-` placement counts from the latest end the Scheduler schedules by, which includes the window's latest end (the dependents' latest limits), not only the entry's own latest limits. Why: counting from own limits only would let a `-` placement make a dependent late, and this latest end is where the Scheduler puts an entry without a placement. A `-` placement works on entries scheduled from their start too.
 - Rejected: a placement as a limit (it would narrow the slack and make bars late); measuring in elapsed time for tasks (a `+2d` across a weekend would land on the weekend, not two working days later); counting a `-` placement from the entry's own latest limits only, as the spec Term literally says (see above).
+
+### Slack before and after from the scheduled edges
+
+`slackOf` returns `{ before, after }`, an estimate (drag-stops spec, "Slack for display"). Points the spec leaves open:
+
+- A pushed group moves only its edges anchored to a pushed edge; a task or milestone moves whole. Why: a group spans its limits, so `start: { at: 'A.start' }` moves its start with A but not its end; counting both edges made every entry feeding a group critical.
+- `latest` anchors on pushed edges don't count: they move along with the drag (D's `end.latest: '2d after A.end'` does not limit A).
+- Only usable anchors push (an anchor with a gap in months or an unknown TimeSet does not resolve, so it pushes nothing).
+- `allowedEdgesOf`'s `limit` for a latest allowed end the window sets is the window cause's limit, `null` when another entry's edge sets it (`{ id, edge }` carries no limit).
+- Rejected: the literal rule (every pushed entry's own `latest` limits, both edges): it marks A critical in the spec example through the group's `at` limits and through limits anchored to A itself.
