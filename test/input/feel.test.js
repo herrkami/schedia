@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { magnetic, rubberBand, snapStepPx } from '../../src/input/feel.js';
+import {
+    MAGNETIC_PULL,
+    magnetic,
+    rubberBand,
+    snapStepPx,
+} from '../../src/input/feel.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
 describe('magnetic', () => {
@@ -31,12 +36,16 @@ describe('magnetic', () => {
         }
     });
 
-    test('pulls a quarter step in tighter than the single sine map', () => {
-        const single = 0.25 - 1 / (2 * Math.PI);
+    test('blends the sine map with itself applied twice by MAGNETIC_PULL', () => {
+        const sineMap = (t) => t - Math.sin(2 * Math.PI * t) / (2 * Math.PI);
+        const single = sineMap(0.25);
         const shownT =
             (magnetic(snapX + stepPx / 4, snapX, stepPx) - snapX) / stepPx;
-        expect(shownT).toBeLessThan(single);
-        expect(shownT).toBeCloseTo(0.048, 3);
+        expect(shownT).toBeCloseTo(
+            (1 - MAGNETIC_PULL) * single + MAGNETIC_PULL * sineMap(single),
+            9,
+        );
+        if (MAGNETIC_PULL > 0) expect(shownT).toBeLessThan(single);
     });
 
     test('barely moves near the snap point', () => {

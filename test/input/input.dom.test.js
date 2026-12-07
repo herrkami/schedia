@@ -441,9 +441,11 @@ describe('drag feel', () => {
         const { motion, bar, day, press, moveTo, release } = mountChain();
         const a = bar('A').getX();
         press(bar('A'), a);
-        moveTo(a + day / 2 + 10);
-        release(a + day / 2 + 10);
+        // Just past the half-way point, which the magnetic map keeps for any pull.
+        moveTo(a + day / 2 + 1);
+        release(a + day / 2 + 1);
         runFrames(2);
+        expect(motion.running).toBe(true);
         const shown = bar('A').getX();
         expect(shown).not.toBeCloseTo(a + day);
 
