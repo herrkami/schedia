@@ -1,4 +1,5 @@
 import { $ } from '../render/svg_utils';
+import { Temporal } from '../time/temporal_utils.js';
 import { progressAt } from '../render/progress.js';
 import AutoScroll from './autoscroll.js';
 import { magnetic, rubberBand, snapStepPx } from './feel.js';
@@ -82,6 +83,17 @@ function editPosition(edit) {
 /** Instants or progress values. */
 function samePosition(a, b) {
     return typeof a === 'number' ? a === b : a.equals(b);
+}
+
+/**
+ * Whether a resize previewed at `previewed` for the snapped pointer
+ * `position` is held at its minimum length: the dragged edge stays on the
+ * far side of the pointer from the other edge.
+ */
+function atMinLength(type, previewed, position) {
+    if (!type.startsWith('resize')) return false;
+    const order = Temporal.Instant.compare(previewed, position);
+    return type === 'resize-right' ? order > 0 : order < 0;
 }
 
 /** The drag type a press on `element` starts. */
@@ -235,10 +247,9 @@ export default class Drag {
             return;
         }
         const previewed = editPosition(preview.edit);
-        const atMinLength =
-            state.type.startsWith('resize') &&
-            !samePosition(previewed, position);
-        state.clamped = Boolean(preview.cause) || atMinLength;
+        state.clamped =
+            Boolean(preview.cause) ||
+            atMinLength(state.type, previewed, position);
         // Clamped back to its start, the edit changes nothing.
         state.edit = samePosition(previewed, state.start) ? null : preview.edit;
         bars.showPreview(preview, state.id);

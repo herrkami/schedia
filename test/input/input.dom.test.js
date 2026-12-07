@@ -125,6 +125,21 @@ describe('drag feel', () => {
         ],
     };
 
+    const weekdays = {
+        ...chain,
+        timeSets: {
+            weekdays: {
+                weekly: Object.fromEntries(
+                    ['mon', 'tue', 'wed', 'thu', 'fri'].map((day) => [
+                        day,
+                        [['00:00', '24:00']],
+                    ]),
+                ),
+            },
+        },
+        availability: 'weekdays',
+    };
+
     let frames;
     // Unique across tests: charts of earlier tests may still cancel theirs.
     let lastId = 0;
@@ -319,20 +334,6 @@ describe('drag feel', () => {
     });
 
     test('a move the Planner adjusts follows the pointer undamped', () => {
-        const weekdays = {
-            ...chain,
-            timeSets: {
-                weekdays: {
-                    weekly: Object.fromEntries(
-                        ['mon', 'tue', 'wed', 'thu', 'fri'].map((day) => [
-                            day,
-                            [['00:00', '24:00']],
-                        ]),
-                    ),
-                },
-            },
-            availability: 'weekdays',
-        };
         const { wrapper, bar, day, press, moveTo } = mountChain({}, weekdays);
         const a = bar('A').getX();
         press(bar('A'), a);
@@ -340,6 +341,37 @@ describe('drag feel', () => {
         moveTo(a + 5 * day);
         expect(wrapper.querySelector('.drag-limit')).toBe(null);
         expect(bar('A').getX()).toBeCloseTo(a + 5 * day);
+    });
+
+    test('a resize the Planner adjusts follows the pointer undamped', () => {
+        const { bar, handle, xOf, press, moveTo } = mountChain({}, weekdays);
+        press(handle('A', 'right'), bar('A').getX() + bar('A').getWidth());
+        // Sunday: the preview ends A on Friday's end, before the weekend.
+        const sunday = xOf(Temporal.Instant.from('2026-03-08T00:00Z'));
+        moveTo(sunday);
+        expect(bar('A').getX() + bar('A').getWidth()).toBeCloseTo(sunday);
+    });
+
+    test('a resize edge the Planner moves short of the pointer is not a stop', () => {
+        const { gantt, bar, handle, day, press, moveTo } = mountChain();
+        const preview = gantt.core.preview.bind(gantt.core);
+        vi.spyOn(gantt.core, 'preview').mockImplementation((edit) =>
+            preview({ ...edit, end: edit.end.subtract({ hours: 24 }) }),
+        );
+        const end = bar('A').getX() + bar('A').getWidth();
+        press(handle('A', 'right'), end);
+        moveTo(end + 2 * day);
+        expect(bar('A').getX() + bar('A').getWidth()).toBeCloseTo(end + 2 * day);
+    });
+
+    test('a resize at its minimum length rubber-bands', () => {
+        const { bar, handle, day, press, moveTo } = mountChain();
+        const end = bar('A').getX() + bar('A').getWidth();
+        press(handle('A', 'left'), bar('A').getX());
+        moveTo(end + 2 * day);
+        const shown = bar('A').getX();
+        expect(shown).toBeGreaterThan(end - day);
+        expect(shown).toBeLessThan(end + day);
     });
 
     test('a drag past an anchor rubber-bands, then settles at the limit', () => {
