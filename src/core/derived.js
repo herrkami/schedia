@@ -6,7 +6,7 @@ import {
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { isFixed, isUsableGap, scheduledInstant } from './limits.js';
-import { missedEndLatest } from './schedule_entry.js';
+import { earliestAllowedStart, missedEndLatest } from './schedule_entry.js';
 import { effortSplit } from './progress.js';
 import { earliestOf } from './propagators.js';
 import { plannedSpan, scheduledStart } from './scheduled.js';
@@ -16,7 +16,7 @@ import { nowOf } from './state.js';
  * Available time from `from` to `to`, elapsed time for a milestone; negative
  * when `to` lies before `from`.
  */
-function distance(state, entry, from, to) {
+export function timeBetween(state, entry, from, to) {
     if (entry.kind !== 'task')
         return nanosecondsToDuration(nanosecondsBetween(from, to));
     if (Temporal.Instant.compare(from, to) <= 0)
@@ -26,8 +26,10 @@ function distance(state, entry, from, to) {
 
 /**
  * The earliest allowed start and latest allowed end, each with the limit
- * that sets it, as the Scheduler stored them last (`resolvedLimits`); null
- * per missing side. Null for groups and before the first schedule.
+ * that sets it, from the limits the Scheduler resolved last
+ * (`resolvedLimits`) and the entry's current PlannedSlots, so an edited
+ * effort counts; `limit` is null where another entry's edge sets the latest
+ * end. Null per missing side; null for groups and before the first schedule.
  * @returns {{
  *   earliestAllowedStart: { instant: Temporal.Instant, limit: object } | null,
  *   latestAllowedEnd: { instant: Temporal.Instant, limit: object } | null,
@@ -42,8 +44,13 @@ export function allowedEdgesOf(state, entry) {
     )
         return null;
     const { endLatest, setBy } = resolvedLimits.at(-1);
+    const plannedLimits = entry.planned.map((planned, index) => ({
+        planned,
+        limits: resolvedLimits[index],
+    }));
     return {
-        earliestAllowedStart: resolvedLimits[0].earliestAllowedStart ?? null,
+        earliestAllowedStart:
+            earliestAllowedStart(state, entry, plannedLimits) ?? null,
         latestAllowedEnd: endLatest
             ? { instant: endLatest, limit: setBy.endLatest }
             : null,
@@ -66,7 +73,7 @@ const EDGE_NAMES = ['start', 'end'];
 /**
  * From the scheduled `edges` of each PlannedSlot of `holder` to each of their
  * `latest` limits `isCounted` keeps, resolved against the scheduled edges,
- * measured for `measured` (see `distance`).
+ * measured for `measured` (see `timeBetween`).
  */
 function distancesToLatest(state, measured, holder, edges, isCounted) {
     return holder.planned.flatMap((planned) => {
@@ -76,7 +83,7 @@ function distancesToLatest(state, measured, holder, edges, isCounted) {
             planned[edge].latest.filter(isCounted).flatMap((limit) => {
                 const instant = scheduledInstant(limit, state);
                 return instant
-                    ? [distance(state, measured, span[edge], instant)]
+                    ? [timeBetween(state, measured, span[edge], instant)]
                     : [];
             }),
         );
@@ -151,7 +158,7 @@ export function slackOf(state, entry) {
     const before = [
         ...(allowedStart
             ? [
-                  distance(
+                  timeBetween(
                       state,
                       entry,
                       allowedStart.instant,

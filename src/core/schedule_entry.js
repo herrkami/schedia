@@ -147,7 +147,13 @@ export function earliestAllowedStart(state, entry, plannedLimits) {
  * milestone), later for `direction` 1, earlier for -1; unmoved where the
  * available time runs out.
  */
-function shiftInAvailableTime(state, entry, instant, duration, direction) {
+export function shiftInAvailableTime(
+    state,
+    entry,
+    instant,
+    duration,
+    direction,
+) {
     if (entry.kind === 'milestone') {
         const nanoseconds = durationNanoseconds(exactDuration(duration));
         return addNanoseconds(instant, BigInt(direction) * nanoseconds);
@@ -324,6 +330,11 @@ export function missedEndLatest(entry, resolve) {
     );
 }
 
+/** Scheduled from an earliest limit on its first start or last end. */
+export const isScheduledForward = (entry) =>
+    entry.planned[0].start.earliest.length > 0 ||
+    entry.planned.at(-1).end.earliest.length > 0;
+
 const mergeResults = (results) => ({
     scheduled: results.flatMap((result) => result.scheduled),
     problems: results.flatMap((result) => result.problems),
@@ -369,9 +380,7 @@ export function scheduleEntry(state, entry, limitsOf) {
                 scheduleGroup(entry, planned, limits),
             ),
         );
-    const isForward =
-        entry.planned[0].start.earliest.length > 0 ||
-        entry.planned.at(-1).end.earliest.length > 0;
+    const isForward = isScheduledForward(entry);
     const missing = missingPlacementLimit(entry, plannedLimits, isForward);
     const placement = missing ? null : entry.placement;
     const results = isForward

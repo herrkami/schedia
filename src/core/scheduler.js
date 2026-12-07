@@ -9,11 +9,7 @@ import {
 import { missedLatestOf, overdueEffortOf } from './derived.js';
 import { anchorsOf, isFixed, scheduledInstant, shiftByGap } from './limits.js';
 import { earliestResolved, latestResolved } from './propagators.js';
-import {
-    earliestAllowedStart,
-    lateProblems,
-    scheduleEntry,
-} from './schedule_entry.js';
+import { lateProblems, scheduleEntry } from './schedule_entry.js';
 import { computeWindows } from './windows.js';
 
 const NANOSECONDS_PER_MINUTE = 60_000_000_000n;
@@ -159,16 +155,6 @@ function scheduleEntries(state, sequence, { windows, droppedLimits }, now) {
         const resolvedLimits = entry.planned.map((planned) =>
             limitsOf(entry, planned),
         );
-        if (entry.kind !== 'group' && resolvedLimits.length > 0)
-            resolvedLimits[0].earliestAllowedStart =
-                earliestAllowedStart(
-                    state,
-                    entry,
-                    entry.planned.map((planned, index) => ({
-                        planned,
-                        limits: resolvedLimits[index],
-                    })),
-                ) ?? null;
         entry.resolvedLimits = resolvedLimits;
         const result = scheduleEntry(
             state,

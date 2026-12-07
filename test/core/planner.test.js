@@ -4,7 +4,6 @@ import { State } from '../../src/core/state.js';
 import { schedule } from '../../src/core/scheduler.js';
 import { TimeSet } from '../../src/time/time_set.js';
 import { formatEntry, parseEntry } from '../../src/spec/index.js';
-import { describeLimit } from '../../src/core/limits.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
 // Before every test date.
@@ -193,8 +192,12 @@ describe('Planner resize by instants', () => {
         });
         expect(efforts(state, 'A')).toEqual(['PT4H']);
         expect(state.entry('A').planned[0].start.earliest[0]).toEqual(
-            at('2026-12-04T13:00Z'),
+            at('2026-12-04T09:00Z'),
         );
+        expect(state.entry('A').placement).toEqual({
+            sign: 1,
+            duration: Temporal.Duration.from('PT4H'),
+        });
     });
     test('resize with two PlannedSlots changes only the first', () => {
         const { state, planner } = resizeSetup();
@@ -322,23 +325,23 @@ describe('Planner kinds and gaps', () => {
     }
     const move = (id, iso) => ({ type: 'move', id, from: at(iso) });
 
-    test('move of an entry with only a latest end shifts its latest end, adds no earliest start', () => {
+    test('move of an entry with only a latest end writes a - placement, adds no earliest start', () => {
         const { state, planner } = kindSetup({
             id: 'C',
             end: { latest: '2026-03-10' },
             effort: '2d',
         });
-        expect(planner.apply(move('C', '2026-03-10T00:00Z')).granted).toBe(
+        expect(planner.apply(move('C', '2026-03-05T00:00Z')).granted).toBe(
             true,
         );
-        const [planned] = state.entry('C').planned;
-        expect(planned.start.earliest).toEqual([]);
-        expect(planned.end.latest.map(String)).toEqual([
-            '2026-03-12T00:00:00Z',
-        ]);
+        expect(formatEntry(state.entry('C'), 'UTC')).toMatchObject({
+            end: { latest: '2026-03-10' },
+            placement: '-3d',
+        });
+        expect(state.entry('C').planned[0].start.earliest).toEqual([]);
     });
 
-    test('resize-right of an entry without an earliest start moves its latest end', () => {
+    test('resize-right of an entry without an earliest start writes a - placement', () => {
         const { state, planner } = kindSetup({
             id: 'C',
             end: { latest: '2026-03-10' },
@@ -348,15 +351,14 @@ describe('Planner kinds and gaps', () => {
             planner.apply({
                 type: 'resize',
                 id: 'C',
-                end: at('2026-03-12T00:00Z'),
+                end: at('2026-03-09T00:00Z'),
             }).granted,
         ).toBe(true);
-        const [planned] = state.entry('C').planned;
-        expect(planned.start.earliest).toEqual([]);
-        expect(planned.end.latest.map(String)).toEqual([
-            '2026-03-12T00:00:00Z',
-        ]);
-        expect(String(planned.effort)).toBe('P4D');
+        expect(formatEntry(state.entry('C'), 'UTC')).toMatchObject({
+            end: { latest: '2026-03-10' },
+            effort: '1d',
+            placement: '-1d',
+        });
         schedule(state);
         expect(String(state.entry('C').scheduled[0].start)).toBe(
             '2026-03-08T00:00:00Z',
@@ -396,26 +398,27 @@ describe('Planner kinds and gaps', () => {
         });
     });
 
-    test('milestone move rewrites its latest end, or its earliest start if it has one', () => {
+    test('milestone move writes a - placement, or a + one if it has an earliest start', () => {
         const { state, planner } = kindSetup(
             { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' },
             { id: 'M', kind: 'milestone', end: { latest: '2026-03-09' } },
             { id: 'N', kind: 'milestone', start: { earliest: 'A.end' } },
         );
-        planner.apply(move('M', '2026-03-12T00:00Z'));
-        expect(state.entry('M').planned[0].end.latest.map(String)).toEqual([
-            '2026-03-12T00:00:00Z',
-        ]);
-        expect(state.entry('M').planned[0].start.earliest).toEqual([]);
+        planner.apply(move('M', '2026-03-07T00:00Z'));
+        expect(formatEntry(state.entry('M'), 'UTC')).toMatchObject({
+            end: { latest: '2026-03-09' },
+            placement: '-2d',
+        });
         expect(planner.apply(move('N', '2026-03-05T00:00Z')).granted).toBe(
             true,
         );
-        expect(String(state.entry('N').planned[0].start.earliest[0])).toBe(
-            '2026-03-05T00:00:00Z',
-        );
+        expect(formatEntry(state.entry('N'), 'UTC')).toMatchObject({
+            start: { earliest: 'A.end' },
+            placement: '+1d',
+        });
         expect(planner.apply(move('N', '2026-03-03T00:00Z'))).toMatchObject({
             granted: false,
-            rejection: { code: 'before-anchor' },
+            rejection: { code: 'outside-slack' },
         });
     });
 
@@ -440,7 +443,7 @@ describe('Planner kinds and gaps', () => {
         }
     });
 
-    test('before-anchor counts the gap', () => {
+    test('outside-slack counts the gap', () => {
         const { planner } = kindSetup(
             { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' },
             { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' },
@@ -449,8 +452,9 @@ describe('Planner kinds and gaps', () => {
         expect(planner.apply(move('B', '2026-03-04T12:00Z'))).toMatchObject({
             granted: false,
             rejection: {
-                code: 'before-anchor',
-                message: 'B cannot start before 1d after A.end',
+                code: 'outside-slack',
+                message:
+                    'B cannot move past where its slack ends (1d after A.end)',
                 ids: ['B', 'A'],
             },
         });
@@ -459,7 +463,7 @@ describe('Planner kinds and gaps', () => {
         );
     });
 
-    test('move replaces the fixed earliest start and keeps its anchors', () => {
+    test('move keeps the fixed limits and the anchors', () => {
         const { state, planner } = kindSetup(
             { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' },
             {
@@ -468,18 +472,12 @@ describe('Planner kinds and gaps', () => {
                 end: { latest: '2026-03-20' },
                 effort: '1d',
             },
-            { id: 'C', start: { earliest: 'A.end' }, effort: '1d' },
         );
         planner.apply(move('B', '2026-03-10T00:00Z'));
-        planner.apply(move('C', '2026-03-10T00:00Z'));
-        expect(formatEntry(state.entry('B'), 'UTC').start).toEqual({
-            earliest: ['A.end', '2026-03-10'],
-        });
-        expect(formatEntry(state.entry('B'), 'UTC').end).toEqual({
-            latest: '2026-03-20',
-        });
-        expect(formatEntry(state.entry('C'), 'UTC').start).toEqual({
-            earliest: ['2026-03-10', 'A.end'],
+        expect(formatEntry(state.entry('B'), 'UTC')).toMatchObject({
+            start: { earliest: ['A.end', '2026-03-01', '2026-03-02'] },
+            end: { latest: '2026-03-20' },
+            placement: '+6d',
         });
     });
 
@@ -487,16 +485,19 @@ describe('Planner kinds and gaps', () => {
         const E = { id: 'E', end: { earliest: '2026-03-04' }, effort: '2d' };
         const formatted = (state) => formatEntry(state.entry('E'), 'UTC');
 
-        test('move rewrites its earliest end', () => {
+        test('move counts a + placement from its earliest end', () => {
             const { state, planner } = kindSetup(E);
             expect(planner.apply(move('E', '2026-03-10T00:00Z')).granted).toBe(
                 true,
             );
             expect(formatted(state).start).toBeUndefined();
-            expect(formatted(state).end).toEqual({ earliest: '2026-03-12' });
+            expect(formatted(state)).toMatchObject({
+                end: { earliest: '2026-03-04' },
+                placement: '+8d',
+            });
         });
 
-        test('an end resize moves its earliest end and the end', () => {
+        test('an end resize keeps the start through the placement', () => {
             const { state, planner } = kindSetup(E);
             planner.apply({
                 type: 'resize',
@@ -505,12 +506,14 @@ describe('Planner kinds and gaps', () => {
             });
             expect(formatted(state)).toMatchObject({
                 effort: '4d',
-                end: { earliest: '2026-03-06' },
+                end: { earliest: '2026-03-04' },
+                placement: '+2d',
             });
             schedule(state);
-            expect(String(state.entry('E').scheduled[0].end)).toBe(
-                '2026-03-06T00:00:00Z',
-            );
+            expect(state.entry('E').scheduled[0]).toMatchObject({
+                start: at('2026-03-02T00:00Z'),
+                end: at('2026-03-06T00:00Z'),
+            });
         });
 
         test('a start resize changes only the effort', () => {
@@ -531,17 +534,19 @@ describe('Planner kinds and gaps', () => {
             );
         });
 
-        test('move keeps a locked end', () => {
+        test('a locked end cannot move earlier', () => {
             const { state, planner } = kindSetup({
                 ...E,
                 end: { at: '2026-03-04' },
             });
-            planner.apply(move('E', '2026-03-10T00:00Z'));
-            expect(formatted(state).end).toEqual({ at: '2026-03-12' });
+            expect(
+                planner.apply(move('E', '2026-03-01T00:00Z')).rejection.code,
+            ).toBe('outside-slack');
+            expect(formatted(state).end).toEqual({ at: '2026-03-04' });
         });
     });
 
-    test('move of an entry scheduled from its latest end rewrites the last PlannedSlot', () => {
+    test('move of an entry scheduled from its latest end counts from the last PlannedSlot', () => {
         const { state, planner } = kindSetup({
             id: 'P',
             planned: [
@@ -550,30 +555,31 @@ describe('Planner kinds and gaps', () => {
             ],
         });
         planner.apply(move('P', '2026-03-02T00:00Z'));
-        const [first, last] = formatEntry(state.entry('P'), 'UTC').planned;
+        const formattedP = formatEntry(state.entry('P'), 'UTC');
+        expect(formattedP.placement).toBe('-6d');
+        const [first, last] = formattedP.planned;
         expect(first.end).toEqual({ latest: '2026-03-20' });
-        expect(last.end).toEqual({ latest: '2026-03-04' });
+        expect(last.end).toEqual({ latest: '2026-03-10' });
     });
 
-    test('move and resize keep a locked start', () => {
+    test('a locked start cannot move or start earlier', () => {
         const { state, planner } = kindSetup({
             id: 'L',
             start: { at: '2026-03-02' },
             effort: '2d',
         });
-        planner.apply(move('L', '2026-03-05T00:00Z'));
-        expect(formatEntry(state.entry('L'), 'UTC').start).toEqual({
-            at: '2026-03-05',
-        });
-        schedule(state);
-        planner.apply({
-            type: 'resize',
-            id: 'L',
-            from: at('2026-03-04T00:00Z'),
-        });
-        const entry = formatEntry(state.entry('L'), 'UTC');
-        expect(entry.start).toEqual({ at: '2026-03-04' });
-        expect(entry.effort).toBe('3d');
+        const before = formatEntry(state.entry('L'), 'UTC');
+        expect(
+            planner.apply(move('L', '2026-03-01T00:00Z')).rejection.code,
+        ).toBe('outside-slack');
+        expect(
+            planner.apply({
+                type: 'resize',
+                id: 'L',
+                from: at('2026-03-01T00:00Z'),
+            }).rejection.code,
+        ).toBe('outside-slack');
+        expect(formatEntry(state.entry('L'), 'UTC')).toEqual(before);
     });
 
     test('remove drops anchors to the entry from all four lists', () => {
@@ -629,38 +635,17 @@ describe('Planner clamp', () => {
     const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '3d' };
     const B = { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' };
     const moveB = { type: 'move', id: 'B', from: at('2026-03-02T00:00Z') };
-    const causeOf = ({ cause }) => ({
-        instant: iso(cause.instant),
-        limit: describeLimit(cause.limit, 'UTC'),
-    });
-
-    test('raises a move to the start.earliest anchor, its cause', () => {
-        const { state, planner } = clampSetup(A, B);
-        const clamped = planner.clamp(moveB);
-        expect(iso(clamped.edit.from)).toBe('2026-03-06T00:00:00Z');
-        expect(clamped.cause.limit).toBe(
-            state.entry('B').planned[0].start.earliest[0],
-        );
-        expect(causeOf(clamped)).toEqual({
-            instant: '2026-03-06T00:00:00Z',
-            limit: '1d after A.end',
-        });
-        expect(planner.apply(clamped.edit).granted).toBe(true);
-    });
-
-    test('stops at the latest of the start.earliest anchors', () => {
-        const { planner } = clampSetup(
-            A,
-            { id: 'C', start: { earliest: '2026-03-02' }, effort: '1d' },
-            {
-                id: 'B',
-                start: { earliest: ['C.end', '2026-03-01', '1d after A.end'] },
-                effort: '1d',
+    test('leaves a move before the anchor to apply, without a cause', () => {
+        const { planner } = clampSetup(A, B);
+        expect(planner.clamp(moveB)).toEqual({ edit: moveB, cause: null });
+        expect(planner.apply(moveB)).toMatchObject({
+            granted: false,
+            rejection: {
+                code: 'outside-slack',
+                message:
+                    'B cannot move past where its slack ends (1d after A.end)',
+                ids: ['B', 'A'],
             },
-        );
-        expect(causeOf(planner.clamp(moveB))).toEqual({
-            instant: '2026-03-06T00:00:00Z',
-            limit: '1d after A.end',
         });
     });
 
@@ -682,30 +667,6 @@ describe('Planner clamp', () => {
         });
         const moveC = { type: 'move', id: 'C', from: at('2026-03-02T00:00Z') };
         expect(planner.clamp(moveC)).toEqual({ edit: moveC, cause: null });
-    });
-
-    test('an anchor between snap steps clamps to the next step', () => {
-        const { planner } = clampSetup(A, {
-            ...B,
-            start: { earliest: '10h after A.end' },
-        });
-        const clamped = planner.clamp(moveB);
-        expect(iso(clamped.edit.from)).toBe('2026-03-06T00:00:00Z');
-        expect(causeOf(clamped)).toEqual({
-            instant: '2026-03-05T10:00:00Z',
-            limit: '10h after A.end',
-        });
-    });
-
-    test('a resize start is raised to the anchor', () => {
-        const { planner } = clampSetup(A, { ...B, effort: '3d' });
-        const clamped = planner.clamp({
-            type: 'resize',
-            id: 'B',
-            from: at('2026-03-03T00:00Z'),
-        });
-        expect(iso(clamped.edit.from)).toBe('2026-03-06T00:00:00Z');
-        expect(causeOf(clamped).limit).toBe('1d after A.end');
     });
 
     test('a resize keeps at least one snap step', () => {
@@ -745,5 +706,204 @@ describe('Planner clamp', () => {
             cause: null,
         });
         expect(state.entry('A').progress).toBe(0);
+    });
+});
+
+describe('Planner move writes a placement', () => {
+    const at = (iso) => Temporal.Instant.from(iso);
+    const iso = (instant) => instant.toString();
+    const weekdays = TimeSet.weekly(
+        Object.fromEntries(
+            ['mon', 'tue', 'wed', 'thu', 'fri'].map((day) => [
+                day,
+                [['00:00', '24:00']],
+            ]),
+        ),
+        'UTC',
+    );
+    function scheduledSetup(specs, availability) {
+        const state = new State({ now: NOW });
+        if (availability) state.availability = availability;
+        state.replaceAll(specs.map((spec) => parseEntry(spec, 'UTC').entry));
+        schedule(state);
+        return { state, planner: new Planner(state) };
+    }
+    const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '3d' };
+    const B = { id: 'B', start: { earliest: 'A.end' }, effort: '1d' };
+    const move = (id, day) => ({
+        type: 'move',
+        id,
+        from: at(`2026-03-${day}T00:00Z`),
+    });
+    const formatted = (state, id) => formatEntry(state.entry(id), 'UTC');
+
+    test('a move of B by 2d writes +2d and keeps its anchor', () => {
+        const { state, planner } = scheduledSetup([A, B]);
+        expect(planner.apply(move('B', '07')).granted).toBe(true);
+        expect(state.entry('B').placement).toEqual({
+            sign: 1,
+            duration: Temporal.Duration.from('P2D'),
+        });
+        expect(formatted(state, 'B')).toMatchObject({
+            start: { earliest: 'A.end' },
+            placement: '+2d',
+        });
+        expect(state.entry('B').planned[0].start.earliest).toHaveLength(1);
+        schedule(state);
+        expect(iso(state.entry('B').scheduled[0].start)).toBe(
+            '2026-03-07T00:00:00Z',
+        );
+    });
+
+    test("a move back to A's end clears the placement", () => {
+        const { state, planner } = scheduledSetup([
+            A,
+            { ...B, placement: '+2d' },
+        ]);
+        expect(planner.apply(move('B', '05')).granted).toBe(true);
+        expect(state.entry('B').placement).toBe(null);
+        expect(formatted(state, 'B').placement).toBeUndefined();
+    });
+
+    test("a move before A's end is outside-slack and names A.end", () => {
+        const { state, planner } = scheduledSetup([A, B]);
+        const before = formatted(state, 'B');
+        expect(planner.apply(move('B', '04'))).toEqual({
+            granted: false,
+            rejection: {
+                code: 'outside-slack',
+                message: 'B cannot move past where its slack ends (A.end)',
+                ids: ['B', 'A'],
+                limit: state.entry('B').planned[0].start.earliest[0],
+            },
+        });
+        expect(formatted(state, 'B')).toEqual(before);
+    });
+
+    test('a placement counts available time across a weekend', () => {
+        // A ends Thursday 03-05; Monday 03-09 is 2d of weekdays later.
+        const { state, planner } = scheduledSetup([A, B], weekdays);
+        planner.apply(move('B', '09'));
+        expect(formatted(state, 'B').placement).toBe('+2d');
+    });
+
+    test('a milestone counts elapsed time', () => {
+        const { state, planner } = scheduledSetup([
+            A,
+            { id: 'M', kind: 'milestone', start: { earliest: 'A.end' } },
+        ]);
+        planner.setSnap(Temporal.Duration.from('PT1H'));
+        planner.apply({
+            type: 'move',
+            id: 'M',
+            from: at('2026-03-06T12:00Z'),
+        });
+        expect(formatted(state, 'M').placement).toBe('+1d 12h');
+    });
+
+    test('an entry scheduled from its end gets a - placement and keeps its available time across a weekend', () => {
+        const { state, planner } = scheduledSetup(
+            [{ id: 'C', end: { latest: '2026-03-20' }, effort: '2d' }],
+            weekdays,
+        );
+        // Friday 03-13: two weekdays end on Tuesday 03-17.
+        planner.apply(move('C', '13'));
+        expect(formatted(state, 'C')).toMatchObject({
+            end: { latest: '2026-03-20' },
+            placement: '-3d',
+        });
+        schedule(state);
+        expect(
+            state
+                .entry('C')
+                .scheduled.map(({ start, end }) => [iso(start), iso(end)]),
+        ).toEqual([
+            ['2026-03-13T00:00:00Z', '2026-03-14T00:00:00Z'],
+            ['2026-03-16T00:00:00Z', '2026-03-17T00:00:00Z'],
+        ]);
+    });
+
+    test('a move past the latest allowed end set by another entry names no limit', () => {
+        const { state, planner } = scheduledSetup([
+            { id: 'C', end: { latest: '2026-03-20' }, effort: '2d' },
+            {
+                id: 'X',
+                start: { earliest: 'C.end' },
+                end: { latest: '2026-03-10' },
+                effort: '2d',
+            },
+        ]);
+        expect(iso(state.entry('C').scheduled[0].end)).toBe(
+            '2026-03-08T00:00:00Z',
+        );
+        expect(planner.apply(move('C', '08'))).toEqual({
+            granted: false,
+            rejection: {
+                code: 'outside-slack',
+                message: 'C cannot move past where its slack ends',
+                ids: ['C'],
+                limit: null,
+            },
+        });
+    });
+
+    test('a resize end keeps the placement and writes no fixed start', () => {
+        const { state, planner } = scheduledSetup([
+            A,
+            { ...B, placement: '+2d' },
+        ]);
+        expect(
+            planner.apply({
+                type: 'resize',
+                id: 'B',
+                end: at('2026-03-10T00:00Z'),
+            }).granted,
+        ).toBe(true);
+        expect(formatted(state, 'B')).toMatchObject({
+            start: { earliest: 'A.end' },
+            placement: '+2d',
+            effort: '3d',
+        });
+        expect(state.entry('B').planned[0].start.earliest).toHaveLength(1);
+    });
+
+    test('a resize start writes the placement with the effort', () => {
+        const { state, planner } = scheduledSetup([
+            A,
+            { ...B, effort: '3d', placement: '+2d' },
+        ]);
+        planner.apply({
+            type: 'resize',
+            id: 'B',
+            from: at('2026-03-06T00:00Z'),
+        });
+        expect(formatted(state, 'B')).toMatchObject({
+            start: { earliest: 'A.end' },
+            placement: '+1d',
+            effort: '4d',
+        });
+    });
+
+    test('a fixed earliest start cannot be moved earlier', () => {
+        const { state, planner } = scheduledSetup([A]);
+        expect(planner.apply(move('A', '01'))).toEqual({
+            granted: false,
+            rejection: {
+                code: 'outside-slack',
+                message: 'A cannot move past where its slack ends (2026-03-02)',
+                ids: ['A'],
+                limit: state.entry('A').planned[0].start.earliest[0],
+            },
+        });
+    });
+
+    test('an unscheduled entry gets a fixed earliest start', () => {
+        const state = new State({ now: NOW });
+        state.replaceAll([parseEntry(A, 'UTC').entry]);
+        new Planner(state).apply(move('A', '05'));
+        expect(formatted(state, 'A')).toMatchObject({
+            start: { earliest: '2026-03-05' },
+        });
+        expect(formatted(state, 'A').placement).toBeUndefined();
     });
 });

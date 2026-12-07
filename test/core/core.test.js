@@ -52,8 +52,9 @@ describe('Core requests', () => {
         });
         expect(result.granted).toBe(false);
         expect(result.rejection).toMatchObject({
-            code: 'before-anchor',
+            code: 'outside-slack',
             ids: ['B', 'A'],
+            limit: core.state.entry('B').planned[0].start.earliest[1],
         });
         expect(formatState(core.state)).toEqual(before);
         expect(events.map(([name]) => name)).toEqual(['reject']);
@@ -83,7 +84,7 @@ describe('Core requests', () => {
         expect(startOf(core, 'B')).toBe('2026-03-06T00:00:00Z');
     });
 
-    test('move keeps anchors and drops other fixed instants', () => {
+    test('move writes a placement and keeps the limits', () => {
         const { core } = setup(
             [A, { id: 'B', start: { earliest: ['A.end', '2026-03-01'] } }].map(
                 (s) => ({
@@ -97,9 +98,11 @@ describe('Core requests', () => {
             id: 'B',
             from: Temporal.Instant.from('2026-03-10T00:00:00Z'),
         });
-        expect(formatState(core.state).entries[1].start).toEqual({
-            earliest: ['A.end', '2026-03-10'],
+        expect(formatState(core.state).entries[1]).toMatchObject({
+            start: { earliest: ['A.end', '2026-03-01'] },
+            placement: '+6d',
         });
+        expect(startOf(core, 'B')).toBe('2026-03-10T00:00:00Z');
     });
 
     test('unknown entry', () => {
@@ -458,15 +461,42 @@ describe('Core resize snap', () => {
             expect(effortOf(core)).toBe('5d');
         });
 
-        test('a resize of the start adds only its travel to the effort', () => {
-            const core = startedSetup();
+        test('a resize of the start earlier grows into the placement', () => {
+            const core = new Core({
+                now: Temporal.Instant.from('2026-03-11T00:00Z'),
+            });
+            core.load({
+                entries: [
+                    entry({
+                        id: 'T',
+                        start: { earliest: '2026-02-26' },
+                        placement: '+3d',
+                        effort: '4d',
+                        progress: 50,
+                    }),
+                ],
+            });
             core.request({
                 type: 'resize',
                 id: 'T',
                 from: Temporal.Instant.from('2026-02-28T00:00:00Z'),
             });
-            expect(effortOf(core)).toBe('5d');
+            expect(formatState(core.state).entries[0]).toMatchObject({
+                effort: '5d',
+                placement: '+2d',
+            });
             expect(startOf(core, 'T')).toBe('2026-02-28T00:00:00Z');
+        });
+
+        test('a resize of the start adds only its travel to the effort', () => {
+            const core = startedSetup();
+            core.request({
+                type: 'resize',
+                id: 'T',
+                from: Temporal.Instant.from('2026-03-02T00:00:00Z'),
+            });
+            expect(effortOf(core)).toBe('3d');
+            expect(startOf(core, 'T')).toBe('2026-03-02T00:00:00Z');
         });
     });
 
@@ -614,21 +644,17 @@ describe('Core preview', () => {
         expect(events).toEqual([]);
     });
 
-    test('previews the clamped edit', () => {
+    test('a preview before the anchor is outside-slack', () => {
         const { core } = setup();
         const preview = core.preview({
             type: 'move',
             id: 'B',
             from: at('2026-03-01T00:00Z'),
         });
-        expect(preview.edit.from.toString()).toBe('2026-03-04T00:00:00Z');
-        expect(preview.cause.limit).toBe(
-            core.state.entry('B').planned[0].start.earliest[1],
-        );
-        expect(preview.cause.instant.toString()).toBe('2026-03-04T00:00:00Z');
-        expect(preview.entries.get('B').scheduled[0].start).toEqual(
-            at('2026-03-04T00:00Z'),
-        );
+        expect(preview).toMatchObject({
+            granted: false,
+            rejection: { code: 'outside-slack', ids: ['B', 'A'] },
+        });
     });
 
     test('previews a move before now unclamped', () => {
@@ -724,11 +750,19 @@ describe('Core late marks follow the anchor target', () => {
             effort: '2d',
         },
     ];
-    const moveY = { type: 'move', id: 'y', from: at('2026-12-07T00:00Z') };
+    const updateY = {
+        type: 'update',
+        id: 'y',
+        entry: entry({
+            id: 'y',
+            start: { earliest: '2026-12-07' },
+            effort: '1d',
+        }),
+    };
 
     test('a request lists an entry whose missed latest changed', () => {
         const { core, events } = setup(xBeforeY);
-        const result = core.request(moveY);
+        const result = core.request(updateY);
         expect([...result.changed].sort()).toEqual(['x', 'y']);
         const [, change] = events[0];
         expect([...change.changed].sort()).toEqual(['x', 'y']);
@@ -737,7 +771,7 @@ describe('Core late marks follow the anchor target', () => {
 
     test('a preview carries the missed latest of such an entry', () => {
         const { core } = setup(xBeforeY);
-        const preview = core.preview(moveY);
+        const preview = core.preview(updateY);
         expect([...preview.entries.keys()].sort()).toEqual(['x', 'y']);
         expect(preview.entries.get('x').missedLatest.instant).toEqual(
             at('2026-12-06T00:00Z'),

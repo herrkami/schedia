@@ -290,7 +290,9 @@ describe('the overdue shade', () => {
             {
                 id: 'T',
                 name: 'Draft',
-                start: { earliest: '2026-03-02' },
+                // 3d of slack before, for the drags earlier.
+                start: { earliest: '2026-02-27' },
+                placement: '+3d',
                 effort: '4d',
                 progress: 25,
             },

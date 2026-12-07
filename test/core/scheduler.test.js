@@ -1015,10 +1015,6 @@ describe('schedule windows and slack', () => {
                     earliestEnd: undefined,
                     endLatest: endLatest.latest[1],
                 },
-                earliestAllowedStart: {
-                    instant: day('12-02'),
-                    limit: start.earliest[1],
-                },
             },
         ]);
     });

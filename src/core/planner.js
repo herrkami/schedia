@@ -8,19 +8,21 @@ import {
     nanosecondsBetween,
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
+import { allowedEdgesOf, timeBetween } from './derived.js';
 import {
     anchorsOf,
     describeLimit,
     isFixed,
     resolvedAnchors,
 } from './limits.js';
+import { isScheduledForward, shiftInAvailableTime } from './schedule_entry.js';
 import { snap } from './snap.js';
 import { plannedSpan, scheduledEnd, scheduledStart } from './scheduled.js';
 import { State } from './state.js';
 
-const reject = (code, message, ids) => ({
+const reject = (code, message, ids, details) => ({
     granted: false,
-    rejection: { code, message, ids },
+    rejection: { code, message, ids, ...details },
 });
 
 const grant = (...ids) => ({ granted: true, changed: new Set(ids) });
@@ -104,9 +106,12 @@ function withFixedLimit(edge, list, instant) {
     return { ...edge, [list]: withFixed(edge[list], instant) };
 }
 
-/** Scheduled from its first start's `earliest` list, else from its last end. */
-const isScheduledFromStart = (entry) =>
-    entry.planned[0].start.earliest.length > 0;
+/**
+ * Has `earliest` limits on its first start; without them, a fixed-date edit
+ * goes to the last end, even of an entry scheduled forward from that end's
+ * `earliest` limits.
+ */
+const hasEarliestStart = (entry) => entry.planned[0].start.earliest.length > 0;
 
 // The entry with the fixed end limit that decides its scheduled end set to
 // `instant`: in `earliest` if that list decides it, else in `latest`.
@@ -175,11 +180,10 @@ export class Planner {
     }
 
     /**
-     * The edit with the start of a `move` or `resize` raised to the latest
-     * resolved anchor in the first start's `earliest` list, its cause, and a
-     * resize kept at least one snap step long; instants come snapped. Now
-     * stops nothing. Rejections that clamping cannot avoid come from `apply`.
-     * @returns {{ edit: object, cause: { instant: Temporal.Instant, limit: object } | null } | { granted: false, rejection: object }}
+     * The edit with its instants snapped and a resize kept at least one snap
+     * step long. Stops nothing: `cause` is always null. Rejections that
+     * clamping cannot avoid come from `apply`.
+     * @returns {{ edit: object, cause: null } | { granted: false, rejection: object }}
      */
     clamp(edit) {
         const invalid = this.#invalid(edit);
@@ -198,34 +202,13 @@ export class Planner {
             if (Temporal.Instant.compare(clamped.from, latestStart) > 0)
                 clamped.from = latestStart;
         }
-        let cause = null;
-        const latestAnchor = clamped.from && this.#latestAnchor(entry);
-        if (
-            latestAnchor &&
-            Temporal.Instant.compare(clamped.from, latestAnchor.instant) < 0
-        ) {
-            cause = latestAnchor;
-            clamped.from = this.#snapNotBefore(latestAnchor.instant);
-        }
         const start = clamped.from ?? span?.start;
         if (clamped.end && start) {
             const earliestEnd = this.#step(start, 1);
             if (Temporal.Instant.compare(clamped.end, earliestEnd) < 0)
                 clamped.end = earliestEnd;
         }
-        return { edit: clamped, cause };
-    }
-
-    /** @returns {{ instant: Temporal.Instant, limit: object } | null} the first on a tie */
-    #latestAnchor(entry) {
-        return this.#resolvedAnchors(entry).reduce(
-            (latest, anchor) =>
-                !latest ||
-                Temporal.Instant.compare(anchor.instant, latest.instant) > 0
-                    ? anchor
-                    : latest,
-            null,
-        );
+        return { edit: clamped, cause: null };
     }
 
     #resolvedAnchors(entry) {
@@ -242,11 +225,53 @@ export class Planner {
         return this.snap(addDuration(instant, duration, this.state.timeZone));
     }
 
-    #snapNotBefore(instant) {
-        const snapped = this.snap(instant);
-        return Temporal.Instant.compare(snapped, instant) < 0
-            ? this.#step(snapped, 1)
-            : snapped;
+    /**
+     * The placement that puts the entry at `start` / `end`, its duration
+     * negative before the earliest allowed start or after the latest allowed
+     * end, and the limit that sets the edge it counts from; undefined
+     * without the side the entry is scheduled from.
+     * @returns {{ placement: { sign: 1 | -1, duration: Temporal.Duration }, limit: object | null } | undefined}
+     */
+    #placementAt(entry, start, end) {
+        const allowed = allowedEdgesOf(this.state, entry);
+        if (isScheduledForward(entry)) {
+            const from = allowed?.earliestAllowedStart;
+            if (!from) return undefined;
+            const duration = timeBetween(
+                this.state,
+                entry,
+                from.instant,
+                start,
+            );
+            return { placement: { sign: 1, duration }, limit: from.limit };
+        }
+        const to = allowed?.latestAllowedEnd;
+        if (!to) return undefined;
+        const duration = timeBetween(this.state, entry, end, to.instant);
+        return { placement: { sign: -1, duration }, limit: to.limit };
+    }
+
+    /** Writes `placement` into `edited`, null for zero; rejects one below zero. */
+    #writePlacement(edited, { placement, limit }) {
+        if (placement.duration.sign < 0)
+            return this.#outsideSlack(edited.id, limit);
+        this.state.replace({
+            ...edited,
+            placement: placement.duration.sign > 0 ? placement : null,
+        });
+        return grant(edited.id);
+    }
+
+    /** `limit` is where the slack ends, null when no limit of the entry's own sets it. */
+    #outsideSlack(id, limit) {
+        const by = limit && ` (${describeLimit(limit, this.state.timeZone)})`;
+        const ref = limit && !isFixed(limit) ? limit.ref : undefined;
+        return reject(
+            'outside-slack',
+            `${id} cannot move past where its slack ends${by ?? ''}`,
+            ref && ref !== id ? [id, ref] : [id],
+            { limit },
+        );
     }
 
     /** @returns {object|null} the rejection of an edit malformed or about an unknown entry */
@@ -370,9 +395,8 @@ export class Planner {
         return { granted: true, changed };
     }
 
-    // `start` is snapped. A group follows its children. An entry scheduled
-    // from its end moves through the fixed limit of its last end that
-    // schedules it, keeping its scheduled length.
+    // `start` is snapped. A group follows its children. The move writes the
+    // placement, keeping the available time from start to end.
     #move(entry, start) {
         const { id } = entry;
         if (entry.kind === 'group') {
@@ -380,7 +404,27 @@ export class Planner {
                 id,
             ]);
         }
-        if (isScheduledFromStart(entry)) return this.#reposition(entry, start);
+        const spanStart = scheduledStart(entry);
+        const end =
+            spanStart &&
+            shiftInAvailableTime(
+                this.state,
+                entry,
+                start,
+                timeBetween(this.state, entry, spanStart, scheduledEnd(entry)),
+                1,
+            );
+        const placed = end && this.#placementAt(entry, start, end);
+        if (!placed) return this.#moveByLimits(entry, start);
+        return this.#writePlacement(entry, placed);
+    }
+
+    // Without a side to count a placement from: an entry without an earliest
+    // start moves through the fixed limit of its last end that schedules it,
+    // else the move writes its fixed earliest start.
+    #moveByLimits(entry, start) {
+        const { id } = entry;
+        if (hasEarliestStart(entry)) return this.#reposition(entry, start);
         let end = start;
         if (entry.kind === 'task') {
             const scheduledFrom = scheduledStart(entry);
@@ -405,13 +449,8 @@ export class Planner {
         const { id } = entry;
         const [firstPlanned] = entry.planned;
         for (const { instant, limit } of this.#resolvedAnchors(entry)) {
-            if (Temporal.Instant.compare(start, instant) < 0) {
-                return reject(
-                    'before-anchor',
-                    `${id} cannot start before ${describeLimit(limit, this.state.timeZone)}`,
-                    [id, limit.ref],
-                );
-            }
+            if (Temporal.Instant.compare(start, instant) < 0)
+                return this.#outsideSlack(id, limit);
         }
         this.state.replace(
             withFirstPlanned(entry, {
@@ -426,9 +465,11 @@ export class Planner {
     // Changes planned[0]'s effort by the available time each dragged edge
     // travels, not by the span: a started task's span may hold a gap before
     // now. Without a span, the effort is the available time between the
-    // edges. The given instants are snapped. An entry scheduled from its end
-    // takes a new end through `withDecidingEnd`; a new start changes only its
-    // effort.
+    // edges. The given instants are snapped. The new placement puts the
+    // edge the entry is scheduled from (its start when forward, else its
+    // end) where the resize leaves it. Without a side to count it from, an
+    // entry without an earliest start takes a new end through
+    // `withDecidingEnd`, and a new start changes only its effort.
     #resize(entry, { id, from, end }) {
         if (entry.kind !== 'task') {
             return reject(
@@ -458,20 +499,17 @@ export class Planner {
               )
             : this.state.availability.measure(newStart, newEnd);
         if (effort.sign <= 0) return this.#nonPositive(id);
-        if (!isScheduledFromStart(entry)) {
-            const resized = withFirstPlanned(entry, {
-                ...firstPlanned,
-                effort,
-            });
+        const resized = withFirstPlanned(entry, { ...firstPlanned, effort });
+        const placed = span && this.#placementAt(resized, newStart, newEnd);
+        if (placed) return this.#writePlacement(resized, placed);
+        if (!hasEarliestStart(entry)) {
             this.state.replace(
                 end ? withDecidingEnd(resized, newEnd) : resized,
             );
             return grant(id);
         }
         if (from === undefined) {
-            this.state.replace(
-                withFirstPlanned(entry, { ...firstPlanned, effort }),
-            );
+            this.state.replace(resized);
             return grant(id);
         }
         return this.#reposition(entry, newStart, effort);

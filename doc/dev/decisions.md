@@ -763,3 +763,13 @@ An entry may carry `placement: '+2d' | '-2d'` (tasks and milestones; `invalid-sp
 - Only usable anchors push (an anchor with a gap in months or an unknown TimeSet does not resolve, so it pushes nothing).
 - `allowedEdgesOf`'s `limit` for a latest allowed end the window sets is the window cause's limit, `null` when another entry's edge sets it (`{ id, edge }` carries no limit).
 - Rejected: the literal rule (every pushed entry's own `latest` limits, both edges): it marks A critical in the spec example through the group's `at` limits and through limits anchored to A itself.
+
+### Move and resize write a placement
+
+A `move` writes the placement that puts the entry at the new start and keeps every limit; a `resize` changes the effort and writes the placement for the edge the entry is scheduled from. A placement below zero is rejected `outside-slack`; its `limit` field names the limit that sets the edge the placement counts from (`null` when another entry's edge sets the latest allowed end, then the message names none). Points the spec leaves open:
+
+- An entry with neither side (before the first schedule) keeps the fixed-limit move (`#moveByLimits`); the planner needs the Scheduler's `resolvedLimits` to count a placement.
+- `allowedEdgesOf` computes the earliest allowed start from `resolvedLimits` and the entry's current PlannedSlots instead of reading one the Scheduler stored. Why: a resize changes the effort, and the earliest allowed start of an entry scheduled from its earliest end depends on it; a stored one would count a resize end's placement from the old effort. Cost: one `earliestAllowedStart` per call (only an entry with an earliest end walks its effort).
+- A move later than a limit is not rejected by the Planner: a `+` placement gives way or the move makes the bar late; stepping refuses that step (drag-stops spec). So a `start: { at }` entry moved later is granted and late; only earlier is `outside-slack`.
+- `Planner#clamp` keeps `{ edit, cause }` with `cause` always `null` until stepping supplies the cause.
+- Rejected: keeping the earliest-anchor clamp (the placement writer rejects instead; stepping stops the drag); bounds from exact slack (`exact-slack` branch, replaced by stepping).
