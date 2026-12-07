@@ -314,6 +314,13 @@ Renderer tests are files named `*.dom.test.js` that opt into happy-dom with `// 
 - Rejected: jsdom (heavier, slower, no SVG advantage here); Vitest browser mode (a real browser in CI for what stubs cover).
 - Limit: no layout, so tests of what fits a bar or a line stub widths; real layout is checked in the demo.
 
+### Tests first in the core, eyes and probes for drawing (user, 2026-12-07)
+
+Core code (Scheduler, Planner, gap and placement arithmetic) is written test first. Render and input code is checked in the real demo with `pnpm look`: screenshots that are looked at, layout checks over every chart (handles that overlap, arrows that run through their bars, gap bars off their edge, console errors) and drag probes (an element that moves against the pointer, or far faster than it). Behaviour the user has accepted in the browser is then pinned by scenario tests on the demo's specs, as one grouped step.
+
+- Why: in plan 2, test-first DOM and path tests took most of the time and tokens. They asserted what the implementer expected (a path string, an x) and missed what a person saw at once: arrows entering a bar from inside, a gap handle moving against the drag, overlapping handles.
+- Rejected: test first everywhere (the cost above); Vitest browser mode (still asserts expectations rather than what is seen); no render tests at all (accepted behaviour could regress unnoticed).
+
 ## Styling
 
 ### Plain CSS with custom properties
@@ -867,7 +874,7 @@ Drawn by `Bar#drawSlack` from the pure `slackLines` (`src/render/slack.js`). Poi
 
 `arrows: 'edges'` (default) draws one arrow per anchor limit (`Core#anchorLimits`, inner PlannedSlot edges included); `'entries'` keeps one arrow per anchor pair. Points the spec leaves open:
 
-- An `earliest` arrow runs from the anchored edge to the limited edge, a `latest` one from the limited edge to the anchored edge, so every arrow points forward in time; `data-from` / `data-to` follow the drawing direction, and only `latest` arrows carry a class (`latest`, dashed). Why: arrows read left to right; the dashes tell a deadline from a lower limit. Rejected: `data-from` always the anchored entry (the attributes would not match what is drawn).
+- Every arrow runs from the anchored edge to the limited edge and leaves to the right. An `earliest` arrow enters from the left (it turns down, then right); a `latest` one enters from the right (it goes right, turns down past both ends, then left). All arrows are solid; only `latest` ones carry a class (`latest`). Why: the head always marks the limited edge, and the side it enters from tells a lower limit from a deadline without dashes (user, 2026-12-07). Rejected: dashed `latest` arrows drawn from the limited edge (they entered the anchored bar from inside).
 - The limited end is the outer end of the anchor's gap bar when it has one (read from `Bar#gaps`, the rest gap bars, matched by anchor key, side and list rather than object identity because a preview replaces the limit objects, plus the shown offset of its side), else the edge. The anchored end is the plain edge, never its own gap bar. An inner PlannedSlot edge has no offset of its own: it keeps its proportional place in the shown span (exact for moves and resizes). A milestone's ends are its diamond's tips.
 - Routing: leave and enter horizontally with arcs of `arrow_curve`; a target right of the source by at least two curves gets an S-curve whose vertical run is `padding` right of the source (or midway); any other target (left of the source, as start-to-start often is) gets a loop out to the right, to the row gap, back left to `padding` left of the target, and in. Why: today's routing, but starting at the edge instead of the bar's underside. Rejected: leaving a start edge leftwards (loops would cross the bar's own row more often).
 - Group limits keep today's entry arrows in both modes (a group's bar has no meaningful per-edge anchors); an anchor to a group's edge draws an edge arrow like any other.

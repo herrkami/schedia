@@ -145,7 +145,7 @@
                 {
                     id: 'slack',
                     title: 'Limits, slack and late',
-                    text: 'A limit is a time or an anchor to the edge of another entry, with a gap. A gap is drawn as a faint bar at the edge it limits (Review ends at least 1d before Delivery); drag its handle to change it. Slack is drawn as a dotted line on each side of a bar, the shade is the part after its latest end (late), and an entry without slack after is outlined as critical. Arrows run from edge to edge and are dashed for latest limits.',
+                    text: 'A limit is a time or an anchor to the edge of another entry, with a gap. A gap is drawn as a faint bar at the edge it limits (Review ends at least 1d before Delivery); drag its handle to change it. Slack is drawn as a dotted line on each side of a bar, the shade is the part after its latest end (late), and an entry without slack after is outlined as critical. Arrows run from the anchored edge to the limited edge; latest limits enter from the right.',
                     stateSpec: {
                         entries: [
                             {
@@ -156,14 +156,14 @@
                             },
                             {
                                 id: 'B',
-                                name: 'Review (has slack)',
+                                name: 'Review',
                                 start: { earliest: 'A.end' },
                                 end: { latest: '1d before M.start' },
                                 effort: '3d',
                             },
                             {
                                 id: 'C',
-                                name: 'Print (critical)',
+                                name: 'Print',
                                 start: { earliest: 'A.end' },
                                 end: { latest: 'M.start' },
                                 effort: '5d',

@@ -34,6 +34,8 @@ const HANDLE_WIDTH = 3;
 // Least px from the shape's edge to the centre of a gap handle outside it;
 // a zero gap's handle sits there.
 export const ZERO_GAP_HANDLE_DISTANCE = 10;
+// Px between neighbouring gap handles on one side.
+const GAP_HANDLE_SPACING = 4;
 const PROGRESS_HANDLE_RADIUS = 4.5;
 // Px from a bar edge to the progress handle's centre at 0 % or 100 %, so
 // the handle stays 1 px clear of the resize handle centred on that edge; a
@@ -363,6 +365,7 @@ export default class Bar {
         }
         this.$gapBars.replaceChildren();
         this.gaps = gapBars(entry, state, toX);
+        const handlesOnSide = { start: 0, end: 0 };
         for (const gap of this.gaps) {
             const { side, limit } = gap;
             const { x1, x2 } = outsideShape(gap, shape);
@@ -374,13 +377,20 @@ export default class Bar {
                 timeZone,
                 nameOf,
             );
-            const handle = this.drawGapHandle(gap, x1, x2, hint);
+            const handle = this.drawGapHandle(
+                gap,
+                x1,
+                x2,
+                hint,
+                handlesOnSide[side]++,
+            );
             if (x2 <= x1) {
                 this.gapBarGroups.push({ side, group: null, handle });
                 continue;
             }
             const group = createSVG('g', {
                 class: 'gap-bar-group',
+                'data-side': side,
                 append_to: this.$gapBars,
             });
             createSVG('title', { append_to: group }).textContent = hint;
@@ -411,9 +421,11 @@ export default class Bar {
      * The `.handle.gap` of a gap drawn over `[x1, x2]`, naming its anchor
      * for a `gap` edit: at the middle of the gap bar, but at least
      * `ZERO_GAP_HANDLE_DISTANCE` px outside the shape, so it never covers
-     * the bar or its resize handle; none while dates are read-only.
+     * the bar or its resize handle, and a handle further out for each
+     * earlier one on the same side (`rank`), so short gaps' handles do not
+     * cover each other; none while dates are read-only.
      */
-    drawGapHandle({ side, list, limit }, x1, x2, hint) {
+    drawGapHandle({ side, list, limit }, x1, x2, hint, rank) {
         const { options } = this.chart;
         if (options.readonly || options.readonly_dates) return null;
         if (!this.$gapHandles?.isConnected) {
@@ -423,10 +435,13 @@ export default class Bar {
             });
         }
         const middle = (x1 + x2) / 2;
+        const distance =
+            ZERO_GAP_HANDLE_DISTANCE +
+            rank * (HANDLE_WIDTH + GAP_HANDLE_SPACING);
         const x =
             side === 'start'
-                ? Math.min(middle, x2 - ZERO_GAP_HANDLE_DISTANCE)
-                : Math.max(middle, x1 + ZERO_GAP_HANDLE_DISTANCE);
+                ? Math.min(middle, x2 - distance)
+                : Math.max(middle, x1 + distance);
         const handle = createSVG('rect', {
             ...this.handleRect(x),
             class: 'handle gap',
@@ -1022,7 +1037,10 @@ export default class Bar {
 
         const padding = 5;
         const shape = this.shape();
-        const afterBarX = shape.x + shape.width + padding;
+        // A label outside the bar starts after the end gap bar.
+        const endGap = this.gaps?.find((g) => g.side === 'end' && g.x2 > g.x1);
+        const afterBarX =
+            Math.max(shape.x + shape.width, endGap?.x2 ?? -Infinity) + padding;
         const imageSize = this.getHeight() - 5;
         const xOffsetLabelImg = imageSize + 10;
         const labelWidth = label.getBBox().width;
