@@ -31,6 +31,14 @@ describe('magnetic', () => {
         }
     });
 
+    test('pulls a quarter step in tighter than the single sine map', () => {
+        const single = 0.25 - 1 / (2 * Math.PI);
+        const shownT =
+            (magnetic(snapX + stepPx / 4, snapX, stepPx) - snapX) / stepPx;
+        expect(shownT).toBeLessThan(single);
+        expect(shownT).toBeCloseTo(0.048, 3);
+    });
+
     test('barely moves near the snap point', () => {
         expect(magnetic(snapX + 0.5, snapX, stepPx) - snapX).toBeLessThan(0.05);
     });

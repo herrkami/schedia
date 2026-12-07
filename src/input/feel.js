@@ -5,10 +5,20 @@ const MAX_STEP_PX = 1e5;
 const MIN_STEP_PX = 1e-3;
 const STEP_PRECISION_PX = 0.25;
 
+/** Blend of the single sine map (0) with the sine map applied twice (1): higher pulls tighter toward snap points. */
+export const MAGNETIC_PULL = 0.5;
+
+/** Sticky at 0, free at ±0.5; `t` in snap steps from the snap point. */
+const sineMap = (t) => t - Math.sin(2 * Math.PI * t) / (2 * Math.PI);
+
 /** The shown x for pointer `x` near snap point `snapX` with snap step `stepPx` (all px): sticky at `snapX`, free at the half-way points. */
 export function magnetic(x, snapX, stepPx) {
     const t = (x - snapX) / stepPx;
-    return snapX + stepPx * (t - Math.sin(2 * Math.PI * t) / (2 * Math.PI));
+    const once = sineMap(t);
+    return (
+        snapX +
+        stepPx * ((1 - MAGNETIC_PULL) * once + MAGNETIC_PULL * sineMap(once))
+    );
 }
 
 /** Damps an overshoot `d` past where the slack ends; approaches `RUBBER_REACH_PX` asymptotically. */
