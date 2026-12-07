@@ -484,23 +484,20 @@ A bar that ends after its `latestEnd` is shaded from `latestEnd` to its end, wit
 
 ### Preview lives in the core
 
-`Core#preview(edit)` clamps the edit with `Planner#clamp`, applies it to `State#copy()` (shallow entries), schedules the copy and returns `{ edit, limit, entries }` or a rejection; it changes nothing and emits no event. `entries` are the entries the Scheduler reports as changed, which on a shallow copy are those differing from the real State. The copy is scheduled at `Core#now()`, the now of the real State's last schedule run, so with now following the clock, entries do not differ just because time passed. `Bars` draws the result and sends the clamped edit once on release.
+`Core#preview(edit)` clamps the edit with `Planner#clamp`, applies it to `State#copy()` (shallow entries) with a Planner that has the same snap and `move_writes`, schedules the copy and returns `{ granted: true, edit, entries, refusal }`, or `{ granted: false, rejection, refusal }`; it changes nothing and emits no event. `entries` maps each entry the Scheduler reports as changed (on a shallow copy: those differing from the real State, and a `gap` edit's entry) to its new `planned`, `scheduled`, `window` and `missedLatest`. `refusal` is `{ cause } | null` (see "The preview's refusal"). The copy is scheduled at `Core#now()`, the now of the real State's last schedule run, so with now following the clock, entries do not differ just because time passed. `Bars` draws the result; the drag sends the accepted edit once on release.
 
-- Ruling: `Planner#clamp` raises the snapped start of a `move` or `resize` to its limit: the latest `from` reference (offset included) or, for a task with no done effort, now. Milestones and groups ignore now. The clamped start is the first snap boundary at or after the limit, so `apply` grants it; `limit.instant` stays the limit itself, where the limit line is drawn.
-- Ruling: a resize is kept one snap step long (the dragged edge stops one step from the other) with `limit: null`, since there is no bound to name.
-- Why: the Planner and the Scheduler stay the only places for edit and placement rules; the host sees one edit per drag. An unsnapped limit (now at 10:00 with a one day snap) would round down before the limit and be rejected again.
-- Rejected: real edits while dragging (a burst of `change` events and intermediate edits, and cancelling needs an undo); clamping and moving dependents in the renderer (copies Planner and Scheduler rules into it, against the layering); clamping to the limit unsnapped (the release request would be rejected); a limit with a description for the one step minimum (nothing to name on the chart).
+- Why: the Planner and the Scheduler stay the only places for edit and scheduling rules; the host sees one edit per drag, and what is drawn is what the request will grant.
+- `Planner#clamp` returns `{ edit }`: it snaps the instants and keeps a resize one snap step long, and stops nothing. Why: where a drag stops is the Scheduler's answer, found by stepping (see "Drag stops come from the Scheduler"); an unsnapped edit would be rejected again on release.
+- Rejected: real edits while dragging (a burst of `change` events and intermediate edits, and cancelling needs an undo); clamping and moving dependents in the renderer (copies Planner and Scheduler rules into it, against the layering); shifting the bar geometrically and previewing only dependents (the bar would not stop where the Scheduler stops it).
 
-### A drag draws the preview and stops at its limit
+### A drag draws the preview and stops at the first refused step
 
-Amended: the stop is no longer a clamp at the limit; the drag steps through the preview and stops at the first refused step (see "Drag stops come from the Scheduler"). A rejected drag shows its cause and sends nothing, so it emits no `reject`.
+While dragging, `Bars` draws only what `core.preview` returns for the accepted step: the dragged bar, every entry in `entries` with its marks (so dependents and new lateness show), and, while a refusal stands, the cause line and label. Lateness is allowed only as it already was: a step that makes a new edge late or creates a conflict is refused (see "Drag stops come from the Scheduler"). A progress drag uses the same machinery without stepping (type `progress`, no drag threshold), with the progress read along the real ScheduledSlots. A drag whose position, or edit, equals the start sends nothing; the start is read like the pointer (the snapped instant or rounded progress at the bar's edge), so a bar off the snap steps dragged out and back sends nothing too.
 
-While dragging, `Bars` draws only what `core.preview` returns: the dragged bar at the clamped position, every entry in `entries` with its marks, so dependents and new lateness show, and the limit line while clamped. `until` bounds never clamp: lateness is allowed and shows as overdue. The progress handle uses the same drag (type `progress`, no drag threshold), with the progress read along the real ScheduledSlots. A drag whose position, or clamped edit, equals the start sends nothing; the start is read like the pointer (the snapped instant or rounded progress at the bar's edge), so a bar off the snap steps dragged out and back sends nothing too; a rejected preview draws the real State and its edit is sent on release, so the rejection is reported through `reject`.
-
-- Why: the bar never jumps on release, because what is drawn is what the request will grant; no verdict after the fact; one code path for move, resize and progress.
-- Ruling: the limit line sits at `limit.instant`, while the dragged bar sits at the snapped edit position (the first snap boundary at or after the limit).
-- Ruling: no `requestAnimationFrame` throttle for the preview. A preview takes 0.5 to 1 ms on the demo data (4 to 10 entries) and about 25 ms for a 300 entry chain, and previews already run once per snapped position only. Revisit for large charts.
-- Rejected: shifting the bar geometrically and previewing only dependents (the bar would not stop at its limit); showing a verdict and snapping the bar back (a jump back, the problem to solve).
+- A drag never emits the host `reject` event: a refused or rejected step shows its cause instead, and release requests only the accepted edit. Rejected: sending the refused edit to report it (it would apply a refused step or report a rejection the drag never showed as one).
+- Why: the bar never jumps on release, because what is drawn is what the request will grant; one code path for move, resize and progress.
+- Ruling: the cause line sits at the refusal's `cause.instant`, while the dragged bar sits at the accepted step.
+- Rejected: showing a verdict and snapping the bar back (a jump back, the problem to solve).
 
 ### now is on the State, not in the spec
 
@@ -531,7 +528,7 @@ For slack, a PlannedSlot with `from` starts no earlier than the previous one's e
 The slack line carries `+2d slack` and ends in a tick at `latestEnd`; the overdue shade carries `1d late`; the line at `latestEnd` reaches above the bar and names what sets it (`until Thu`, `for C`), recorded per entry by the Scheduler as `latestEndSetBy`. A label that does not fit is left out (the slack label is removed, the overdue label is hidden with `display: none` and reappears once a drag widens the shade enough), and the hover text, one sentence per mark, still says it.
 
 - Why: the marks needed explaining; naming the cause (the immediate one, a group's limit names the group) says what to change.
-- Rejected: reserving room for a label and flagging the entry when it does not fit (changes the layout by label length); hover-only cards (hidden until hovered, no overview of a chart).
+- Rejected: reserving space for a label and flagging the entry when it does not fit (changes the layout by label length); hover-only cards (hidden until hovered, no overview of a chart).
 - Ruling: the overdue label uses `display: none` because its width is measured again on every drag step and its element is kept; the slack label is only drawn on a render, so removing it is enough.
 
 ### Labels name entries; a link points to the cause
@@ -573,12 +570,11 @@ Rejected: only names (still a search in a large chart), only the link (no text t
 
 ### Derived values and modules
 
-`slackOf` and `overdueEffortOf` live in `core/derived.js`. `slackOf` is `null` for groups and entries without window or placement, else `{ earlier, later }` with a `null` side where the window side is missing. `overdueEffortOf` sums, per PlannedSlot, the ScheduledSlot time before now beyond its done effort; `now` defaults to `nowOf(state)` (`state.js`), which `Core#now` uses too. `scheduledStart`, `scheduledEnd` and `plannedSpan` moved to `core/scheduled.js`, so `limits.js` no longer imports `state.js` (which imports `anchorsOf` from it).
+`slackOf` and `overdueEffortOf` live in `core/derived.js`. `slackOf` is `null` for groups and unscheduled entries, else `{ before, after }`, estimates without a guarantee with a `null` side where no limit sets it (see "Slack before and after from the scheduled edges"). `overdueEffortOf` sums, per PlannedSlot, the ScheduledSlot time before now beyond its done effort; `now` defaults to `nowOf(state)` (`state.js`), which `Core#now` uses too. `scheduledStart`, `scheduledEnd` and `plannedSpan` live in `core/scheduled.js`, so `limits.js` does not import `state.js` (which imports `anchorsOf` from it).
 
-- Slack is per entry: an entry with several PlannedSlots measures `later` from its last scheduled end to the window's `end.latest` and `earlier` from the window's first `start.earliest`, where the old slack was the least over its PlannedSlots; critical and the slack line follow.
+- Slack is per entry: it measures from the first scheduled start and the last scheduled end, not per PlannedSlot; critical and the slack lines follow.
 - The `overdue-effort` message rounds the duration down to whole minutes and is left out under a minute; `overdueEffortOf` stays exact.
 - `changed` compares `scheduled`, `window` and `missedLatestOf` (see "`changed` is everything a chart draws from the schedule"); causes and missed limits compare by limit identity, so an edit that replaces a limit with an equal one reports the entry. `setNow` changes none of them and reports no entry, though overdue effort changes with now.
-- Rejected: `slackOf` returning `{ earlier: null, later: null }` for groups (callers then cannot tell "no slack concept" from "unlimited").
 
 ### The late mark
 
@@ -662,14 +658,13 @@ Now only marks overdue effort (remaining effort scheduled before now, the proble
 - Why: placing by limits alone keeps the schedule independent of the clock, so equal specs give equal charts and a new now changes marks, not positions (see "A new now redraws all bars"). This replaces "Only remaining effort is placed from now on".
 - Rejected: keeping the push in placement (a special case that decided conflicts implicitly and made every load depend on the clock).
 
-### Slack is `earlier` and `later`
+### Slack before and after are estimates
 
-Amended: `slackOf` returns `{ before, after }`, an estimate from the scheduled edges (see "Slack before and after from the scheduled edges" and "Drag stops come from the Scheduler").
+`slackOf` returns `{ before, after }`: an estimate, without a guarantee, of how far a drag can move the bar earlier or later (details in "Slack before and after from the scheduled edges"). Critical means `after` is zero or negative; the chart draws each side as a slack line labelled `1d`.
 
-`slackOf` returns `{ earlier, later }`: the distance from the window's earliest start to the scheduled start and from the scheduled end to the window's latest end. Critical means `later` is zero or negative; the chart draws `later` as `+2d slack`.
-
-- Why: both directions of freedom fall out of the window, and the names say which way the entry can move.
-- Rejected names: float (jargon, and ambiguous between total and free), idle, leeway, room.
+- Why: the window resolves anchors against the other entries' windows, so a bar could show slack and be late at once. Slack reads the scheduled edges instead, and drags stop exactly where the Scheduler says (see "Drag stops come from the Scheduler"), so the estimate only has to look right. User, 2026-12-07: keep it simple, judge by feel.
+- It may overstate across unavailable time (a working day pushed over a weekend) and where followers move earlier with the bar.
+- Rejected: slack as the distance to the window (disagrees with the schedule); a safe, understating estimate (too complex for now); names float (jargon, ambiguous between total and free), idle, leeway, `earlier` / `later` (replaced by the side).
 
 ### "Overdue" renamed "late"
 
@@ -778,7 +773,7 @@ A `move` writes the placement that puts the entry at the new start and keeps eve
 - `allowedEdgesOf` computes the earliest allowed start from `resolvedLimits` and the entry's current PlannedSlots instead of reading one the Scheduler stored. Why: a resize changes the effort, and the earliest allowed start of an entry scheduled from its earliest end depends on it; a stored one would count a resize end's placement from the old effort. Cost: one `earliestAllowedStart` per call (only an entry with an earliest end walks its effort).
 - A move later than a limit is not rejected by the Planner: a `+` placement gives way or the move makes the bar late; stepping refuses that step (drag-stops spec). So a `start: { at }` entry moved later is granted and late; only earlier is `outside-slack`.
 - `Planner#clamp` returns `{ edit }`; the cause of a drag stop comes from the preview's refusal.
-- Rejected: keeping the earliest-anchor clamp (the placement writer rejects instead; stepping stops the drag); bounds from exact slack (`exact-slack` branch, replaced by stepping).
+- Rejected: keeping the earliest-anchor clamp (the placement writer rejects instead; stepping stops the drag); bounds from exact slack (replaced by stepping).
 
 ### The preview's refusal
 
@@ -891,10 +886,10 @@ A gap is set on purpose (5 minutes to prepare, a day for the paint to dry); slac
 
 A drag asks the Scheduler where it must stop, one snap step at a time (`Core#preview`, `Drags step through the preview`), instead of reading precomputed slack. Why: exact slack under "the others stay where they are unless pushed" needed special rules (lockstep, groups, per-edge resize stops) and still approximated; the Scheduler already knows the answer and a drag can never make an edge late or create a conflict that way.
 
-- Displayed slack is an estimate without guarantee (amends "Slack is `earlier` and `later`" and the clamp ruling of "A drag draws the preview and stops at its limit"). Why: the user judged it by feel; drags stop exactly whatever it says. It may overstate across unavailable time and where followers move earlier with the bar. Rejected: a safe understating estimate (too complex for now).
-- Rejected: exact slack (kept on the branch `exact-slack`); bisection on the drag distance (lateness is not monotone in it, so every step is checked); checking every step on every pointer move (a 10-step jump at 300 entries blocks for about 0.5 s, one schedule is 47 ms); incremental scheduling for now (about 2-4x faster for moves, a guess, and none for resizes; it can speed `Core#preview` up later without changing the stepping).
+- Displayed slack is an estimate without guarantee (see "Slack before and after are estimates"). Why: it is judged by feel; drags stop exactly whatever it says. It may overstate across unavailable time and where followers move earlier with the bar. Rejected: a safe understating estimate (too complex for now).
+- Rejected: exact slack; bisection on the drag distance (lateness is not monotone in it, so every step is checked); checking every step on every pointer move (a 10-step jump at 300 entries blocks for about 0.5 s, one schedule is 47 ms); incremental scheduling for now (about 2-4x faster for moves, a guess, and none for resizes; it can speed `Core#preview` up later without changing the stepping).
 - A step is refused for a new `late` or `conflict` (a bar already late that gets later does not stop the drag) or when the dragged edge lands elsewhere than asked; the refusal names the cause.
 
 ### Slack on both sides, never drawn by arrows
 
-Slack is drawn as a dotted line on each side of the bar, in the entry's row, and arrows connect edges only. Why: arrows that drew slack, or slack drawn as part of the arrows, were tried and were confusing. Rejected: routing arrows around slack lines in staircases (the user rejected it); arrows may overlap slack lines piecewise.
+Slack is drawn as a dotted line on each side of the bar, in the entry's row, and arrows connect edges only. Why: arrows that drew slack, or slack drawn as part of the arrows, were confusing. Rejected: routing arrows around slack lines in staircases; arrows may overlap slack lines piecewise.
