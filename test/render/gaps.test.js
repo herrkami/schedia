@@ -196,12 +196,21 @@ describe('gapHint', () => {
     const entry = { name: 'Content', id: 'C' };
 
     test('names the limit and tells how to change the gap', () => {
-        expect(gapHint(entry, 'start', anchor(), 'UTC', nameOf)).toBe(
+        expect(
+            gapHint(entry, 'start', 'earliest', anchor(), 'UTC', nameOf),
+        ).toBe(
             'Content starts at least 1d after end of Design. Drag its handle to change the gap.',
         );
         const limit = anchor({ ref: 'L', edge: 'start', side: 'before' });
-        expect(gapHint(entry, 'end', limit, 'UTC', nameOf)).toBe(
+        expect(gapHint(entry, 'end', 'latest', limit, 'UTC', nameOf)).toBe(
             'Content ends at least 1d before start of Launch. Drag its handle to change the gap.',
+        );
+    });
+
+    test('a latest limit after its anchor is at most', () => {
+        const limit = anchor({ side: 'after' });
+        expect(gapHint(entry, 'end', 'latest', limit, 'UTC', nameOf)).toBe(
+            'Content ends at most 1d after end of Design. Drag its handle to change the gap.',
         );
     });
 });

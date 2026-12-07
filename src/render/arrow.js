@@ -1,5 +1,4 @@
 import { createSVG } from './svg_utils';
-import { describeLimit } from '../core/index.js';
 import { limitHint } from './gaps.js';
 import { entryNames } from './slack.js';
 
@@ -229,16 +228,13 @@ export class EdgeArrow {
         const { entry } = this.bar;
         const nameOf = entryNames(this.chart.core.state);
         const { timeZone } = this.chart;
-        if (list === 'earliest')
-            return limitHint(entry, edge, limit, timeZone, nameOf);
-        const verb = edge === 'start' ? 'starts' : 'ends';
-        return `${entry.name || entry.id} ${verb} no later than ${describeLimit(limit, timeZone, nameOf)}.`;
+        return limitHint(entry, edge, list, limit, timeZone, nameOf);
     }
 
     /** The ends of the arrow in the order it is drawn, null while unscheduled. */
     points() {
         const { planned, edge, list, limit } = this.anchor;
-        const own = this.bar.arrowEnd(planned, edge, limit);
+        const own = this.bar.arrowEnd(planned, edge, list, limit);
         const refPlanned =
             limit.edge === 'start' ? 0 : this.refBar.entry.planned.length - 1;
         const ref = this.refBar.arrowEnd(refPlanned, limit.edge);

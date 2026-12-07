@@ -1149,7 +1149,7 @@ describe('option arrows', () => {
             'Content starts at least 1d after end of Design.',
         );
         expect(titles).toContain(
-            'Content ends no later than 1d before start of Review.',
+            'Content ends at least 1d before start of Review.',
         );
     });
 
@@ -1171,5 +1171,79 @@ describe('option arrows', () => {
         const d = arrow.getAttribute('d');
         gantt.chart.bars.setDragOffset('A', { start: 30, end: 30 });
         expect(arrow.getAttribute('d')).not.toBe(d);
+    });
+    const ends = (path) => {
+        const d = path.getAttribute('d');
+        return {
+            start: +d.match(/^M ([\d.-]+)/)[1],
+            end: +d.match(/H ([\d.-]+) m /)[1],
+        };
+    };
+
+    test('a latest arrow runs from the limited edge to the anchored edge', () => {
+        const { wrapper, gantt } = mount();
+        const arrow = arrows(wrapper, '.latest')[0];
+        const { start, end } = ends(arrow);
+        const c = gantt.chart.bars.get('C');
+        const gapBars = [
+            ...wrapper.querySelectorAll('.bar-wrapper[data-id="B"] .gap-bar'),
+        ];
+        const outerEnd = Math.max(
+            ...gapBars.map((rect) => +rect.getAttribute('x') + rect.getWidth()),
+        );
+        expect(start).toBeCloseTo(outerEnd);
+        expect(end).toBeCloseTo(c.getX());
+    });
+
+    test('a start to start anchor to the left loops and stays horizontal at both ends', () => {
+        const { wrapper, gantt } = mountGantt({
+            timeZone: 'UTC',
+            entries: [
+                {
+                    id: 'A',
+                    name: 'A',
+                    start: { earliest: '2026-03-10' },
+                    effort: '2d',
+                },
+                {
+                    id: 'B',
+                    name: 'B',
+                    start: { earliest: '5d before A.start' },
+                    effort: '1d',
+                },
+            ],
+        });
+        const arrow = arrows(wrapper, '[data-from="A"][data-to="B"]')[0];
+        const d = arrow.getAttribute('d');
+        const a = gantt.chart.bars.get('A');
+        const b = gantt.chart.bars.get('B');
+        expect(b.getX()).toBeLessThan(a.getX());
+        expect(d.startsWith(`M ${a.getX()} `)).toBe(true);
+        expect(d).toMatch(/^M [\d.-]+ [\d.-]+ H /);
+        const runs = [...d.matchAll(/H ([\d.-]+)/g)].map((m) => +m[1]);
+        expect(runs[0]).toBeGreaterThan(a.getX());
+        expect(runs[1]).toBeLessThan(runs.at(-1));
+        expect(d).toMatch(/H [\d.-]+ m -?\d+ -?\d+ l [^]*$/);
+    });
+
+    test('an arrow keeps ending at the gap bar during a gap edit preview', () => {
+        const { wrapper, gantt } = mount();
+        const arrow = arrows(wrapper, '[data-from="A"][data-to="B"]')[0];
+        const before = ends(arrow).end;
+        const preview = gantt.core.preview({
+            type: 'gap',
+            id: 'B',
+            edge: 'start',
+            list: 'earliest',
+            ref: { id: 'A', edge: 'end' },
+            gap: Temporal.Duration.from('P2D'),
+        });
+        gantt.chart.bars.showPreview(preview, 'B');
+        const gapBar = wrapper.querySelector(
+            '.bar-wrapper[data-id="B"] .gap-bar',
+        );
+        const afterEnd = ends(arrow).end;
+        expect(afterEnd).toBeCloseTo(+gapBar.getAttribute('x'));
+        expect(afterEnd).toBeCloseTo(before);
     });
 });

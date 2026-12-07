@@ -72,15 +72,20 @@ export function gapEnds(bars) {
 export const gapLabel = ({ gap }) => shortDuration(gap);
 
 /**
- * What the limit demands of the entry's edge, by entry names, as a sentence
- * (also the hover text of the limit's arrow).
+ * What the limit in the `list` of the entry's `side` demands of it, by
+ * entry names, as a sentence (also the hover text of the limit's arrow): an
+ * `earliest` limit or a `before` anchor is `at least` so far from the anchored
+ * edge, a `latest` limit after it `at most`.
  * @param {'start' | 'end'} side
+ * @param {'earliest' | 'latest'} list
  * @param {(id: string) => string} nameOf
  */
-export function limitHint(entry, side, limit, timeZone, nameOf) {
+export function limitHint(entry, side, list, limit, timeZone, nameOf) {
     const verb = side === 'start' ? 'starts' : 'ends';
     const name = entry.name || entry.id;
-    return `${name} ${verb} at least ${describeLimit(limit, timeZone, nameOf)}.`;
+    const bound =
+        list === 'latest' && limit.side === 'after' ? 'at most' : 'at least';
+    return `${name} ${verb} ${bound} ${describeLimit(limit, timeZone, nameOf)}.`;
 }
 
 export const gapHint = (...args) =>
