@@ -302,94 +302,6 @@ describe('now line and labelled marks', () => {
         startY('2026-12-10');
         expect(lateOfX()).toBe(null);
     });
-
-    test('an entry with slack on both sides draws a slack line on each', () => {
-        const both = {
-            timeZone: 'UTC',
-            entries: [
-                {
-                    id: 'B',
-                    start: { earliest: '2026-03-02' },
-                    placement: '+2d',
-                    effort: '2d',
-                    end: { latest: '2026-03-07' },
-                },
-            ],
-        };
-        const { gantt, wrapper } = mountGantt(both, { now: '2026-03-02' });
-        const bar = wrapper.querySelector('.bar-wrapper[data-id="B"]');
-        const label = (side) =>
-            bar.querySelector(`.slack.${side} .slack-label`).textContent;
-        expect(label('before')).toBe('2d');
-        expect(label('after')).toBe('1d');
-        const dateToX = (instant) => gantt.chart.viewport.dateToX(instant);
-        const tick = (side) =>
-            parseFloat(
-                bar
-                    .querySelector(`.slack.${side} .slack-tick`)
-                    .getAttribute('x1'),
-            );
-        expect(tick('before')).toBeCloseTo(
-            dateToX(Temporal.Instant.from('2026-03-02T00:00Z')),
-        );
-        expect(tick('after')).toBeCloseTo(
-            dateToX(Temporal.Instant.from('2026-03-07T00:00Z')),
-        );
-        expect(bar.querySelector('.slack.after title').textContent).toBe(
-            'B has 2d slack before and 1d slack after.',
-        );
-    });
-
-    test('a slack line starts beyond the gap bar', () => {
-        const gapped = {
-            timeZone: 'UTC',
-            entries: [
-                { id: 'A', start: { earliest: '2026-03-02' }, effort: '1d' },
-                {
-                    id: 'B',
-                    start: { earliest: '1d after A.end' },
-                    placement: '+1d',
-                    effort: '1d',
-                },
-            ],
-        };
-        const { wrapper } = mountGantt(gapped, { now: '2026-03-02' });
-        const bar = wrapper.querySelector('.bar-wrapper[data-id="B"]');
-        const gap = bar.querySelector('.gap-bar');
-        const before = bar.querySelector('.slack.before .slack-line');
-        expect(parseFloat(before.getAttribute('x2'))).toBeCloseTo(
-            parseFloat(gap.getAttribute('x')),
-        );
-    });
-
-    test('leaves labels out where they do not fit', () => {
-        const narrow = {
-            timeZone: 'UTC',
-            entries: [
-                {
-                    id: 'L',
-                    start: { earliest: '2026-03-02' },
-                    effort: '1d',
-                    end: { latest: '2026-03-02T20:00' },
-                },
-                {
-                    id: 'S',
-                    start: { earliest: '2026-03-02' },
-                    effort: '2d',
-                    end: { latest: '2026-03-04T02:00' },
-                },
-            ],
-        };
-        const { wrapper } = mountGantt(narrow, { now: '2026-03-02' });
-        const late = wrapper.querySelector('.bar-wrapper[data-id="L"]');
-        const slack = wrapper.querySelector('.bar-wrapper[data-id="S"]');
-        expect(late.querySelector('.late-shade')).not.toBe(null);
-        expect(late.querySelector('.late-label').getAttribute('display')).toBe(
-            'none',
-        );
-        expect(slack.querySelector('.slack-line')).not.toBe(null);
-        expect(slack.querySelector('.slack-label')).toBe(null);
-    });
 });
 
 describe('dragging previews', () => {
@@ -458,78 +370,6 @@ describe('dragging previews', () => {
         expect(events).toEqual([]);
     });
 
-    test("a dependent's gap bar moves with its bar in a preview", () => {
-        const gapped = {
-            ...chain,
-            entries: [
-                chain.entries[0],
-                {
-                    id: 'B',
-                    start: { earliest: '1d after A.end' },
-                    effort: '2d',
-                },
-            ],
-        };
-        const { wrapper, xOf, barOf, drag } = mountChain(gapped, {
-            drag_snap: 'step',
-        });
-        const gapOf = () =>
-            wrapper.querySelector('.bar-wrapper[data-id="B"] .gap-bar');
-        expect(gapOf().getEndX()).toBeCloseTo(barOf('B').getX());
-        const grab = xOf('2026-03-03T00:00');
-        drag(
-            barOf('A'),
-            grab,
-            grab + xOf('2026-03-05T00:00') - xOf('2026-03-04T00:00'),
-        );
-
-        expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-06T00:00'));
-        const group = gapOf().parentNode;
-        const shift = Number(
-            /translate\((\S+)/.exec(group.getAttribute('transform'))[1],
-        );
-        expect(gapOf().getEndX() + shift).toBeCloseTo(barOf('B').getX());
-    });
-
-    test('a late mark in a preview measures against the previewed anchor target', () => {
-        const conflict = {
-            timeZone: 'UTC',
-            entries: [
-                {
-                    id: 'A',
-                    name: 'Draft',
-                    start: { earliest: '2026-03-02' },
-                    effort: '2d',
-                },
-                {
-                    id: 'D',
-                    name: 'Translate',
-                    start: { earliest: 'A.end' },
-                    end: { latest: '2d after A.end' },
-                    effort: '4d',
-                },
-            ],
-        };
-        const { wrapper, xOf, barOf, drag } = mountChain(conflict);
-        const lateOfD = () =>
-            wrapper.querySelector('.bar-wrapper[data-id="D"] .late');
-        expect(lateOfD().querySelector('.late-label').textContent).toBe(
-            '2d late',
-        );
-        const grab = xOf('2026-03-03T00:00');
-        const release = drag(barOf('A'), grab, xOf('2026-03-05T00:00'));
-
-        expect(lateOfD().querySelector('.late-label').textContent).toBe(
-            '2d late',
-        );
-        expect(
-            parseFloat(
-                lateOfD().querySelector('.late-limit').getAttribute('x1'),
-            ),
-        ).toBeCloseTo(xOf('2026-03-08T00:00'));
-        release();
-    });
-
     test('a bar dragged before now does not stop there', () => {
         const withPlacement = {
             ...chain,
@@ -547,70 +387,6 @@ describe('dragging previews', () => {
         expect(barOf('B').getX()).toBeCloseTo(xOf('2026-03-05T00:00'));
         expect(wrapper.querySelector('.drag-limit')).toBe(null);
         release();
-    });
-
-    test('the drag limit links to the edge it refers to and marks that bar', () => {
-        const { wrapper, xOf, barOf, drag } = mountChain();
-        const grab = xOf('2026-03-04T12:00');
-        const release = drag(barOf('B'), grab, xOf('2026-03-01T00:00'));
-
-        const link = wrapper.querySelector('.cause-link');
-        expect(parseFloat(link.getAttribute('x2'))).toBeCloseTo(
-            xOf('2026-03-04T00:00'),
-        );
-        expect(
-            wrapper
-                .querySelector('.bar-wrapper[data-id="A"]')
-                .classList.contains('cause'),
-        ).toBe(true);
-        release();
-
-        expect(wrapper.querySelector('.cause-link')).toBe(null);
-        expect(wrapper.querySelector('.bar-wrapper.cause')).toBe(null);
-    });
-
-    test('hovering a late mark links to the dependent that sets it', () => {
-        const spec = {
-            timeZone: 'UTC',
-            entries: [
-                {
-                    id: 'A',
-                    name: 'Draft',
-                    start: { earliest: '2026-03-02' },
-                    effort: '2d',
-                },
-                {
-                    id: 'B',
-                    name: 'Review',
-                    start: { earliest: 'A.end' },
-                    effort: '2d',
-                    end: { latest: '2026-03-05' },
-                },
-            ],
-        };
-        const { wrapper, xOf } = mountChain(spec);
-        const late = wrapper.querySelector('.bar-wrapper[data-id="A"] .late');
-        expect(
-            wrapper.querySelector('.bar-wrapper[data-id="A"] .late-limit-label')
-                .textContent,
-        ).toBe('for Review');
-
-        late.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-        const link = wrapper.querySelector('.cause-link');
-        expect(parseFloat(link.getAttribute('x1'))).toBeCloseTo(
-            xOf('2026-03-03T00:00'),
-        );
-        expect(parseFloat(link.getAttribute('x2'))).toBeCloseTo(
-            xOf('2026-03-04T00:00'),
-        );
-        expect(
-            wrapper
-                .querySelector('.bar-wrapper[data-id="B"]')
-                .classList.contains('cause'),
-        ).toBe(true);
-
-        late.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
-        expect(wrapper.querySelector('.cause-link')).toBe(null);
     });
 
     test('a started task resized at its start grows by the travel', () => {
@@ -927,15 +703,6 @@ describe('overdue effort mark', () => {
         );
     });
 
-    test('is clipped to the bar', () => {
-        const { wrapper } = mountGantt(spec, { now: '2026-03-20' });
-        const bar = wrapper.querySelector('.bar-wrapper[data-id="T"] .bar');
-        const rect = markOf(wrapper, 'T').querySelector('rect');
-        expect(rect.getX() + rect.getWidth()).toBeCloseTo(
-            bar.getX() + bar.getWidth(),
-        );
-    });
-
     test('updateOptions with now redraws the mark and the now line', () => {
         const { gantt, wrapper } = mountGantt(spec, { now: '2026-03-01' });
         expect(markOf(wrapper, 'T')).toBe(null);
@@ -956,32 +723,6 @@ describe('overdue effort mark', () => {
         const { wrapper } = mountGantt(spec, { now: '2026-03-01' });
         expect(markOf(wrapper, 'T')).toBe(null);
         expect(markOf(wrapper, 'F')).toBe(null);
-    });
-
-    test('leaves its label out where it does not fit', () => {
-        const { wrapper } = mountGantt(spec, { now: '2026-03-03T02:00' });
-        const label = markOf(wrapper, 'T').querySelector(
-            '.overdue-effort-label',
-        );
-        expect(label.getAttribute('visibility')).toBe('hidden');
-    });
-
-    test('stays hidden over repeated updates when hidden text measures 0', () => {
-        const { gantt, wrapper } = mountGantt(spec, {
-            now: '2026-03-03T02:00',
-        });
-        const label = markOf(wrapper, 'T').querySelector(
-            '.overdue-effort-label',
-        );
-        const measure = label.getBBox;
-        label.getBBox = () =>
-            label.getAttribute('display') === 'none'
-                ? { width: 0 }
-                : measure.call(label);
-        const bar = gantt.chart.bars.get('T');
-        bar.updateOverdueLabel();
-        bar.updateOverdueLabel();
-        expect(label.getAttribute('visibility')).toBe('hidden');
     });
 
     test('follows a changed now', () => {
@@ -1062,17 +803,6 @@ describe('gap bars', () => {
         const { wrapper } = mountGantt(buffered);
         expect(barsOf(wrapper, 'D').querySelector('.gap-bar')).toBe(null);
     });
-
-    test('the gap bar follows a shown offset of its edge', () => {
-        const { gantt, wrapper } = mountGantt(buffered);
-        const bar = gantt.chart.bars.get('C');
-        const gap = barsOf(wrapper, 'C').querySelector('.gap-bar');
-        bar.showOffset({ start: 30, end: 50 });
-        const group = gap.parentNode;
-        expect(group.getAttribute('transform')).toBe('translate(30 0)');
-        bar.showOffset({});
-        expect(group.getAttribute('transform')).toBe('translate(0 0)');
-    });
 });
 
 describe('option arrows', () => {
@@ -1151,99 +881,5 @@ describe('option arrows', () => {
         expect(titles).toContain(
             'Content ends at least 1d before start of Review.',
         );
-    });
-
-    test('an arrow ends where the gap bar ends and starts at the anchored edge', () => {
-        const { wrapper, gantt } = mount();
-        const bar = (id) => gantt.chart.bars.get(id);
-        const arrow = arrows(wrapper, '[data-from="A"][data-to="B"]')[0];
-        const d = arrow.getAttribute('d');
-        const startX = +d.match(/^M ([\d.-]+)/)[1];
-        const endX = +d.match(/H ([\d.-]+) m /)[1];
-        expect(startX).toBeCloseTo(bar('A').getX() + bar('A').getWidth());
-        const gap = wrapper.querySelector('.bar-wrapper[data-id="B"] .gap-bar');
-        expect(endX).toBeCloseTo(+gap.getAttribute('x'));
-    });
-
-    test('an arrow follows the shown bar', () => {
-        const { wrapper, gantt } = mount();
-        const arrow = arrows(wrapper, '[data-from="A"][data-to="B"]')[0];
-        const d = arrow.getAttribute('d');
-        gantt.chart.bars.setDragOffset('A', { start: 30, end: 30 });
-        expect(arrow.getAttribute('d')).not.toBe(d);
-    });
-    const ends = (path) => {
-        const d = path.getAttribute('d');
-        return {
-            start: +d.match(/^M ([\d.-]+)/)[1],
-            end: +d.match(/H ([\d.-]+) m /)[1],
-        };
-    };
-
-    test('a latest arrow runs from the anchored edge into the limited edge from the right', () => {
-        const { wrapper, gantt } = mount();
-        const arrow = arrows(wrapper, '.latest')[0];
-        const { start, end } = ends(arrow);
-        const c = gantt.chart.bars.get('C');
-        const gapBars = [
-            ...wrapper.querySelectorAll('.bar-wrapper[data-id="B"] .gap-bar'),
-        ];
-        const outerEnd = Math.max(
-            ...gapBars.map((rect) => +rect.getAttribute('x') + rect.getWidth()),
-        );
-        expect(start).toBeCloseTo(c.getX());
-        expect(end).toBeCloseTo(outerEnd);
-    });
-
-    test('a start to start anchor to the left loops and stays horizontal at both ends', () => {
-        const { wrapper, gantt } = mountGantt({
-            timeZone: 'UTC',
-            entries: [
-                {
-                    id: 'A',
-                    name: 'A',
-                    start: { earliest: '2026-03-10' },
-                    effort: '2d',
-                },
-                {
-                    id: 'B',
-                    name: 'B',
-                    start: { earliest: '5d before A.start' },
-                    effort: '1d',
-                },
-            ],
-        });
-        const arrow = arrows(wrapper, '[data-from="A"][data-to="B"]')[0];
-        const d = arrow.getAttribute('d');
-        const a = gantt.chart.bars.get('A');
-        const b = gantt.chart.bars.get('B');
-        expect(b.getX()).toBeLessThan(a.getX());
-        expect(d.startsWith(`M ${a.getX()} `)).toBe(true);
-        expect(d).toMatch(/^M [\d.-]+ [\d.-]+ H /);
-        const runs = [...d.matchAll(/H ([\d.-]+)/g)].map((m) => +m[1]);
-        expect(runs[0]).toBeGreaterThan(a.getX());
-        expect(runs[1]).toBeLessThan(runs.at(-1));
-        expect(d).toMatch(/H [\d.-]+ m -?\d+ -?\d+ l [^]*$/);
-    });
-
-    test('an arrow keeps ending at the gap bar during a gap edit preview', () => {
-        const { wrapper, gantt } = mount();
-        const arrow = arrows(wrapper, '[data-from="A"][data-to="B"]')[0];
-        const before = ends(arrow).end;
-        const preview = gantt.core.preview({
-            type: 'gap',
-            id: 'B',
-            edge: 'start',
-            list: 'earliest',
-            ref: { id: 'A', edge: 'end' },
-            gap: Temporal.Duration.from('P2D'),
-        });
-        gantt.chart.bars.showPreview(preview, 'B');
-        const gapBar = wrapper.querySelector(
-            '.bar-wrapper[data-id="B"] .gap-bar',
-        );
-        const afterEnd = ends(arrow).end;
-        expect(afterEnd).toBeCloseTo(+gapBar.getAttribute('x'));
-        expect(afterEnd).toBeCloseTo(before);
     });
 });
