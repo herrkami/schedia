@@ -101,8 +101,10 @@ export default class Drag {
     constructor(chart) {
         this.chart = chart;
         this._state = null;
+        // On the document, so a pointer beyond the chart keeps dragging.
+        this._onMove = (e) => this._move(e);
         this._autoScroll = new AutoScroll(chart.$container, () =>
-            this._moveTo(this._state.clientX),
+            this._moveTo(this._autoScroll.clientX),
         );
         // Id of the entry dropped in the last DROP_QUIET_MS.
         this.droppedId = null;
@@ -119,7 +121,6 @@ export default class Drag {
             if (e.target.closest('.slack')) return;
             this._start(e, element);
         });
-        $.on(svg, 'mousemove', (e) => this._move(e));
         $.on(svg, 'mouseup', () => this._end());
         // Also ends a drag released outside the chart.
         document.addEventListener('mouseup', () => this._end());
@@ -159,13 +160,13 @@ export default class Drag {
         // Read like the pointer's positions, so a return to the grab point
         // matches even for a bar off the snap steps.
         const start = this._positionAt({ type, scheduled }, startX);
+        document.addEventListener('mousemove', this._onMove);
         this._state = {
             type,
             id,
             scheduled,
             feel,
             pointerX: this._chartX(e.clientX),
-            clientX: e.clientX,
             startX,
             start,
             position: start,
@@ -193,7 +194,6 @@ export default class Drag {
     /** @private */
     _moveTo(clientX) {
         const state = this._state;
-        state.clientX = clientX;
         const dx = this._chartX(clientX) - state.pointerX;
         if (!state.dragging && Math.abs(dx) > DRAG_THRESHOLD_PX)
             state.dragging = true;
@@ -304,6 +304,7 @@ export default class Drag {
         if (!state) return;
         this._state = null;
         this._autoScroll.stop();
+        document.removeEventListener('mousemove', this._onMove);
 
         this.chart.$container
             .querySelector('.visible')

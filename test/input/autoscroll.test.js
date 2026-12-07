@@ -17,8 +17,8 @@ describe('autoScrollSpeed', () => {
         expect(autoScrollSpeed(width - 1, width)).toBeCloseTo(19.5);
         expect(autoScrollSpeed(width - 20, width)).toBeCloseTo(10);
     });
-    test('is 0 outside the container', () => {
-        expect(autoScrollSpeed(-1, width)).toBe(0);
-        expect(autoScrollSpeed(width + 1, width)).toBe(0);
+    test('stays at the maximum beyond either edge', () => {
+        expect(autoScrollSpeed(-30, width)).toBe(-20);
+        expect(autoScrollSpeed(width + 30, width)).toBe(20);
     });
 });

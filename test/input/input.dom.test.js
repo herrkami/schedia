@@ -187,61 +187,107 @@ describe('drag feel', () => {
     }
 
     describe('scrolling', () => {
-        const stubBox = (container) => {
+        // A 500 px wide container scrolled so that bar A starts at its x 250,
+        // with `range` px left to scroll right; A is grabbed there.
+        function grabInBox(options, range = Infinity) {
+            const chart = mountChain(options);
+            const container = chart.gantt.chart.$container;
+            const a = chart.bar('A').getX();
+            let left = a - 250;
             vi.spyOn(container, 'clientWidth', 'get').mockReturnValue(500);
             container.getBoundingClientRect = () => ({ left: 0, width: 500 });
-        };
+            Object.defineProperty(container, 'scrollLeft', {
+                configurable: true,
+                get: () => left,
+                set: (value) => {
+                    left = Math.max(0, Math.min(a - 250 + range, value));
+                },
+            });
+            chart.press(chart.bar('A'), 250);
+            chart.moveTo(280);
+            return { ...chart, container, scrolled: () => left - (a - 250) };
+        }
+        const hidesScrollbars = (chart) =>
+            chart.$container.classList.contains('hide-scrollbars');
 
         test('scrollbars are hidden unless the option asks for them', () => {
-            const hidden = mountChain();
-            expect(
-                hidden.gantt.chart.$container.classList.contains(
-                    'hide-scrollbars',
-                ),
-            ).toBe(true);
-            const shown = mountChain({ scrollbars: true });
-            expect(
-                shown.gantt.chart.$container.classList.contains(
-                    'hide-scrollbars',
-                ),
-            ).toBe(false);
-            shown.gantt.updateOptions({ scrollbars: false });
-            expect(
-                shown.gantt.chart.$container.classList.contains(
-                    'hide-scrollbars',
-                ),
-            ).toBe(true);
+            expect(hidesScrollbars(mountChain().gantt.chart)).toBe(true);
+            const { gantt } = mountChain({ scrollbars: true });
+            expect(hidesScrollbars(gantt.chart)).toBe(false);
+            gantt.updateOptions({ scrollbars: false });
+            expect(hidesScrollbars(gantt.chart)).toBe(true);
         });
 
-        test('a pointer held near the right edge scrolls and keeps moving the preview', () => {
-            const { gantt, bar, press, moveTo, release } = mountChain();
-            const container = gantt.chart.$container;
-            stubBox(container);
-            container.scrollLeft = 0;
-            const a = bar('A').getX();
-            press(bar('A'), a);
-            moveTo(a + 30);
+        test('a pointer held near the right edge scrolls and the preview follows clientX + scrollLeft', () => {
+            const box = grabInBox({ drag_snap: 'step' });
+            const { container, bar, snapX, moveTo, release, scrolled } = box;
             moveTo(495);
-            const before = bar('A').getX();
             runFrames(5);
-            expect(container.scrollLeft).toBeGreaterThan(0);
-            expect(bar('A').getX()).toBeGreaterThan(before);
+            expect(scrolled()).toBeGreaterThan(50);
+            expect(bar('A').getX()).toBeCloseTo(
+                snapX(495 + container.scrollLeft),
+            );
 
             release(495);
-            const stopped = container.scrollLeft;
+            const stopped = scrolled();
             runFrames(5);
-            expect(container.scrollLeft).toBe(stopped);
+            expect(scrolled()).toBe(stopped);
+        });
+
+        test('a pointer past the right edge scrolls at the maximum speed', () => {
+            const { moveTo, scrolled } = grabInBox();
+            moveTo(800);
+            runFrames(3);
+            expect(scrolled()).toBe(60);
+        });
+
+        test('a pointer at the left edge scrolls back', () => {
+            const { moveTo, scrolled } = grabInBox();
+            moveTo(0);
+            runFrames(2);
+            expect(scrolled()).toBe(-40);
+        });
+
+        test('moves beyond the chart reach the drag through the document', () => {
+            const { release, scrolled } = grabInBox();
+            document.dispatchEvent(mouse('mousemove', { clientX: 700 }));
+            runFrames(2);
+            expect(scrolled()).toBe(40);
+            release(700);
+            runFrames(2);
+            expect(scrolled()).toBe(40);
+        });
+
+        test('leaving the zone mid-drag stops the loop', () => {
+            const { gantt, moveTo, scrolled } = grabInBox();
+            moveTo(495);
+            runFrames(2);
+            const scrollAtLeaving = scrolled();
+            moveTo(250);
+            runFrames(3);
+            expect(scrolled()).toBe(scrollAtLeaving);
+            const redraws = vi.spyOn(gantt.chart.bars, 'setDragOffset');
+            runFrames(3);
+            expect(redraws).not.toHaveBeenCalled();
+        });
+
+        test('the loop stops at the scroll limit and a shallow step still scrolls 1 px', () => {
+            const { gantt, moveTo, scrolled } = grabInBox({}, 25);
+            moveTo(461);
+            runFrames(1);
+            expect(scrolled()).toBe(1);
+            moveTo(495);
+            runFrames(5);
+            expect(scrolled()).toBe(25);
+            const redraws = vi.spyOn(gantt.chart.bars, 'setDragOffset');
+            runFrames(5);
+            expect(redraws).not.toHaveBeenCalled();
         });
 
         test('no scrolling while the pointer is away from the edges', () => {
-            const { gantt, bar, press, moveTo } = mountChain();
-            const container = gantt.chart.$container;
-            stubBox(container);
-            const a = bar('A').getX();
-            press(bar('A'), a);
-            moveTo(a + 30);
+            const { scrolled } = grabInBox();
             runFrames(5);
-            expect(container.scrollLeft).toBe(0);
+            expect(scrolled()).toBe(0);
         });
     });
 
