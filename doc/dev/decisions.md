@@ -493,6 +493,8 @@ A bar that ends after its `latestEnd` is shaded from `latestEnd` to its end, wit
 
 ### A drag draws the preview and stops at its limit
 
+Amended: the stop is no longer a clamp at the limit; the drag steps through the preview and stops at the first refused step (see "Drag stops come from the Scheduler"). A rejected drag shows its cause and sends nothing, so it emits no `reject`.
+
 While dragging, `Bars` draws only what `core.preview` returns: the dragged bar at the clamped position, every entry in `entries` with its marks, so dependents and new lateness show, and the limit line while clamped. `until` bounds never clamp: lateness is allowed and shows as overdue. The progress handle uses the same drag (type `progress`, no drag threshold), with the progress read along the real ScheduledSlots. A drag whose position, or clamped edit, equals the start sends nothing; the start is read like the pointer (the snapped instant or rounded progress at the bar's edge), so a bar off the snap steps dragged out and back sends nothing too; a rejected preview draws the real State and its edit is sent on release, so the rejection is reported through `reject`.
 
 - Why: the bar never jumps on release, because what is drawn is what the request will grant; no verdict after the fact; one code path for move, resize and progress.
@@ -662,6 +664,8 @@ Now only marks overdue effort (remaining effort scheduled before now, the proble
 
 ### Slack is `earlier` and `later`
 
+Amended: `slackOf` returns `{ before, after }`, an estimate from the scheduled edges (see "Slack before and after from the scheduled edges" and "Drag stops come from the Scheduler").
+
 `slackOf` returns `{ earlier, later }`: the distance from the window's earliest start to the scheduled start and from the scheduled end to the window's latest end. Critical means `later` is zero or negative; the chart draws `later` as `+2d slack`.
 
 - Why: both directions of freedom fall out of the window, and the names say which way the entry can move.
@@ -823,6 +827,7 @@ Drawn by `Bar#drawGapBars` from the pure `gapBars` (`src/render/gaps.js`). Point
 
 - A gap bar is the bar's height less `GAP_BAR_WAIST = 2` px each side, with the bar's corner radius, filled with the entry colour or `--g-slack-line-color`, at `--g-gap-opacity: 0.25`. Why: the default bar is white in the light theme, so the bar's colour would be invisible; the slack line's grey reads on both themes. The waist is a JS constant because an SVG attribute cannot read a CSS custom property.
 - Each gap bar follows the shown offset of the edge it limits (start side: `shownOffset.start`, end side: `shownOffset.end`) instead of the whole bar group's. Why: during a resize the gap stays attached to the edge it limits, as during a move.
+- A gap bar is attached to the bar: it spans `[start - gap, start]` or `[end, end + gap]` and moves with its edge. Why: a gap is a buffer outside the bar that the bar follows when its gap changes (user, 2026-12-06). Gaps inside the bar (`end.earliest: 1d after X`), on inner PlannedSlot edges, with `before` in `earliest` or `after` in `latest` (they allow overlap) draw no gap bar; their arrow and hover text still show them.
 - `outerAnchors(entry)` in core lists `{ edge, list, limit }` for the first start and last end; `gapBars` filters it, and the edge arrows (Task 10) can reuse it. Rejected: reusing `anchorsOf` (it loses the edge and list and walks every PlannedSlot).
 - `limitHint` (the sentence) and `gapHint` (the sentence plus the drag advice) are separate so the arrow hover text can reuse the sentence. A TimeSet gap reads `1d after end of Design in workdays`, as `describeLimit` writes it.
 
@@ -873,3 +878,23 @@ Drawn by `Bar#drawSlack` from the pure `slackLines` (`src/render/slack.js`). Poi
 - Group limits keep today's entry arrows in both modes (a group's bar has no meaningful per-edge anchors); an anchor to a group's edge draws an edge arrow like any other.
 - An arrow's hover text is the gap bar's sentence (`limitHint` in `gaps.js`, shared, so they cannot drift): `Content starts at least 1d after end of Design.`, `Content ends at least 1d before start of Launch.`; only a `latest` limit with an `after` anchor, which the mandated texts do not cover, reads `at most 1d after ...`. Why: one builder, the mandated wording. Rejected: a separate `no later than` sentence for `latest` arrows (two builders and a departure from the mandated text).
 - Layering needed no change: the arrow layer already lies below the bar layer, which holds the handles.
+
+### Gaps are the user's, slack is everyone's
+
+A gap is set on purpose (5 minutes to prepare, a day for the paint to dry); slack is free time any drag or upstream change may use. So a drag uses slack and never writes a gap; gaps change through their own handles (the `gap` edit) or, as an opt-in, through `move_writes: 'gap'`.
+
+- A drop writes a placement, not a limit (pulled forward from "preference offsets" in project 3, see "Placement inside the slack"). Why: a limit would narrow the slack and make the bar late once its anchors move.
+- Drags add no limit. Accepted consequences: a `start: { at }` entry moved later is granted and late (stepping refuses it, so a drag stops at the limit); an entry whose anchor does not resolve cannot be dragged until the anchor is fixed; an entry cannot be dragged earlier than its earliest allowed start.
+- Rejected: a drag rewriting the gap under the default rule (silently changes what the user set); a fixed date written on every drop (the bar would stop following its anchors).
+
+### Drag stops come from the Scheduler
+
+A drag asks the Scheduler where it must stop, one snap step at a time (`Core#preview`, `Drags step through the preview`), instead of reading precomputed slack. Why: exact slack under "the others stay where they are unless pushed" needed special rules (lockstep, groups, per-edge resize stops) and still approximated; the Scheduler already knows the answer and a drag can never make an edge late or create a conflict that way.
+
+- Displayed slack is an estimate without guarantee (amends "Slack is `earlier` and `later`" and the clamp ruling of "A drag draws the preview and stops at its limit"). Why: the user judged it by feel; drags stop exactly whatever it says. It may overstate across unavailable time and where followers move earlier with the bar. Rejected: a safe understating estimate (too complex for now).
+- Rejected: exact slack (kept on the branch `exact-slack`); bisection on the drag distance (lateness is not monotone in it, so every step is checked); checking every step on every pointer move (a 10-step jump at 300 entries blocks for about 0.5 s, one schedule is 47 ms); incremental scheduling for now (about 2-4x faster for moves, a guess, and none for resizes; it can speed `Core#preview` up later without changing the stepping).
+- A step is refused for a new `late` or `conflict` (a bar already late that gets later does not stop the drag) or when the dragged edge lands elsewhere than asked; the refusal names the cause.
+
+### Slack on both sides, never drawn by arrows
+
+Slack is drawn as a dotted line on each side of the bar, in the entry's row, and arrows connect edges only. Why: arrows that drew slack, or slack drawn as part of the arrows, were tried and were confusing. Rejected: routing arrows around slack lines in staircases (the user rejected it); arrows may overlap slack lines piecewise.

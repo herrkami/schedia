@@ -145,7 +145,7 @@
                 {
                     id: 'slack',
                     title: 'Limits, slack and late',
-                    text: 'A limit is a time or an anchor to the edge of another entry, with a gap. The line after a bar is its slack ("+2d slack"), the shade is the part after its latest end (late), and an entry without slack is outlined as critical.',
+                    text: 'A limit is a time or an anchor to the edge of another entry, with a gap. A gap is drawn as a faint bar at the edge it limits (Review ends at least 1d before Delivery); drag its handle to change it. Slack is drawn as a dotted line on each side of a bar, the shade is the part after its latest end (late), and an entry without slack after is outlined as critical. Arrows run from edge to edge and are dashed for latest limits.',
                     stateSpec: {
                         entries: [
                             {
@@ -158,7 +158,7 @@
                                 id: 'B',
                                 name: 'Review (has slack)',
                                 start: { earliest: 'A.end' },
-                                end: { latest: 'M.start' },
+                                end: { latest: '1d before M.start' },
                                 effort: '3d',
                             },
                             {
@@ -293,7 +293,7 @@
                 {
                     id: 'feel',
                     title: 'Drag feel',
-                    text: 'Drag a bar near a snap point and past its limit, release, and move a task that others depend on. Switch the feel off or on below; dragging near the left or right side scrolls.',
+                    text: 'Drag a bar near a snap point and past its limit, release, and move a task that others depend on. Switch the feel off or on below; dragging near the left or right side scrolls. With arrows checked, arrows run from edge to edge, else one per dependent entry. With move_writes checked, moving Build rewrites its gap to Plan instead of writing a placement.',
                     stateSpec: {
                         entries: [
                             {
@@ -305,7 +305,7 @@
                             {
                                 id: 'build',
                                 name: 'Build',
-                                start: { earliest: 'plan.end' },
+                                start: { earliest: '1d after plan.end' },
                                 effort: '3d',
                             },
                             {
@@ -353,12 +353,11 @@
                     );
                 gantt.on('change', ({ problems }) => showProblems(problems));
                 showProblems(gantt.setState(stateSpec).problems);
-                gantt.on('reject', ({ rejection }) =>
-                    console.warn(rejection.message),
-                );
                 if (switches) {
                     const controls = document.createElement('p');
                     const checks = {
+                        arrows: (on) => (on ? 'edges' : 'entries'),
+                        move_writes: (on) => (on ? 'gap' : 'placement'),
                         drag_snap: (on) => (on ? 'magnetic' : 'step'),
                         drag_rubber: Boolean,
                         glide: Boolean,
@@ -368,7 +367,12 @@
                         const box = document.createElement('input');
                         box.type = 'checkbox';
                         const value = gantt.options[name];
-                        box.checked = value !== false && value !== 'step';
+                        box.checked = ![
+                            false,
+                            'step',
+                            'entries',
+                            'placement',
+                        ].includes(value);
                         box.addEventListener('change', () =>
                             gantt.updateOptions({
                                 [name]: toOption(box.checked),
