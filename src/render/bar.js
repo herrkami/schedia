@@ -30,11 +30,13 @@ const LATE_LIMIT_REACH = 8;
 // Vertical space between the bar's edge and a gap bar's, each side.
 const GAP_BAR_WAIST = 2;
 const HANDLE_WIDTH = 3;
-// Px from a zero gap's edge, outside the shape, to the centre of its handle.
-export const ZERO_GAP_HANDLE_OFFSET = 10;
+// Least px from the shape's edge to the centre of a gap handle outside it;
+// a zero gap's handle sits there.
+export const ZERO_GAP_HANDLE_DISTANCE = 10;
 const PROGRESS_HANDLE_RADIUS = 4.5;
 // Px from a bar edge to the progress handle's centre at 0 % or 100 %, so
-// the handle stays 1 px clear of the resize handle centred on that edge.
+// the handle stays 1 px clear of the resize handle centred on that edge; a
+// bar narrower than two insets hides it.
 export const PROGRESS_HANDLE_INSET =
     HANDLE_WIDTH / 2 + PROGRESS_HANDLE_RADIUS + 1;
 export const LABEL_GAP = 3;
@@ -88,6 +90,8 @@ export default class Bar {
         this.row = row;
         this.arrows = [];
         this.shownOffset = { start: 0, end: 0, progress: 0 };
+        // While a preview is shown: slack is the State's, so it is not drawn.
+        this.slackHidden = false;
 
         this.prepareHelpers();
         this.prepareWrappers();
@@ -395,8 +399,9 @@ export default class Bar {
 
     /**
      * The `.handle.gap` of a gap drawn over `[x1, x2]`, naming its anchor
-     * for a `gap` edit: at the middle of the gap bar, or for an empty one
-     * `ZERO_GAP_HANDLE_OFFSET` px outside it; none while dates are read-only.
+     * for a `gap` edit: at the middle of the gap bar, but at least
+     * `ZERO_GAP_HANDLE_DISTANCE` px outside the shape, so it never covers
+     * the bar or its resize handle; none while dates are read-only.
      */
     drawGapHandle({ side, list, limit }, x1, x2, hint) {
         const { options } = this.chart;
@@ -407,12 +412,13 @@ export default class Bar {
                 append_to: this.handle_group,
             });
         }
-        const zeroGapX =
+        const middle = (x1 + x2) / 2;
+        const x =
             side === 'start'
-                ? x1 - ZERO_GAP_HANDLE_OFFSET
-                : x2 + ZERO_GAP_HANDLE_OFFSET;
+                ? Math.min(middle, x2 - ZERO_GAP_HANDLE_DISTANCE)
+                : Math.max(middle, x1 + ZERO_GAP_HANDLE_DISTANCE);
         const handle = createSVG('rect', {
-            ...this.edgeHandleRect(x2 > x1 ? (x1 + x2) / 2 : zeroGapX),
+            ...this.handleRect(x),
             class: 'handle gap',
             'data-side': side,
             'data-list': list,
@@ -424,7 +430,7 @@ export default class Bar {
     }
 
     /** The rect of a resize or gap handle: a short vertical line centred on `x`. */
-    edgeHandleRect(x) {
+    handleRect(x) {
         const height = this.getHeight();
         return {
             x: x - HANDLE_WIDTH / 2,
@@ -812,7 +818,7 @@ export default class Bar {
             ]) {
                 this.handles.push(
                     createSVG('rect', {
-                        ...this.edgeHandleRect(x),
+                        ...this.handleRect(x),
                         class: `handle ${side}`,
                         append_to: this.handle_group,
                     }),
@@ -822,7 +828,6 @@ export default class Bar {
 
         if (!this.chart.options.readonly_progress && this.$bar_progress) {
             this.$handle_progress = createSVG('circle', {
-                cx: this.progressHandleX(),
                 cy:
                     this.$bar_progress.getY() +
                     this.$bar_progress.getHeight() / 2,
@@ -830,6 +835,7 @@ export default class Bar {
                 class: 'handle progress',
                 append_to: this.handle_group,
             });
+            this.placeProgressHandle(this.$handle_progress);
             this.handles.push(this.$handle_progress);
         }
     }
@@ -875,7 +881,6 @@ export default class Bar {
         const entry = this.chart.core.state.entry(this.entry.id);
         const { missedLatest, ...entryValues } = values ?? {};
         this.entry = values ? { ...entry, ...entryValues } : entry;
-        // Slack comes from the State, not the preview: shown it would mislead.
         this.slackHidden = Boolean(values);
         this.reposition(missedLatest);
     }
@@ -1089,36 +1094,51 @@ export default class Bar {
                 this.$bar.getEndX() - HANDLE_WIDTH / 2,
             );
         }
-        if (progressHandle) {
-            progressHandle.setAttribute('cx', this.progressHandleX());
-        }
+        if (progressHandle) this.placeProgressHandle(progressHandle);
     }
 
     /**
-     * The inset of the progress handle's range from each bar edge; none for
-     * a bar too narrow to keep half its width for the range.
+     * Whether the progress handle fits between the resize handles: the bar
+     * is wider than `PROGRESS_HANDLE_INSET` on each side.
      */
-    progressHandleInset() {
-        const width = this.$bar.getWidth();
-        return width >= 4 * PROGRESS_HANDLE_INSET ? PROGRESS_HANDLE_INSET : 0;
+    progressHandleFits() {
+        return this.$bar.getWidth() > 2 * PROGRESS_HANDLE_INSET;
     }
 
     /**
-     * The progress handle's x: the progress fill's end, mapped linearly from
-     * the shown bar onto the bar less `progressHandleInset` on each side.
+     * The progress handle's x: the progress fill's end, kept within the bar
+     * and mapped linearly onto the bar less `PROGRESS_HANDLE_INSET` on each
+     * side.
      */
     progressHandleX() {
         const x = this.$bar.getX();
-        const inset = this.progressHandleInset();
-        const fillEnd = this.$bar_progress.getEndX();
-        return x + inset + (fillEnd - x) / this.progressHandleScale();
+        const end = this.$bar.getEndX();
+        const fillEnd = Math.min(
+            end,
+            Math.max(x, this.$bar_progress.getEndX()),
+        );
+        if (!this.progressHandleFits()) return fillEnd;
+        return (
+            x +
+            PROGRESS_HANDLE_INSET +
+            (fillEnd - x) / this.progressHandleScale()
+        );
     }
 
     /** The px the progress fill's end moves per px of the progress handle. */
     progressHandleScale() {
+        if (!this.progressHandleFits()) return 1;
         const width = this.$bar.getWidth();
-        const inset = this.progressHandleInset();
-        return inset ? width / (width - 2 * inset) : 1;
+        return width / (width - 2 * PROGRESS_HANDLE_INSET);
+    }
+
+    /** Places the progress handle, hidden on a bar it does not fit. */
+    placeProgressHandle(handle) {
+        handle.setAttribute('cx', this.progressHandleX());
+        handle.setAttribute(
+            'visibility',
+            this.progressHandleFits() ? 'visible' : 'hidden',
+        );
     }
 
     updateArrowPosition() {

@@ -6,7 +6,7 @@ import { Temporal } from '../../src/time/temporal_utils.js';
 import { progressEnd } from '../../src/render/progress.js';
 import {
     PROGRESS_HANDLE_INSET,
-    ZERO_GAP_HANDLE_OFFSET,
+    ZERO_GAP_HANDLE_DISTANCE,
 } from '../../src/render/bar.js';
 
 const stateSpec = {
@@ -113,6 +113,21 @@ describe('scroll input', () => {
         });
     });
 });
+
+/** The horizontal span of a handle or bar rect. */
+function box(element) {
+    if (element.tagName === 'circle') {
+        const [cx, r] = ['cx', 'r'].map((a) => +element.getAttribute(a));
+        return [cx - r, cx + r];
+    }
+    const x = +element.getAttribute('x');
+    return [x, x + +element.getAttribute('width')];
+}
+const overlap = ([a1, a2], [b1, b2]) => a1 < b2 && b1 < a2;
+const right = (element) =>
+    +element.getAttribute('x') + +element.getAttribute('width');
+const middle = (element) =>
+    +element.getAttribute('x') + +element.getAttribute('width') / 2;
 
 describe('drag feel', () => {
     const chain = {
@@ -669,17 +684,6 @@ describe('drag feel', () => {
                 progress,
             })),
         };
-        const box = (element) => {
-            if (element.tagName === 'circle') {
-                const [cx, r] = ['cx', 'r'].map(
-                    (a) => +element.getAttribute(a),
-                );
-                return [cx - r, cx + r];
-            }
-            const x = +element.getAttribute('x');
-            return [x, x + +element.getAttribute('width')];
-        };
-        const overlap = ([a1, a2], [b1, b2]) => a1 < b2 && b1 < a2;
 
         test('at 0 % and 100 % it stays clear of the resize handles', () => {
             const { handle } = mountChain({}, ends);
@@ -711,6 +715,57 @@ describe('drag feel', () => {
             expect(progressOf()).toBe(100);
             dragTo(x);
             expect(progressOf()).toBe(0);
+            dragTo(end);
+            expect(progressOf()).toBe(100);
+        });
+
+        // Month view: about 4 px a day.
+        const narrow = {
+            timeZone: 'UTC',
+            entries: [
+                {
+                    id: 'W5',
+                    start: { earliest: '2026-03-02' },
+                    effort: '5d',
+                    progress: 0,
+                },
+                {
+                    id: 'W3',
+                    start: { earliest: '2026-03-02' },
+                    effort: '3d',
+                    progress: 50,
+                },
+            ],
+        };
+
+        test('on a narrow bar it stays clear of the resize handles', () => {
+            const { handle } = mountChain({ view_mode: 'Month' }, narrow);
+            const progress = handle('W5', 'progress');
+            expect(progress.getAttribute('visibility')).not.toBe('hidden');
+            for (const side of ['left', 'right'])
+                expect(overlap(box(progress), box(handle('W5', side)))).toBe(
+                    false,
+                );
+        });
+
+        test('a bar too narrow for three handles hides it', () => {
+            const { handle } = mountChain({ view_mode: 'Month' }, narrow);
+            expect(handle('W3', 'progress').getAttribute('visibility')).toBe(
+                'hidden',
+            );
+        });
+
+        test('past the bar the handle stops at the end of its range', () => {
+            const { handle, bar, press, moveTo } = mountChain();
+            const progress = handle('A', 'progress');
+            const end = right(bar('A'));
+            press(progress, +progress.getAttribute('cx'));
+            for (const overshoot of [10, 80]) {
+                moveTo(end + overshoot);
+                expect(+progress.getAttribute('cx')).toBeCloseTo(
+                    end - PROGRESS_HANDLE_INSET,
+                );
+            }
         });
     });
 
@@ -794,11 +849,6 @@ describe('drag feel', () => {
             expect(gapHandle('A')).toBe(null);
         });
 
-        const right = (element) =>
-            +element.getAttribute('x') + +element.getAttribute('width');
-        const middle = (element) =>
-            +element.getAttribute('x') + +element.getAttribute('width') / 2;
-
         test("a milestone's gap bars and handles stay off its diamond", () => {
             const { bar, gapHandle, gapBar } = mountGaps();
             for (const id of ['M', 'N']) {
@@ -849,7 +899,7 @@ describe('drag feel', () => {
             expect(gapBar('B')).toBe(null);
             const zeroGap = gapHandle('B');
             const x = middle(zeroGap);
-            expect(x).toBeCloseTo(bar('B').getX() - ZERO_GAP_HANDLE_OFFSET);
+            expect(x).toBeCloseTo(bar('B').getX() - ZERO_GAP_HANDLE_DISTANCE);
 
             requests.mockClear();
             chart.press(zeroGap, x);
@@ -860,6 +910,22 @@ describe('drag feel', () => {
             expect(
                 wrapper.querySelector('.bar-wrapper[data-id="B"] .gap-bar'),
             ).not.toBe(null);
+        });
+
+        test('in a narrow column the gap handle stays off the bar and its resize handle', () => {
+            const { bar, handle, gapHandle } = mountGaps({
+                view_mode: 'Month',
+                drag_snap: 'step',
+            });
+            const gap = box(gapHandle('B'));
+            expect(overlap(gap, box(bar('B')))).toBe(false);
+            expect(overlap(gap, box(handle('B', 'left')))).toBe(false);
+            const diamond = bar('M');
+            const center = middle(diamond);
+            const tip = (+diamond.getAttribute('width') * Math.SQRT2) / 2;
+            expect(
+                overlap(box(gapHandle('M')), [center - tip, center + tip]),
+            ).toBe(false);
         });
 
         test('gap handles look like resize handles and lie above the arrows and gap bars', () => {
