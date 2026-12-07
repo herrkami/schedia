@@ -674,6 +674,21 @@ describe('drag feel', () => {
                     end: { latest: '1d before L.start' },
                     effort: '2d',
                 },
+                // Scheduled forward to 03-03; the deadline gap ends at 03-04.
+                {
+                    id: 'F',
+                    name: 'F',
+                    start: { earliest: '2026-03-02' },
+                    end: { latest: '1d before L.start' },
+                    effort: '1d',
+                },
+                // The fixed 03-10 sets the start, not the gap after A.
+                {
+                    id: 'S',
+                    name: 'S',
+                    start: { earliest: ['1d after A.end', '2026-03-10'] },
+                    effort: '1d',
+                },
             ],
         };
         const instant = (iso) => Temporal.Instant.from(`${iso}T00:00Z`);
@@ -799,14 +814,47 @@ describe('drag feel', () => {
             expect(chart.endOf('E')).toEqual(instant('2026-03-12'));
         });
 
-        test('a magnetic gap drag shows the bar moving with the handle', () => {
+        test('a magnetic gap drag shows the bar between snap points with the handle', () => {
             const chart = mountGaps({});
             const { bar, gapHandle, day } = chart;
             const b = bar('B').getX();
             chart.press(gapHandle('B'), b);
-            chart.moveTo(b + 2 * day);
+            chart.moveTo(b + 2 * day + day / 2 - 5);
             runFrames();
-            expect(bar('B').getX()).toBeCloseTo(b + 2 * day);
+            expect(bar('B').getX()).toBeGreaterThan(b + 2 * day + 1);
+            expect(bar('B').getX()).toBeLessThan(b + 2 * day + day / 2);
+        });
+
+        describe('while the gap does not set the edge, the bar stays and the gap bar changes', () => {
+            const width = (element) => +element.getAttribute('width');
+
+            test('a deadline gap of an entry scheduled forward', () => {
+                const chart = mountGaps({});
+                const { bar, gapHandle, gapBar, xOf, day, requests } = chart;
+                const x = bar('F').getX();
+                const end = xOf(chart.endOf('F'));
+                chart.press(gapHandle('F'), end);
+                chart.moveTo(end - 2 * day);
+                runFrames();
+                expect(bar('F').getX()).toBeCloseTo(x);
+                expect(width(gapBar('F'))).toBeCloseTo(3 * day);
+
+                chart.release(end - 2 * day);
+                runFrames();
+                expect(requests.mock.calls[0][0].gap).toEqual(days(3));
+                expect(bar('F').getX()).toBeCloseTo(x);
+            });
+
+            test('an after gap while another limit sets the start', () => {
+                const chart = mountGaps({});
+                const { bar, gapHandle, gapBar, day } = chart;
+                const s = bar('S').getX();
+                chart.press(gapHandle('S'), s);
+                chart.moveTo(s + 2 * day);
+                runFrames();
+                expect(bar('S').getX()).toBeCloseTo(s);
+                expect(width(gapBar('S'))).toBeCloseTo(3 * day);
+            });
         });
 
         test('a press on the gap bar body is inert', () => {

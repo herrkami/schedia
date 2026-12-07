@@ -6,6 +6,10 @@ import { schedule } from './scheduler.js';
 import { TimeSet } from '../time/time_set.js';
 import { State, nowOf } from './state.js';
 
+/** `changed` and the entry of a `gap` edit, whose gap bar changes though its schedule may not. */
+const withGapEdited = (changed, edit) =>
+    edit.type === 'gap' ? new Set([...changed, edit.id]) : changed;
+
 export class Core {
     #events = new Emitter();
     #planner;
@@ -64,7 +68,7 @@ export class Core {
 
     /**
      * The edit clamped by `Planner#clamp`, the entries it would reschedule
-     * with their new `planned`, `scheduled`, `window` and `missedLatest`
+     * (and a `gap` edit's entry) with their new `planned`, `scheduled`, `window` and `missedLatest`
      * (`missedLatestOf` on the preview), and its `refusal` (see `refusalOf`;
      * a rejected edit is refused with the rejection's instant and limit).
      * Changes nothing and emits no event.
@@ -84,7 +88,7 @@ export class Core {
         // The real State's now, so entries differ only by the edit.
         const { changed, problems } = schedule(copy, this.now());
         const entries = new Map(
-            [...changed].map((id) => {
+            [...withGapEdited(changed, clamped.edit)].map((id) => {
                 const entry = copy.entry(id);
                 const { planned, scheduled, window } = entry;
                 const missedLatest = missedLatestOf(copy, entry);
@@ -117,14 +121,14 @@ export class Core {
         return this.#planner.snap(instant);
     }
 
-    /** As `Planner#step`: with `anchor`, in its gap's TimeSet. */
-    step(instant, direction, anchor) {
-        return this.#planner.step(instant, direction, anchor);
+    /** As `Planner#step`: with `anchorKey`, in its anchor's gap's TimeSet. */
+    step(instant, direction, anchorKey) {
+        return this.#planner.step(instant, direction, anchorKey);
     }
 
     /** As `Planner#gapAt`. */
-    gapAt(anchor, instant) {
-        return this.#planner.gapAt(anchor, instant);
+    gapAt(anchorKey, instant) {
+        return this.#planner.gapAt(anchorKey, instant);
     }
 
     setSnap(duration) {

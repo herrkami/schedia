@@ -1065,8 +1065,8 @@ describe('Core gap drags', () => {
         core.load({ timeSets, entries: specs.map(entry) });
         return core;
     };
-    const gapAt = (core, anchor, iso) =>
-        core.gapAt({ id: 'G', ...anchor }, at(iso));
+    const gapAt = (core, anchorKey, iso) =>
+        core.gapAt({ id: 'G', ...anchorKey }, at(iso));
 
     test('gapAt is the gap that puts the limited edge there, negative past the anchor', () => {
         // A ends 03-04; G starts 03-05.
@@ -1109,15 +1109,15 @@ describe('Core gap drags', () => {
             ],
             new Map([['weekdays', weekdays]]),
         );
-        const anchor = { id: 'G', ...afterA };
+        const anchorKey = { id: 'G', ...afterA };
         expect(gapAt(core, afterA, '2026-03-09T00:00Z')).toEqual(days(3));
-        expect(core.step(at('2026-03-06T00:00Z'), 1, anchor)).toEqual(
+        expect(core.step(at('2026-03-06T00:00Z'), 1, anchorKey)).toEqual(
             at('2026-03-07T00:00Z'),
         );
-        expect(core.step(at('2026-03-07T00:00Z'), 1, anchor)).toEqual(
+        expect(core.step(at('2026-03-07T00:00Z'), 1, anchorKey)).toEqual(
             at('2026-03-10T00:00Z'),
         );
-        expect(core.step(at('2026-03-10T00:00Z'), -1, anchor)).toEqual(
+        expect(core.step(at('2026-03-10T00:00Z'), -1, anchorKey)).toEqual(
             at('2026-03-09T00:00Z'),
         );
         expect(core.step(at('2026-03-07T00:00Z'), 1)).toEqual(

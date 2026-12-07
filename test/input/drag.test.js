@@ -252,7 +252,7 @@ describe('stepToward', () => {
 });
 
 describe('gap drags', () => {
-    const anchor = {
+    const anchorKey = {
         id: 'B',
         edge: 'start',
         list: 'earliest',
@@ -261,20 +261,20 @@ describe('gap drags', () => {
     const gap = Temporal.Duration.from({ days: 2 });
 
     test('dragEdit sends the gap of the anchor', () => {
-        expect(dragEdit('gap', { id: 'B', kind: 'task' }, gap, anchor)).toEqual(
-            { type: 'gap', ...anchor, gap },
-        );
+        expect(
+            dragEdit('gap', { id: 'B', kind: 'task' }, gap, anchorKey),
+        ).toEqual({ type: 'gap', ...anchorKey, gap });
     });
 
     test('a milestone sends a gap, a group none', () => {
         const milestone = { id: 'B', kind: 'milestone' };
-        expect(dragEdit('gap', milestone, gap, anchor).gap).toBe(gap);
-        expect(dragEdit('gap', { id: 'B', kind: 'group' }, gap, anchor)).toBe(
-            null,
-        );
+        expect(dragEdit('gap', milestone, gap, anchorKey).gap).toBe(gap);
+        expect(
+            dragEdit('gap', { id: 'B', kind: 'group' }, gap, anchorKey),
+        ).toBe(null);
     });
 
-    test('steps with the anchor and sends the gap the core measures there', () => {
+    test('steps with the anchor key and sends the gap the core measures there', () => {
         const day = (n) => at(`2026-03-0${n}T00:00Z`);
         const stepped = [];
         const core = {
@@ -295,13 +295,13 @@ describe('gap drags', () => {
                 refusal: null,
             }),
         };
-        const drag = dragSteps('gap', { id: 'B' }, day(2), anchor);
+        const drag = dragSteps('gap', { id: 'B' }, day(2), anchorKey);
         aim(drag, day(4));
         stepToward(drag, core);
-        expect(stepped).toEqual([anchor, anchor]);
+        expect(stepped).toEqual([anchorKey, anchorKey]);
         expect(drag.accepted.edit).toEqual({
             type: 'gap',
-            ...anchor,
+            ...anchorKey,
             gap: Temporal.Duration.from({ days: 3 }),
         });
     });

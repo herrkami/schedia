@@ -242,12 +242,12 @@ export class Planner {
     }
 
     /**
-     * One snap step later (direction 1) or earlier (-1); for an `anchor` (a
-     * `gap` edit without its gap) with a gap in a TimeSet, one snap step of
-     * that TimeSet's time, snapped.
+     * One snap step later (direction 1) or earlier (-1); for an `anchorKey`
+     * (a `gap` edit without its gap) whose anchor has a gap in a TimeSet, one
+     * snap step of that TimeSet's time, snapped.
      */
-    step(instant, direction, anchor) {
-        const gapIn = anchor && this.#anchor(anchor)?.limit.gapIn;
+    step(instant, direction, anchorKey) {
+        const gapIn = anchorKey && this.#anchorOf(anchorKey)?.limit.gapIn;
         const shifted =
             gapIn &&
             shiftByGap(
@@ -263,17 +263,17 @@ export class Planner {
     }
 
     /**
-     * The gap of `anchor` (a `gap` edit without its gap) that puts the edge
-     * it limits at `instant` with the gap's outer end kept, in the gap's
+     * The gap of the anchor of `anchorKey` (a `gap` edit without its gap)
+     * that puts the edge it limits at `instant` with the gap's outer end kept, in the gap's
      * TimeSet or calendar time; negative past the outer end, undefined when
      * the anchor or the edge does not resolve.
      */
-    gapAt(anchor, instant) {
+    gapAt(anchorKey, instant) {
         const { state } = this;
-        const { entry, limit } = this.#anchor(anchor) ?? {};
+        const { entry, limit } = this.#anchorOf(anchorKey) ?? {};
         const edge =
             limit &&
-            (anchor.edge === 'start'
+            (anchorKey.edge === 'start'
                 ? scheduledStart(entry)
                 : scheduledEnd(entry));
         const direction = limit?.side === 'after' ? -1 : 1;
@@ -289,10 +289,10 @@ export class Planner {
         );
     }
 
-    /** The entry of `anchor` and the limit it names, undefined for none. */
-    #anchor(anchor) {
-        const entry = this.state.entry(anchor.id);
-        const limit = entry && findAnchor(entry, anchor);
+    /** The entry of `anchorKey` and the anchor it names, undefined for none. */
+    #anchorOf(anchorKey) {
+        const entry = this.state.entry(anchorKey.id);
+        const limit = entry && findAnchor(entry, anchorKey);
         return limit && { entry, limit };
     }
 

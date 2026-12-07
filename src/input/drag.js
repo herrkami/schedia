@@ -34,10 +34,7 @@ export function dragOffsetPx({ x, drawnX, clamped, rubber }) {
     return rubber ? rubberBand(offset) : 0;
 }
 
-/**
- * What a drag of each type moves, as `Bars#restEdges` names it: the start or
- * end edge, or the progress end; a gap drag moves the edge its anchor limits.
- */
+/** What a drag of each type moves, as `Bars#restEdges` names it: the start or end edge, or the progress end. */
 const DRAGGED_EDGE = {
     move: 'start',
     'resize-left': 'start',
@@ -72,14 +69,14 @@ export function canDrag(type, entry) {
 
 /**
  * The request for a drag to `position`, or null for a drag the entry does not
- * allow. `position` is the progress for `progress`, the gap of `anchor` (a
- * `gap` edit without its gap) for `gap`, the snapped new end for
+ * allow. `position` is the progress for `progress`, the gap of `anchorKey`
+ * (a `gap` edit without its gap) for `gap`, the snapped new end for
  * `resize-right` and the snapped new start otherwise.
  */
-export function dragEdit(type, entry, position, anchor) {
+export function dragEdit(type, entry, position, anchorKey) {
     if (!canDrag(type, entry)) return null;
     const { id } = entry;
-    if (type === 'gap') return { type, ...anchor, id, gap: position };
+    if (type === 'gap') return { type, ...anchorKey, id, gap: position };
     if (type === 'progress') return { type, id, progress: position };
     if (type === 'move') return { type: 'move', id, from: position };
     if (type === 'resize-left') return { type: 'resize', id, from: position };
@@ -115,14 +112,14 @@ const CAUSELESS = { cause: { instant: null, limit: null } };
  * `accepted` is the last step checked fine, with its edit and preview (none
  * at the start), `target` the pointer's snapped position, `refusal` that of
  * the step past `accepted`, while it stands. A gap drag steps the edge that
- * `anchor` (a `gap` edit without its gap) limits.
+ * the anchor of `anchorKey` (a `gap` edit without its gap) limits.
  */
-export function dragSteps(type, entry, start, anchor = null) {
+export function dragSteps(type, entry, start, anchorKey = null) {
     return {
         type,
         entry,
         start,
-        anchor,
+        anchorKey,
         accepted: { position: start, edit: null, preview: null },
         target: start,
         refusal: null,
@@ -137,16 +134,28 @@ export function aim(steps, target) {
 }
 
 /** One `core.step` from `from` toward `target`, not past it. */
-function nextStep(core, from, target, anchor) {
+function nextStep(core, from, target, anchorKey) {
     const direction = Temporal.Instant.compare(target, from);
-    const next = core.step(from, direction, anchor);
+    const next = core.step(from, direction, anchorKey);
     return Temporal.Instant.compare(next, target) === direction ? target : next;
 }
 
 /** The edit of a step to `position`; a gap drag asks the core for the gap there. */
-function stepEdit({ type, entry, anchor }, core, position) {
+function stepEdit({ type, entry, anchorKey }, core, position) {
     if (type !== 'gap') return dragEdit(type, entry, position);
-    return dragEdit(type, entry, core.gapAt(anchor, position), anchor);
+    return dragEdit(type, entry, core.gapAt(anchorKey, position), anchorKey);
+}
+
+/**
+ * Whether the accepted step's preview puts the dragged edge where the step
+ * asked; a gap edit is not refused when it leaves the edge elsewhere.
+ */
+function edgeLanded({ id, edge, accepted }) {
+    if (!accepted.preview) return true;
+    const scheduled = accepted.preview.entries.get(id)?.scheduled;
+    if (!scheduled) return false;
+    const landed = edge === 'start' ? scheduled[0].start : scheduled.at(-1).end;
+    return landed.equals(accepted.position);
 }
 
 /** The step to `position` and its refusal, null when the preview takes it. */
@@ -186,7 +195,7 @@ export function stepToward(
             core,
             steps.accepted.position,
             steps.target,
-            steps.anchor,
+            steps.anchorKey,
         );
         const { step, refusal } = checkStep(steps, core, position);
         if (refusal) steps.refusal = refusal;
@@ -195,8 +204,8 @@ export function stepToward(
     return false;
 }
 
-/** The anchor of a gap handle, as a `gap` edit names it without its gap. */
-function gapAnchor(id, handle) {
+/** The anchor key of a gap handle: a `gap` edit without its gap. */
+function gapAnchorKey(id, handle) {
     const ref = handle.getAttribute('data-ref');
     const dot = ref.lastIndexOf('.');
     return {
@@ -278,8 +287,9 @@ export default class Drag {
         this.chart.hidePopup();
 
         const { scheduled } = bar.entry;
-        const anchor = type === 'gap' ? gapAnchor(id, element) : null;
-        const edge = anchor?.edge ?? DRAGGED_EDGE[type];
+        const anchorKey = type === 'gap' ? gapAnchorKey(id, element) : null;
+        // A gap drag moves the edge the anchor limits.
+        const edge = anchorKey?.edge ?? DRAGGED_EDGE[type];
         const feel = this.chart.dragFeel();
         // Grabbed mid-motion, the drag goes on from where the bar is shown.
         const startX = bars.shownEdges(id)[edge];
@@ -290,7 +300,7 @@ export default class Drag {
         const start = this._positionAt({ type, scheduled }, startX);
         document.addEventListener('mousemove', this._onMove);
         this._state = {
-            ...dragSteps(type, bar.entry, start, anchor),
+            ...dragSteps(type, bar.entry, start, anchorKey),
             id,
             edge,
             scheduled,
@@ -386,7 +396,8 @@ export default class Drag {
 
     /**
      * Shows the dragged part at the magnetic map of `x`, off where the
-     * snapped preview draws it.
+     * snapped preview draws it; a gap drag's bar stays where the preview
+     * draws it while the gap does not set its edge.
      * @private
      */
     _showDragged(state) {
@@ -394,6 +405,10 @@ export default class Drag {
         const { x } = state;
         const rest = bars.restEdges(state.id);
         if (state.feel.snap !== 'magnetic' || !rest) return;
+        if (state.type === 'gap' && !edgeLanded(state)) {
+            bars.setDragOffset(state.id, {});
+            return;
+        }
         // The progress end stops at the bar's edges, short of the pointer.
         const pastBarEnds =
             state.type === 'progress' && (x < rest.start || x > rest.end);
