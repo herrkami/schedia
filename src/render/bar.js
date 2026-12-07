@@ -429,14 +429,17 @@ export default class Bar {
         return handle;
     }
 
-    /** The rect of a resize or gap handle: a short vertical line centred on `x`. */
+    /**
+     * The rect of a resize or gap handle: a vertical line centred on `x`,
+     * as tall as the drawn shape (the diamond for a milestone).
+     */
     handleRect(x) {
-        const height = this.getHeight();
+        const { y, height } = shapeBox(this.entry.kind, this.barRect());
         return {
             x: x - HANDLE_WIDTH / 2,
-            y: this.getY() + height / 4,
+            y,
             width: HANDLE_WIDTH,
-            height: height / 2,
+            height,
             rx: 2,
             ry: 2,
         };

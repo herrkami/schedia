@@ -928,6 +928,24 @@ describe('drag feel', () => {
             ).toBe(false);
         });
 
+        test('resize and gap handles are as tall as the bar, the diamond for a milestone', () => {
+            const { bar, handle, gapHandle } = mountGaps();
+            const span = (element) => {
+                const y = +element.getAttribute('y');
+                return [y, y + +element.getAttribute('height')];
+            };
+            for (const element of [handle('B', 'left'), handle('B', 'right')])
+                expect(span(element)).toEqual(span(bar('B')));
+            expect(span(gapHandle('B'))).toEqual(span(bar('B')));
+            const diamond = bar('M');
+            const [top, bottom] = span(diamond);
+            const middleY = (top + bottom) / 2;
+            const half = ((bottom - top) * Math.SQRT2) / 2;
+            const [y1, y2] = span(gapHandle('M'));
+            expect(y1).toBeCloseTo(middleY - half);
+            expect(y2).toBeCloseTo(middleY + half);
+        });
+
         test('gap handles look like resize handles and lie above the arrows and gap bars', () => {
             const chart = mountGaps();
             const { gantt, bar, handle, gapHandle, gapBar, day } = chart;
