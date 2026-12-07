@@ -238,6 +238,34 @@ describe('now line and labelled marks', () => {
         );
     });
 
+    test('a late Translate draws no slack after and is critical', () => {
+        const translate = {
+            timeZone: 'UTC',
+            entries: [
+                {
+                    id: 'A',
+                    name: 'Draft',
+                    start: { earliest: '2026-03-02' },
+                    effort: '2d',
+                },
+                {
+                    id: 'D',
+                    name: 'Translate',
+                    start: { earliest: 'A.end' },
+                    end: { latest: '2d after A.end' },
+                    effort: '4d',
+                },
+            ],
+        };
+        const { gantt, wrapper } = mountGantt(translate, {
+            now: '2026-03-02',
+        });
+        expect(gantt.core.state.entry('D').scheduled.length).toBeGreaterThan(0);
+        const bar = wrapper.querySelector('.bar-wrapper[data-id="D"]');
+        expect(bar.querySelector('.slack.after')).toBe(null);
+        expect(bar.classList.contains('critical')).toBe(true);
+    });
+
     test('a late mark appears and clears when only the anchor target moves', () => {
         const spec = {
             timeZone: 'UTC',
