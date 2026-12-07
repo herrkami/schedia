@@ -629,7 +629,7 @@ describe('Core preview', () => {
             from: at('2026-03-04T00:00Z'),
         });
         expect(preview.granted).toBe(true);
-        expect(preview.cause).toBeNull();
+        expect(preview.refusal).toBeNull();
         expect([...preview.entries.keys()].sort()).toEqual(['A', 'B']);
         expect(preview.entries.get('A').scheduled[0].start.toString()).toBe(
             '2026-03-04T00:00:00Z',
@@ -665,7 +665,7 @@ describe('Core preview', () => {
             id: 'A',
             from: at('2026-03-03T00:00Z'),
         });
-        expect(preview.cause).toBeNull();
+        expect(preview.refusal).toBeNull();
         expect(preview.edit.from.toString()).toBe('2026-03-03T00:00:00Z');
         expect(preview.entries.get('A').scheduled[0].start.toString()).toBe(
             '2026-03-03T00:00:00Z',
@@ -798,5 +798,120 @@ describe('Core late marks follow the anchor target', () => {
         // Draft ends 03-06 in the preview, 03-04 in the State.
         expect(translate.missedLatest.instant).toEqual(at('2026-03-08T00:00Z'));
         expect(translate.scheduled.at(-1).end).toEqual(at('2026-03-10T00:00Z'));
+    });
+});
+
+describe('Core preview refusal', () => {
+    const at = (iso) => Temporal.Instant.from(iso);
+    const move = (id, iso) => ({ type: 'move', id, from: at(iso) });
+    const resizeEnd = (id, iso) => ({ type: 'resize', id, end: at(iso) });
+    const dependentEndingBy = (latest) => ({
+        id: 'B',
+        start: { earliest: 'A.end' },
+        end: { latest },
+        effort: '1d',
+    });
+
+    test('a step that makes a dependent newly late is refused with its limit', () => {
+        const { core } = setup([A, dependentEndingBy('2026-03-06')]);
+        const preview = core.preview(resizeEnd('A', '2026-03-06T00:00Z'));
+        expect(preview.granted).toBe(true);
+        expect(preview.refusal).toEqual({
+            cause: {
+                instant: at('2026-03-06T00:00Z'),
+                limit: core.state.entry('B').planned[0].end.latest[0],
+            },
+        });
+        expect(
+            core.preview(resizeEnd('A', '2026-03-05T00:00Z')).refusal,
+        ).toBeNull();
+    });
+
+    test('a move giving way to a dependent is refused without a limit', () => {
+        const { core } = setup([A, dependentEndingBy('2026-03-06')]);
+        const preview = core.preview(move('A', '2026-03-04T00:00Z'));
+        expect(preview.entries.get('A').scheduled[0].start).toEqual(
+            at('2026-03-03T00:00Z'),
+        );
+        expect(preview.refusal).toEqual({
+            cause: { instant: at('2026-03-03T00:00Z'), limit: null },
+        });
+    });
+
+    test('an entry already late moved later is not refused', () => {
+        const { core } = setup([A, dependentEndingBy('2026-03-04')]);
+        const preview = core.preview(resizeEnd('A', '2026-03-06T00:00Z'));
+        expect(preview.refusal).toBeNull();
+    });
+
+    test('a + placement that gives way is refused with the end limit', () => {
+        const { core } = setup([
+            {
+                id: 'T',
+                start: { earliest: '2026-03-02' },
+                end: { latest: '2026-03-06' },
+                effort: '2d',
+            },
+        ]);
+        expect(core.preview(move('T', '2026-03-04T00:00Z')).refusal).toBeNull();
+        const preview = core.preview(move('T', '2026-03-05T00:00Z'));
+        expect(preview.entries.get('T').scheduled[0].start).toEqual(
+            at('2026-03-04T00:00Z'),
+        );
+        expect(preview.refusal).toEqual({
+            cause: {
+                instant: at('2026-03-06T00:00Z'),
+                limit: core.state.entry('T').planned[0].end.latest[0],
+            },
+        });
+    });
+
+    test('a move before the earliest allowed start is refused with that anchor', () => {
+        const { core } = setup();
+        const preview = core.preview(move('B', '2026-03-01T00:00Z'));
+        expect(preview.granted).toBe(false);
+        expect(preview.rejection.code).toBe('outside-slack');
+        expect(preview.refusal).toEqual({
+            cause: {
+                instant: at('2026-03-04T00:00Z'),
+                limit: core.state.entry('B').planned[0].start.earliest[1],
+            },
+        });
+    });
+
+    test('a rejection without a limit is refused without a cause limit', () => {
+        const { core } = setup();
+        const preview = core.preview(move('X', '2026-03-01T00:00Z'));
+        expect(preview.refusal).toEqual({
+            cause: { instant: null, limit: null },
+        });
+    });
+
+    test('a conflict keeps its identity across two previews', () => {
+        const { core } = setup([
+            A,
+            {
+                id: 'D',
+                start: { earliest: 'A.end' },
+                end: { latest: '2d after A.end' },
+                effort: '3d',
+            },
+        ]);
+        expect(core.problems.map(({ code }) => code)).toEqual([
+            'conflict',
+            'late',
+        ]);
+        for (const iso of ['2026-03-03T00:00Z', '2026-03-04T00:00Z'])
+            expect(core.preview(move('A', iso)).refusal).toBeNull();
+    });
+
+    test('step goes one snap step later or earlier', () => {
+        const { core } = setup();
+        expect(core.step(at('2026-03-04T00:00Z'), 1)).toEqual(
+            at('2026-03-05T00:00Z'),
+        );
+        expect(core.step(at('2026-03-04T00:00Z'), -1)).toEqual(
+            at('2026-03-03T00:00Z'),
+        );
     });
 });

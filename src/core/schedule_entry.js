@@ -248,10 +248,12 @@ function missedBy(instant, limits, resolve, isMissed = () => true) {
     });
 }
 
-const lateProblem = (state, entry, verb, instant, { limit, instant: at }) => ({
+const lateProblem = (state, entry, edge, instant, { limit, instant: at }) => ({
     code: 'late',
-    message: `${entry.id} ${verb} ${formatEffort(nanosecondsToDuration(nanosecondsBetween(at, instant)))} after its limit ${describeLimit(limit, state.timeZone)}`,
+    message: `${entry.id} ${edge}s ${formatEffort(nanosecondsToDuration(nanosecondsBetween(at, instant)))} after its limit ${describeLimit(limit, state.timeZone)}`,
     ids: [entry.id],
+    limit,
+    edge,
 });
 
 /**
@@ -275,10 +277,10 @@ export function lateProblems(state, entry, resolve) {
                 resolve,
                 hasAvailableTime,
             ).map((missed) =>
-                lateProblem(state, entry, 'starts', span.start, missed),
+                lateProblem(state, entry, 'start', span.start, missed),
             ),
             ...missedBy(span.end, planned.end.latest, resolve).map((missed) =>
-                lateProblem(state, entry, 'ends', span.end, missed),
+                lateProblem(state, entry, 'end', span.end, missed),
             ),
         ];
     });

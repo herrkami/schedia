@@ -1,6 +1,7 @@
 import { missedLatestOf } from './derived.js';
 import { Emitter } from './events.js';
 import { Planner } from './planner.js';
+import { keptProblems, refusalOf, rejectionRefusal } from './refusal.js';
 import { schedule } from './scheduler.js';
 import { TimeSet } from '../time/time_set.js';
 import { State, nowOf } from './state.js';
@@ -8,10 +9,22 @@ import { State, nowOf } from './state.js';
 export class Core {
     #events = new Emitter();
     #planner;
+    #problems = [];
+    #kept = keptProblems([]);
 
     constructor({ timeZone, now } = {}) {
         this.state = new State({ timeZone, now });
         this.#planner = new Planner(this.state);
+    }
+
+    /** The problems of the last `load`, granted `request` or `setNow`. */
+    get problems() {
+        return this.#problems;
+    }
+
+    #keep(problems) {
+        this.#problems = problems;
+        this.#kept = keptProblems(problems);
     }
 
     on(name, fn) {
@@ -28,6 +41,7 @@ export class Core {
         this.state.availability = availability ?? TimeSet.always;
         this.state.replaceAll(entries);
         const { problems } = schedule(this.state);
+        this.#keep(problems);
         this.#events.emit('change', {
             changed: new Set(entries.map((e) => e.id)),
             problems,
@@ -42,28 +56,32 @@ export class Core {
             return result;
         }
         const { changed: scheduled, problems } = schedule(this.state);
+        this.#keep(problems);
         const changed = new Set([...result.changed, ...scheduled]);
         this.#events.emit('change', { changed, problems });
         return { granted: true, changed };
     }
 
     /**
-     * The edit clamped by `Planner#clamp`, the clamp's cause, and the entries
-     * it would reschedule with their new `scheduled`, `window` and
-     * `missedLatest` (`missedLatestOf` on the preview). Changes nothing and
-     * emits no event.
-     * @returns {{ granted: true, edit: object, cause: object | null, entries: Map<string, { scheduled: object[], window: object, missedLatest: object | null }> } | { granted: false, rejection: object }}
+     * The edit clamped by `Planner#clamp`, the entries it would reschedule
+     * with their new `scheduled`, `window` and `missedLatest`
+     * (`missedLatestOf` on the preview), and its `refusal` (see `refusalOf`;
+     * a rejected edit is refused with the rejection's instant and limit).
+     * Changes nothing and emits no event.
+     * @returns {{ granted: true, edit: object, entries: Map<string, { scheduled: object[], window: object, missedLatest: object | null }>, refusal: { cause: object } | null } | { granted: false, rejection: object, refusal: { cause: object } }}
      */
     preview(edit) {
         const clamped = this.#planner.clamp(edit);
-        if (clamped.granted === false) return clamped;
+        if (clamped.granted === false)
+            return { ...clamped, refusal: rejectionRefusal(clamped) };
         const copy = this.state.copy();
         const planner = new Planner(copy);
         planner.setSnap(this.#planner.snapDuration);
         const result = planner.apply(clamped.edit);
-        if (!result.granted) return result;
+        if (!result.granted)
+            return { ...result, refusal: rejectionRefusal(result) };
         // The real State's now, so entries differ only by the edit.
-        const { changed } = schedule(copy, this.now());
+        const { changed, problems } = schedule(copy, this.now());
         const entries = new Map(
             [...changed].map((id) => {
                 const entry = copy.entry(id);
@@ -72,7 +90,8 @@ export class Core {
                 return [id, { scheduled, window, missedLatest }];
             }),
         );
-        return { granted: true, ...clamped, entries };
+        const refusal = refusalOf(copy, clamped.edit, problems, this.#kept);
+        return { granted: true, edit: clamped.edit, entries, refusal };
     }
 
     /**
@@ -83,6 +102,7 @@ export class Core {
     setNow(instant) {
         this.state.now = instant;
         const { changed, problems } = schedule(this.state);
+        this.#keep(problems);
         this.#events.emit('change', { changed, problems, nowSet: true });
         return { changed };
     }
@@ -94,6 +114,11 @@ export class Core {
 
     snap(instant) {
         return this.#planner.snap(instant);
+    }
+
+    /** One snap step later (direction 1) or earlier (-1). */
+    step(instant, direction) {
+        return this.#planner.step(instant, direction);
     }
 
     setSnap(duration) {

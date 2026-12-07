@@ -133,15 +133,14 @@ export class Planner {
 
     /**
      * The edit with its instants snapped and a resize kept at least one snap
-     * step long. Stops nothing: `cause` is always null. Rejections that
-     * clamping cannot avoid come from `apply`.
-     * @returns {{ edit: object, cause: null } | { granted: false, rejection: object }}
+     * step long. Rejections that clamping cannot avoid come from `apply`.
+     * @returns {{ edit: object } | { granted: false, rejection: object }}
      */
     clamp(edit) {
         const invalid = this.#invalid(edit);
         if (invalid) return invalid;
         if (edit.type !== 'move' && edit.type !== 'resize') {
-            return { edit, cause: null };
+            return { edit };
         }
         const entry = this.state.entry(edit.id);
         const span =
@@ -150,21 +149,21 @@ export class Planner {
         if (edit.from) clamped.from = this.snap(edit.from);
         if (edit.end) clamped.end = this.snap(edit.end);
         if (edit.type === 'resize' && !edit.end && span) {
-            const latestStart = this.#step(span.end, -1);
+            const latestStart = this.step(span.end, -1);
             if (Temporal.Instant.compare(clamped.from, latestStart) > 0)
                 clamped.from = latestStart;
         }
         const start = clamped.from ?? span?.start;
         if (clamped.end && start) {
-            const earliestEnd = this.#step(start, 1);
+            const earliestEnd = this.step(start, 1);
             if (Temporal.Instant.compare(clamped.end, earliestEnd) < 0)
                 clamped.end = earliestEnd;
         }
-        return { edit: clamped, cause: null };
+        return { edit: clamped };
     }
 
-    // One snap step later (direction 1) or earlier (-1).
-    #step(instant, direction) {
+    /** One snap step later (direction 1) or earlier (-1). */
+    step(instant, direction) {
         const duration =
             direction < 0 ? this.snapDuration.negated() : this.snapDuration;
         return this.snap(addDuration(instant, duration, this.state.timeZone));
@@ -173,9 +172,9 @@ export class Planner {
     /**
      * The placement that puts the entry at `start` / `lastEnd`, its duration
      * negative before the earliest allowed start or after the latest allowed
-     * end, with `limit`, the limit that sets the edge it counts from;
+     * end, with `countedFrom`, that allowed edge and the limit that sets it;
      * undefined without the side the entry is scheduled from.
-     * @returns {{ sign: 1 | -1, duration: Temporal.Duration, limit: object | null } | undefined}
+     * @returns {{ sign: 1 | -1, duration: Temporal.Duration, countedFrom: { instant: Temporal.Instant, limit: object | null } } | undefined}
      */
     #placementAt(entry, start, lastEnd) {
         const allowed = allowedEdgesOf(this.state, entry);
@@ -188,12 +187,12 @@ export class Planner {
                 from.instant,
                 start,
             );
-            return { sign: 1, duration, limit: from.limit };
+            return { sign: 1, duration, countedFrom: from };
         }
         const to = allowed?.latestAllowedEnd;
         if (!to) return undefined;
         const duration = timeBetween(this.state, entry, lastEnd, to.instant);
-        return { sign: -1, duration, limit: to.limit };
+        return { sign: -1, duration, countedFrom: to };
     }
 
     /**
@@ -202,9 +201,9 @@ export class Planner {
      * takes a fixed earliest start at `start`; one with limits has a limit
      * that does not resolve.
      */
-    #writePlacement(edited, placementWithLimit, start) {
+    #writePlacement(edited, countedPlacement, start) {
         const { id } = edited;
-        if (!placementWithLimit) {
+        if (!countedPlacement) {
             if (hasLimits(edited)) {
                 return reject(
                     'invalid-edit',
@@ -221,8 +220,9 @@ export class Planner {
                 null,
             );
         }
-        const { limit, ...placement } = placementWithLimit;
-        if (placement.duration.sign < 0) return this.#outsideSlack(id, limit);
+        const { countedFrom, ...placement } = countedPlacement;
+        if (placement.duration.sign < 0)
+            return this.#outsideSlack(id, countedFrom);
         return this.#replace(
             edited,
             placement.duration.sign > 0 ? placement : null,
@@ -234,15 +234,18 @@ export class Planner {
         return grant(entry.id);
     }
 
-    /** `limit` is where the slack ends, null when no limit of the entry's own sets it. */
-    #outsideSlack(id, limit) {
+    /**
+     * `instant` is where the slack ends, `limit` null when no limit of the
+     * entry's own sets it.
+     */
+    #outsideSlack(id, { instant, limit }) {
         const by = limit && ` (${describeLimit(limit, this.state.timeZone)})`;
         const ref = limit && !isFixed(limit) ? limit.ref : undefined;
         return reject(
             'outside-slack',
             `${id} cannot move past where its slack ends${by ?? ''}`,
             ref && ref !== id ? [id, ref] : [id],
-            { limit },
+            { instant, limit },
         );
     }
 

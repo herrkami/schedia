@@ -333,16 +333,16 @@ function latestPass(state, nodes, horizon, droppedLimits) {
 
 function conflictProblem(state, cycle) {
     const ids = [...new Set(cycle.map((rule) => rule.source.entry.id))];
-    const limits = cycle
-        .filter((rule) => rule.limit)
-        .map(
-            ({ holder, list, limit }) =>
-                `${holder.entry.id}.${holder.name}.${list} ${describeLimit(limit, state.timeZone)}`,
-        );
+    const rules = cycle.filter((rule) => rule.limit);
+    const described = rules.map(
+        ({ holder, list, limit }) =>
+            `${holder.entry.id}.${holder.name}.${list} ${describeLimit(limit, state.timeZone)}`,
+    );
     return {
         code: 'conflict',
-        message: `limits conflict: ${limits.join(', ')}`,
+        message: `limits conflict: ${described.join(', ')}`,
         ids,
+        limits: rules.map((rule) => rule.limit),
     };
 }
 

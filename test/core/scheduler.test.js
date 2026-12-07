@@ -252,6 +252,8 @@ describe('schedule', () => {
                 code: 'late',
                 message: 'B starts 1d after its limit 2026-03-04',
                 ids: ['B'],
+                limit: day('03-04'),
+                edge: 'start',
             },
         ]);
     });
@@ -1074,6 +1076,8 @@ describe('schedule windows and slack', () => {
                 code: 'late',
                 message: 'B ends 1d after its limit 2026-12-02',
                 ids: ['B'],
+                limit: day('12-02'),
+                edge: 'end',
             },
         ]);
     });
@@ -1156,6 +1160,8 @@ describe('schedule windows and slack', () => {
                 code: 'late',
                 message: 'D ends 1d after its limit X.start',
                 ids: ['D'],
+                limit: startOf('X'),
+                edge: 'end',
             },
         ]);
     });
@@ -1178,13 +1184,11 @@ describe('schedule windows and slack', () => {
     });
 
     test('a soft-order loop is a conflict and leaves both entries late', () => {
+        const beforeB = startOf('b', 'P1D', 'before');
+        const beforeA = startOf('a', 'P1D', 'before');
         const { state, problems } = run([
-            entry('a', {
-                end: { latest: [day('03-10'), startOf('b', 'P1D', 'before')] },
-            }),
-            entry('b', {
-                end: { latest: [day('03-10'), startOf('a', 'P1D', 'before')] },
-            }),
+            entry('a', { end: { latest: [day('03-10'), beforeB] } }),
+            entry('b', { end: { latest: [day('03-10'), beforeA] } }),
         ]);
         expect(problems).toEqual([
             {
@@ -1192,16 +1196,21 @@ describe('schedule windows and slack', () => {
                 message:
                     'limits conflict: a.end.latest 1d before b.start, b.end.latest 1d before a.start',
                 ids: ['b', 'a'],
+                limits: [beforeB, beforeA],
             },
             {
                 code: 'late',
                 message: 'a ends 2d after its limit 1d before b.start',
                 ids: ['a'],
+                limit: beforeB,
+                edge: 'end',
             },
             {
                 code: 'late',
                 message: 'b ends 2d after its limit 1d before a.start',
                 ids: ['b'],
+                limit: beforeA,
+                edge: 'end',
             },
         ]);
         for (const id of ['a', 'b'])
@@ -2343,5 +2352,38 @@ describe('placement', () => {
             },
         ]);
         expect(startOfB(state)).toEqual(day('12-10'));
+    });
+});
+
+describe('problem identity', () => {
+    test('a late problem carries the missed limit and its edge', () => {
+        const limit = day('03-03');
+        const { problems } = run([
+            entry('B', {
+                start: { earliest: [day('03-02')], latest: [day('03-01')] },
+                end: { latest: [limit] },
+                effort: 'P2D',
+            }),
+        ]);
+        expect(problems).toMatchObject([
+            { code: 'late', edge: 'start', limit: day('03-01') },
+            { code: 'late', edge: 'end', limit },
+        ]);
+    });
+
+    test('a conflict carries its limits', () => {
+        const latest = endOf('A', 'P2D');
+        const earliest = endOf('A');
+        const { problems } = run([
+            entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
+            entry('D', {
+                start: { earliest: [earliest] },
+                end: { latest: [latest] },
+                effort: 'P3D',
+            }),
+        ]);
+        expect(problems[0].code).toBe('conflict');
+        expect(problems[0].limits).toEqual([latest, earliest]);
+        expect(problems[0].limits[0]).toBe(latest);
     });
 });

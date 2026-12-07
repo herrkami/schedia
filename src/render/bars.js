@@ -166,7 +166,7 @@ export default class Bars {
     // =========================================================================
 
     /**
-     * Draws the previewed entries and the clamp's cause in the row of the
+     * Draws the previewed entries and the refusal's cause in the row of the
      * dragged entry `draggedId`; bars no longer in the preview return to the
      * State. `null` returns every bar. Bars other than the dragged one
      * glide from where they were shown.
@@ -189,7 +189,7 @@ export default class Bars {
             this._showBarPreview(id, entryValues, glide);
         }
         this._previewed = new Set(values.keys());
-        this._drawDragCause(preview?.cause, this.get(draggedId));
+        this._drawDragCause(preview?.refusal?.cause, this.get(draggedId));
     }
 
     /**
@@ -245,7 +245,7 @@ export default class Bars {
         this._$dragCause?.remove();
         this._$dragCause = null;
         this.hideCause();
-        if (!cause || !bar) return;
+        if (!cause?.limit || !cause.instant || !bar) return;
         const x = this.chart.viewport.dateToX(cause.instant);
         this.showCause(bar, x, {
             id: cause.limit.ref,

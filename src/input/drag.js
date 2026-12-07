@@ -248,7 +248,7 @@ export default class Drag {
         }
         const previewed = editPosition(preview.edit);
         state.clamped =
-            Boolean(preview.cause) ||
+            Boolean(preview.refusal) ||
             atMinLength(state.type, previewed, position);
         // Clamped back to its start, the edit changes nothing.
         state.edit = samePosition(previewed, state.start) ? null : preview.edit;

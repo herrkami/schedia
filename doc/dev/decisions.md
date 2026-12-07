@@ -773,5 +773,17 @@ A `move` writes the placement that puts the entry at the new start and keeps eve
 - A move whose span finds no available time after the new start is `no-available-time` (the Scheduler's problem code). Why: `shiftInAvailableTime` leaves the instant unmoved there, and a `-` placement would count from a wrong end.
 - `allowedEdgesOf` computes the earliest allowed start from `resolvedLimits` and the entry's current PlannedSlots instead of reading one the Scheduler stored. Why: a resize changes the effort, and the earliest allowed start of an entry scheduled from its earliest end depends on it; a stored one would count a resize end's placement from the old effort. Cost: one `earliestAllowedStart` per call (only an entry with an earliest end walks its effort).
 - A move later than a limit is not rejected by the Planner: a `+` placement gives way or the move makes the bar late; stepping refuses that step (drag-stops spec). So a `start: { at }` entry moved later is granted and late; only earlier is `outside-slack`.
-- `Planner#clamp` keeps `{ edit, cause }` with `cause` always `null` until stepping supplies the cause.
+- `Planner#clamp` returns `{ edit }`; the cause of a drag stop comes from the preview's refusal.
 - Rejected: keeping the earliest-anchor clamp (the placement writer rejects instead; stepping stops the drag); bounds from exact slack (`exact-slack` branch, replaced by stepping).
+
+### The preview's refusal
+
+`Core#preview` adds `refusal: { cause: { instant, limit } } | null` (drag-stops spec, "New problem", "Cause"). Points the spec leaves open:
+
+- Problems are compared by identity: a `late` by its limit object, edge and ids, a `conflict` by its ids and limit objects as sets (cycle order may differ). Why: the preview's State copy shares the limit objects, and a keyed lookup keeps the per-preview cost at one pass over the preview's problems. Kept problems are indexed once per `load`, granted `request` and `setNow`.
+- A conflict's limit "on the dragged entry" is one the dragged entry holds.
+- The cause instant of a new problem is its limit resolved against the preview's scheduled edges.
+- The dragged edge counts as landed elsewhere only when available time lies between it and the asked instant (elapsed time for a milestone). Why: an edge asked in unavailable time (a weekend) lands at the next available instant; comparing instants would refuse every step onto a weekend.
+- Without a limit to name (a rejection without `limit`, a missing earliest allowed start, no own end `latest` limit), the cause's `limit` is null and its `instant` is where the edge landed, null for a rejection without `instant`. The `outside-slack` rejection carries `instant`, the allowed edge its placement counts from.
+- A `+` move giving way to a dependent's `latest` limit lands earlier with no own end `latest` limit: refused with a null limit (the dependent would not be late, so no problem names it).
+- `Core#problems` exposes the kept problems (read-only getter).

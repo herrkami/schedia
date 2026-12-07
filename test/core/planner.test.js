@@ -636,9 +636,9 @@ describe('Planner clamp', () => {
     const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '3d' };
     const B = { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' };
     const moveB = { type: 'move', id: 'B', from: at('2026-03-02T00:00Z') };
-    test('leaves a move before the anchor to apply, without a cause', () => {
+    test('leaves a move before the anchor to apply', () => {
         const { planner } = clampSetup(A, B);
-        expect(planner.clamp(moveB)).toEqual({ edit: moveB, cause: null });
+        expect(planner.clamp(moveB)).toEqual({ edit: moveB });
         expect(planner.apply(moveB)).toMatchObject({
             granted: false,
             rejection: {
@@ -662,12 +662,9 @@ describe('Planner clamp', () => {
         schedule(state);
         const planner = new Planner(state);
         const beforeNow = { ...moveB, from: at('2026-03-07T00:00Z') };
-        expect(planner.clamp(beforeNow)).toEqual({
-            edit: beforeNow,
-            cause: null,
-        });
+        expect(planner.clamp(beforeNow)).toEqual({ edit: beforeNow });
         const moveC = { type: 'move', id: 'C', from: at('2026-03-02T00:00Z') };
-        expect(planner.clamp(moveC)).toEqual({ edit: moveC, cause: null });
+        expect(planner.clamp(moveC)).toEqual({ edit: moveC });
     });
 
     test('a resize keeps at least one snap step', () => {
@@ -678,7 +675,6 @@ describe('Planner clamp', () => {
             end: at('2026-03-01T00:00Z'),
         });
         expect(iso(toEnd.edit.end)).toBe('2026-03-03T00:00:00Z');
-        expect(toEnd.cause).toBeNull();
         const toStart = planner.clamp({
             type: 'resize',
             id: 'A',
@@ -702,10 +698,7 @@ describe('Planner clamp', () => {
         });
         expect(planner.clamp(null).granted).toBe(false);
         const progress = { type: 'progress', id: 'A', progress: 75 };
-        expect(planner.clamp(progress)).toEqual({
-            edit: progress,
-            cause: null,
-        });
+        expect(planner.clamp(progress)).toEqual({ edit: progress });
         expect(state.entry('A').progress).toBe(0);
     });
 });
@@ -775,6 +768,7 @@ describe('Planner move writes a placement', () => {
                 code: 'outside-slack',
                 message: 'B cannot move past where its slack ends (A.end)',
                 ids: ['B', 'A'],
+                instant: at('2026-03-05T00:00Z'),
                 limit: state.entry('B').planned[0].start.earliest[0],
             },
         });
@@ -843,6 +837,7 @@ describe('Planner move writes a placement', () => {
                 code: 'outside-slack',
                 message: 'C cannot move past where its slack ends',
                 ids: ['C'],
+                instant: at('2026-03-08T00:00Z'),
                 limit: null,
             },
         });
@@ -893,6 +888,7 @@ describe('Planner move writes a placement', () => {
                 code: 'outside-slack',
                 message: 'A cannot move past where its slack ends (2026-03-02)',
                 ids: ['A'],
+                instant: at('2026-03-02T00:00Z'),
                 limit: state.entry('A').planned[0].start.earliest[0],
             },
         });
@@ -982,6 +978,7 @@ describe('Planner move writes a placement', () => {
                 code: 'outside-slack',
                 message: 'C cannot move past where its slack ends (2026-03-10)',
                 ids: ['C'],
+                instant: at('2026-03-10T00:00Z'),
                 limit: state.entry('C').planned[0].end.latest[0],
             },
         });
