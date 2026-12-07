@@ -19,4 +19,5 @@ export default defineConfig(({ mode }) => ({
         },
     },
     server: { watch: { include: ['dist/*', 'src/*'] } },
+    test: { setupFiles: ['test/setup.js'] },
 }));
