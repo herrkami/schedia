@@ -1,3 +1,24 @@
+const POINTER_GAP = 10;
+
+/**
+ * Where the popup goes: right of and just above the pointer, flipped left
+ * or moved up to stay inside the visible part of its container.
+ * @param {{x: number, y: number}} pointer
+ * @param {{width: number, height: number}} size
+ * @param {{left: number, top: number, right: number, bottom: number}} visible
+ * @returns {{left: number, top: number}}
+ */
+export function popupPosition(pointer, size, visible) {
+    let left = pointer.x + POINTER_GAP;
+    if (left + size.width > visible.right)
+        left = pointer.x - POINTER_GAP - size.width;
+    const top = Math.min(pointer.y - POINTER_GAP, visible.bottom - size.height);
+    return {
+        left: Math.max(visible.left, left),
+        top: Math.max(visible.top, top),
+    };
+}
+
 /**
  * Popup - Entry detail popup component
  *
@@ -70,9 +91,23 @@ export default class Popup {
         if (this.actions.innerHTML === '') this.actions.remove();
         else this.parent.appendChild(this.actions);
 
-        this.parent.style.left = x + 10 + 'px';
-        this.parent.style.top = y - 10 + 'px';
         this.parent.classList.remove('hide');
+        const container = this.parent.parentElement;
+        const { left, top } = popupPosition(
+            { x, y },
+            {
+                width: this.parent.offsetWidth,
+                height: this.parent.offsetHeight,
+            },
+            {
+                left: container.scrollLeft,
+                top: container.scrollTop,
+                right: container.scrollLeft + container.clientWidth,
+                bottom: container.scrollTop + container.clientHeight,
+            },
+        );
+        this.parent.style.left = left + 'px';
+        this.parent.style.top = top + 'px';
     }
 
     hide() {
