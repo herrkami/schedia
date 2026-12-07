@@ -15,9 +15,14 @@ import {
     isFixed,
     resolvedAnchors,
 } from './limits.js';
-import { isScheduledForward, shiftInAvailableTime } from './schedule_entry.js';
+import { shiftInAvailableTime } from './availability.js';
 import { snap } from './snap.js';
-import { plannedSpan, scheduledEnd, scheduledStart } from './scheduled.js';
+import {
+    isScheduledForward,
+    plannedSpan,
+    scheduledEnd,
+    scheduledStart,
+} from './scheduled.js';
 import { State } from './state.js';
 
 const reject = (code, message, ids, details) => ({

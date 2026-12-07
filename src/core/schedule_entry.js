@@ -1,14 +1,11 @@
 import {
     Temporal,
-    addNanoseconds,
-    durationNanoseconds,
-    exactDuration,
     formatEffort,
     isExactDuration,
     nanosecondsBetween,
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
-import { takeAfter, takeBefore } from './availability.js';
+import { shiftInAvailableTime, takeAfter, takeBefore } from './availability.js';
 import { describeLimit } from './limits.js';
 import {
     SEARCH_LIMIT_YEARS,
@@ -16,7 +13,7 @@ import {
     latestOf,
     latestResolved,
 } from './propagators.js';
-import { plannedSpan } from './scheduled.js';
+import { isScheduledForward, plannedSpan } from './scheduled.js';
 
 const failed = (entry, code, message) => ({
     scheduled: [],
@@ -140,29 +137,6 @@ export function earliestAllowedStart(state, entry, plannedLimits) {
             limit: limits.setBy?.earliestEnd,
         },
     ]);
-}
-
-/**
- * `instant` moved by `duration` of available time (elapsed time for a
- * milestone), later for `direction` 1, earlier for -1; unmoved where the
- * available time runs out.
- */
-export function shiftInAvailableTime(
-    state,
-    entry,
-    instant,
-    duration,
-    direction,
-) {
-    if (entry.kind === 'milestone') {
-        const nanoseconds = durationNanoseconds(exactDuration(duration));
-        return addNanoseconds(instant, BigInt(direction) * nanoseconds);
-    }
-    const shifted =
-        direction > 0
-            ? takeAfter(state, instant, duration)?.at(-1)?.end
-            : takeBefore(state, instant, duration)?.[0]?.start;
-    return shifted ?? instant;
 }
 
 /**
@@ -329,11 +303,6 @@ export function missedEndLatest(entry, resolve) {
         null,
     );
 }
-
-/** Scheduled from an earliest limit on its first start or last end. */
-export const isScheduledForward = (entry) =>
-    entry.planned[0].start.earliest.length > 0 ||
-    entry.planned.at(-1).end.earliest.length > 0;
 
 const mergeResults = (results) => ({
     scheduled: results.flatMap((result) => result.scheduled),

@@ -14,3 +14,8 @@ export function plannedSpan(entry, plannedId) {
     if (scheduled.length === 0) return undefined;
     return { start: scheduled[0].start, end: scheduled.at(-1).end };
 }
+
+/** Scheduled from an earliest limit on its first start or last end. */
+export const isScheduledForward = (entry) =>
+    entry.planned[0].start.earliest.length > 0 ||
+    entry.planned.at(-1).end.earliest.length > 0;
