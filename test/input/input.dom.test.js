@@ -376,8 +376,7 @@ describe('drag feel', () => {
         expect(shown).toBeLessThan(end + day);
     });
 
-    // Drag stops and their cause come back with stepping (Task 4c).
-    test.skip('a drag past an anchor rubber-bands, then settles at the limit', () => {
+    test('a drag past an anchor rubber-bands, then settles at the limit', () => {
         const { wrapper, motion, bar, day, press, moveTo, release } =
             mountChain();
         const limit = bar('B').getX();
@@ -394,6 +393,59 @@ describe('drag feel', () => {
         runFrames();
         expect(bar('B').getX()).toBeCloseTo(limit);
         expect(motion.running).toBe(false);
+    });
+
+    describe('past a latest limit of a dependent', () => {
+        const limited = {
+            ...chain,
+            entries: [
+                chain.entries[0],
+                { ...chain.entries[1], end: { latest: '2026-03-08' } },
+            ],
+        };
+        // Each check uses up the frame's budget.
+        const slowChecks = () => {
+            let ms = 0;
+            vi.spyOn(performance, 'now').mockImplementation(() => (ms += 100));
+        };
+        afterEach(() => vi.restoreAllMocks());
+
+        test('a fast drag released there ends at the step before', () => {
+            slowChecks();
+            const { gantt, bar, day, press, moveTo, release } = mountChain(
+                {},
+                limited,
+            );
+            const a = bar('A').getX();
+            press(bar('A'), a);
+            moveTo(a + 4 * day);
+            release(a + 4 * day);
+            const { scheduled } = gantt.core.state.entry('A');
+            expect(scheduled[0].start.toString()).toBe('2026-03-03T00:00:00Z');
+        });
+
+        test('the drag catches up frame by frame and shows the limit', () => {
+            slowChecks();
+            const { wrapper, bar, xOf, day, press, moveTo } = mountChain(
+                { drag_snap: 'step' },
+                limited,
+            );
+            const a = bar('A').getX();
+            press(bar('A'), a);
+            moveTo(a + 4 * day);
+            expect(bar('A').getX()).toBeCloseTo(a + day);
+            expect(wrapper.querySelector('.drag-limit')).toBe(null);
+
+            runFrames();
+            expect(bar('A').getX()).toBeCloseTo(a + day);
+            const limit = wrapper.querySelector('.drag-limit');
+            expect(parseFloat(limit.getAttribute('x1'))).toBeCloseTo(
+                xOf(Temporal.Instant.from('2026-03-08T00:00Z')),
+            );
+            expect(
+                wrapper.querySelector('.drag-limit-label').textContent,
+            ).toMatch(/2026-03-08|Mar 8|8 Mar/);
+        });
     });
 
     test('without drag_rubber the bar stops at the limit', () => {

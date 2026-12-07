@@ -325,8 +325,7 @@ describe('dragging previews', () => {
         return { gantt, wrapper, events, xOf, barOf, startOf, drag };
     }
 
-    // Drag stops and their cause come back with stepping (Task 4c).
-    test.skip('a bar dragged past its limit stops there with the limit labelled', () => {
+    test('a bar dragged past its limit stops there with the limit labelled', () => {
         // The magnetic drag's rubber band is in the input tests.
         const { wrapper, events, xOf, barOf, startOf, drag } = mountChain(
             chain,
@@ -412,8 +411,7 @@ describe('dragging previews', () => {
         release();
     });
 
-    // Drag stops and their cause come back with stepping (Task 4c).
-    test.skip('the drag limit links to the edge it refers to and marks that bar', () => {
+    test('the drag limit links to the edge it refers to and marks that bar', () => {
         const { wrapper, xOf, barOf, drag } = mountChain();
         const grab = xOf('2026-03-04T12:00');
         const release = drag(barOf('B'), grab, xOf('2026-03-01T00:00'));
@@ -539,8 +537,7 @@ describe('dragging previews', () => {
         expect(events).toEqual([]);
     });
 
-    // Drag stops and their cause come back with stepping (Task 4c).
-    test.skip('a render mid-drag drops the limit line; the drag goes on', () => {
+    test('a render mid-drag drops the limit line; the drag goes on', () => {
         const { gantt, wrapper, events, xOf, barOf, drag } = mountChain();
         const grab = xOf('2026-03-04T12:00');
         const pastLimit =

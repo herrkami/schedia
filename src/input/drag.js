@@ -10,6 +10,9 @@ export const DRAG_THRESHOLD_PX = 10;
 /** Time after a drop during which a double click opens nothing. */
 const DROP_QUIET_MS = 1000;
 
+/** Time per frame for checking a drag's steps; a frame checks at least one. */
+export const STEP_BUDGET_MS = 8;
+
 /** Whether `release` stayed within the drag threshold of `press`. */
 export function isClick(press, release) {
     if (!press) return false;
@@ -96,6 +99,80 @@ function atMinLength(type, previewed, position) {
     return type === 'resize-right' ? order > 0 : order < 0;
 }
 
+/** The refusal of a step the preview gives no cause for. */
+const CAUSELESS = { cause: { instant: null, limit: null } };
+
+/**
+ * The stepping of a drag of `type` on `entry` from the snapped `start`:
+ * `accepted` is the last step checked fine, with its edit and preview (none
+ * at the start), `target` the pointer's snapped position, `refusal` that of
+ * the step past `accepted`, while it stands.
+ */
+export function dragSteps(type, entry, start) {
+    return {
+        type,
+        entry,
+        start,
+        accepted: { position: start, edit: null, preview: null },
+        target: start,
+        refusal: null,
+    };
+}
+
+/** Points `steps` at `target`; a new target lifts the refusal. */
+export function aim(steps, target) {
+    if (samePosition(target, steps.target)) return;
+    steps.target = target;
+    steps.refusal = null;
+}
+
+/** One `core.step` from `from` toward `target`, not past it. */
+function nextStep(core, from, target) {
+    const direction = Temporal.Instant.compare(target, from);
+    const next = core.step(from, direction);
+    return Temporal.Instant.compare(next, target) === direction ? target : next;
+}
+
+/** The step to `position` and its refusal, null when the preview takes it. */
+function checkStep({ type, entry, start }, core, position) {
+    if (samePosition(position, start))
+        return { step: { position, edit: null, preview: null }, refusal: null };
+    const preview = core.preview(dragEdit(type, entry, position));
+    const refused =
+        !preview.granted ||
+        preview.refusal ||
+        atMinLength(type, editPosition(preview.edit), position);
+    const refusal = refused ? (preview.refusal ?? CAUSELESS) : null;
+    return { step: { position, edit: preview.edit, preview }, refusal };
+}
+
+/**
+ * Checks the steps from `accepted` toward `target` with `core.preview`, each
+ * in turn (whether a step is refused is not monotone in the distance),
+ * until the target, a refused step, or `endMs` on the `now` clock after at
+ * least one check.
+ * @returns whether steps are left to check
+ */
+export function stepToward(
+    steps,
+    core,
+    endMs = Infinity,
+    now = () => performance.now(),
+) {
+    let checked = 0;
+    while (
+        !steps.refusal &&
+        !samePosition(steps.accepted.position, steps.target)
+    ) {
+        if (checked++ > 0 && now() >= endMs) return true;
+        const position = nextStep(core, steps.accepted.position, steps.target);
+        const { step, refusal } = checkStep(steps, core, position);
+        if (refusal) steps.refusal = refusal;
+        else steps.accepted = step;
+    }
+    return false;
+}
+
 /** The drag type a press on `element` starts. */
 function dragType(element) {
     if (element.classList.contains('left')) return 'resize-left';
@@ -105,8 +182,9 @@ function dragType(element) {
 }
 
 /**
- * Turns presses on bars and handles into edits: previews each snapped
- * position with `core.preview`, ends in one `core.request`.
+ * Turns presses on bars and handles into edits: steps toward the pointer's
+ * snapped position with `core.preview`, within `STEP_BUDGET_MS` per frame,
+ * and ends in one `core.request` of the last accepted step.
  */
 export default class Drag {
     /** @param {Chart} chart */
@@ -120,6 +198,7 @@ export default class Drag {
         );
         // Id of the entry dropped in the last DROP_QUIET_MS.
         this.droppedId = null;
+        this._frame = null;
     }
 
     get active() {
@@ -174,17 +253,13 @@ export default class Drag {
         const start = this._positionAt({ type, scheduled }, startX);
         document.addEventListener('mousemove', this._onMove);
         this._state = {
-            type,
+            ...dragSteps(type, bar.entry, start),
             id,
             scheduled,
             feel,
             pointerX: this._chartX(e.clientX),
             startX,
-            start,
-            position: start,
-            edit: null,
-            // Whether the preview stops where the slack ends.
-            clamped: false,
+            x: startX,
             // The snap step at a snap point, for the magnetic map.
             step: {
                 at: null,
@@ -198,7 +273,7 @@ export default class Drag {
         };
     }
 
-    /** Previews the edit at the pointer's snapped position, once per change. @private */
+    /** Aims the drag at the pointer's snapped position. @private */
     _move(e) {
         if (this._state) this._moveTo(e.clientX);
     }
@@ -213,46 +288,62 @@ export default class Drag {
 
         this.chart.hidePopup();
 
-        const x = state.startX + dx;
-        const position = this._positionAt(state, x);
-        if (!samePosition(position, state.position)) {
-            state.position = position;
-            this._preview(state, position);
+        state.x = state.startX + dx;
+        const position = this._positionAt(state, state.x);
+        if (!samePosition(position, state.target)) {
+            aim(state, position);
+            if (state.type === 'progress') this._previewProgress(state);
+            // Checks at once in an idle frame, else in the pending one.
+            else if (!this._frame) this._checkSteps(state);
         }
-        this._showDragged(state, x);
+        this._showDragged(state);
         this._autoScroll.follow(clientX);
     }
 
-    /** @private */
-    _preview(state, position) {
+    /** Checks one frame's steps, shows them and asks for a frame for the rest. @private */
+    _checkSteps(state) {
         const { core, bars } = this.chart;
-        state.clamped = false;
-        if (samePosition(position, state.start)) {
-            state.edit = null;
+        const left = stepToward(
+            state,
+            core,
+            performance.now() + STEP_BUDGET_MS,
+        );
+        bars.showPreview(
+            state.accepted.preview,
+            state.id,
+            state.refusal?.cause,
+        );
+        this._frame = left
+            ? requestAnimationFrame(() => {
+                  this._frame = null;
+                  this._checkSteps(state);
+                  this._showDragged(state);
+              })
+            : null;
+    }
+
+    /** Progress drags preview the pointer's position unchecked. @private */
+    _previewProgress(state) {
+        const { core, bars } = this.chart;
+        if (samePosition(state.target, state.start)) {
+            state.accepted = {
+                position: state.start,
+                edit: null,
+                preview: null,
+            };
             bars.showPreview(null, state.id);
             return;
         }
-        const entry = core.state.entry(state.id);
-        const edit = entry && dragEdit(state.type, entry, position);
-        if (!edit) {
-            state.edit = null;
-            return;
-        }
-        const preview = core.preview(edit);
-        if (!preview.granted) {
-            // Sent on release, to report the rejection.
-            state.edit = edit;
-            state.clamped = true;
-            bars.showPreview(null, state.id);
-            return;
-        }
-        const previewed = editPosition(preview.edit);
-        state.clamped =
-            Boolean(preview.refusal) ||
-            atMinLength(state.type, previewed, position);
-        // Clamped back to its start, the edit changes nothing.
-        state.edit = samePosition(previewed, state.start) ? null : preview.edit;
-        bars.showPreview(preview, state.id);
+        const preview = core.preview(
+            dragEdit(state.type, state.entry, state.target),
+        );
+        state.refusal = preview.granted ? null : (preview.refusal ?? CAUSELESS);
+        state.accepted = {
+            position: state.target,
+            edit: preview.granted ? preview.edit : null,
+            preview: preview.granted ? preview : null,
+        };
+        bars.showPreview(state.accepted.preview, state.id);
     }
 
     /**
@@ -260,8 +351,9 @@ export default class Drag {
      * snapped preview draws it.
      * @private
      */
-    _showDragged(state, x) {
+    _showDragged(state) {
         const { bars } = this.chart;
+        const { x } = state;
         const rest = bars.restEdges(state.id);
         if (state.feel.snap !== 'magnetic' || !rest) return;
         // The progress end stops at the bar's edges, short of the pointer.
@@ -270,7 +362,7 @@ export default class Drag {
         const px = dragOffsetPx({
             x: pastBarEnds ? x : this._magneticX(state, x),
             drawnX: rest[DRAGGED_EDGE[state.type]],
-            clamped: state.clamped || pastBarEnds,
+            clamped: Boolean(state.refusal) || pastBarEnds,
             rubber: state.feel.rubber,
         });
         bars.setDragOffset(state.id, edgeOffsets(state.type, px));
@@ -289,9 +381,9 @@ export default class Drag {
             const fromSnap = (progress - Math.round(progress)) * step.px;
             return step.px > 0 ? magnetic(x, x - fromSnap, step.px) : x;
         }
-        const snapX = viewport.dateToX(state.position);
-        if (!step.at?.equals(state.position)) {
-            step.at = state.position;
+        const snapX = viewport.dateToX(state.target);
+        if (!step.at?.equals(state.target)) {
+            step.at = state.target;
             step.px = snapStepPx((px) => this._positionAt(state, px), snapX);
         }
         return Number.isFinite(step.px) ? magnetic(x, snapX, step.px) : x;
@@ -309,11 +401,18 @@ export default class Drag {
         return Math.max(0, Math.min(100, progress));
     }
 
-    /** Ends the drag with one request for the previewed edit, none if it ends where it started. @private */
+    /**
+     * Ends the drag: checks the steps left at once, then requests the
+     * accepted edit, none at the start.
+     * @private
+     */
     _end() {
         const state = this._state;
         if (!state) return;
         this._state = null;
+        cancelAnimationFrame(this._frame);
+        this._frame = null;
+        if (state.type !== 'progress') stepToward(state, this.chart.core);
         this._autoScroll.stop();
         document.removeEventListener('mousemove', this._onMove);
 
@@ -326,7 +425,8 @@ export default class Drag {
         const shownAt =
             state.feel.snap === 'magnetic' &&
             this._edgesAt(bars.shownEdges(state.id));
-        const result = state.edit && this.chart.core.request(state.edit);
+        const { edit } = state.accepted;
+        const result = edit && this.chart.core.request(edit);
         // Granted changes are already redrawn through the change event.
         bars.endPreview(result?.changed ?? []);
         if (shownAt) bars.settle(state.id, this._edgesX(shownAt));

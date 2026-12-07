@@ -787,3 +787,14 @@ A `move` writes the placement that puts the entry at the new start and keeps eve
 - A dragged edge landed elsewhere names the limit that set where it landed, from the preview's window: landed later, the earliest cause of that edge; landed earlier, the latest cause of the end (a `+` placement gives way to the window's latest end). A cause carried from another entry's edge (`{ id, edge }`) is followed to its limit, so a move giving way to a dependent's `latest` limit names that limit, not the entry's own end `latest`. Rejected: the entry's earliest-resolving own end `latest` limit (names the wrong limit when a dependent's limit is tighter).
 - Without a limit to name (a rejection without `limit`, a window side without a cause), the cause's `limit` is null and its `instant` is where the edge landed, null for a rejection without `instant`. The `outside-slack` rejection carries `instant`, the allowed edge its placement counts from.
 - `Core#problems` exposes the kept problems (read-only getter).
+
+### Drags step through the preview
+
+A move or resize steps from its accepted position toward the pointer's snapped position, one `Core#step` per `Core#preview`, within `STEP_BUDGET_MS = 8` per frame and at least one check per frame (drag-stops spec, "Stepping"). Points the spec leaves open:
+
+- The stepping is a pure unit in `src/input/drag.js` (`dragSteps`, `aim`, `stepToward`), the `requestAnimationFrame` wiring stays in `Drag`. Why: testable with a stub core; the snap step comes from `Core#step`, so input does not snap on its own.
+- A pointer move in an idle frame checks its frame's steps at once; a move while a frame is pending only aims. Why: a small drag previews without a frame's delay (and DOM tests stay synchronous), and a frame spends one budget however many moves arrive. Rejected: checking only in frames (a frame of lag on every step).
+- A step is refused for a refusal, a rejection, or a resize held at its minimum length; the last two may have no cause (`{ instant: null, limit: null }`), so no cause line is drawn.
+- Release requests only the accepted edit. A rejected step is no longer sent on release, so a drag emits no `reject` event. Rejected: sending the refused edit to report it (it would apply a refused step or report a rejection the drag never showed as one).
+- Stepping back after a refusal checks each step again instead of caching the checked ones. Why: simple; a return costs one preview per step.
+- `Bars#showPreview(preview, draggedId, cause)` takes the cause separately: the accepted step's preview has no refusal, and the refusal can stand at the start, where there is no preview.

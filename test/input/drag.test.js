@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { dragEdit, dragOffsetPx, isClick } from '../../src/input/drag.js';
+import {
+    aim,
+    dragEdit,
+    dragSteps,
+    dragOffsetPx,
+    isClick,
+    stepToward,
+} from '../../src/input/drag.js';
 import { rubberBand } from '../../src/input/feel.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
@@ -100,5 +107,146 @@ describe('dragOffsetPx', () => {
         expect(
             dragOffsetPx({ x: 10, drawnX: 100, clamped: true, rubber: false }),
         ).toBe(0);
+    });
+});
+
+describe('stepToward', () => {
+    const day = (n) => at(`2026-03-${String(n).padStart(2, '0')}T00:00Z`);
+    const days = (positions) =>
+        positions.map((position) => position.toString().slice(8, 10));
+
+    /** Steps of a day; `refusedDays` refuse the step that asks for them. */
+    function stubCore(refusedDays = []) {
+        const checked = [];
+        return {
+            checked,
+            step: (instant, direction) =>
+                instant.add({ hours: 24 * direction }),
+            preview(edit) {
+                const position = edit.from ?? edit.end;
+                checked.push(position);
+                const refused = refusedDays.some((n) =>
+                    day(n).equals(position),
+                );
+                const cause = { instant: position, limit: null };
+                return {
+                    granted: true,
+                    edit,
+                    entries: new Map(),
+                    refusal: refused ? { cause } : null,
+                };
+            },
+        };
+    }
+
+    const dragOf = (startDay, type = 'move') =>
+        dragSteps(type, { id: 'A' }, day(startDay));
+
+    test('stops at the first refused step, though a later step passes', () => {
+        const core = stubCore([4]);
+        const drag = dragOf(2);
+        aim(drag, day(6));
+        expect(stepToward(drag, core)).toBe(false);
+        expect(days(core.checked)).toEqual(['03', '04']);
+        expect(drag.accepted.position).toEqual(day(3));
+        expect(drag.accepted.edit).toEqual({
+            type: 'move',
+            id: 'A',
+            from: day(3),
+        });
+        expect(drag.refusal.cause.instant).toEqual(day(4));
+    });
+
+    test('a jump of five steps checks all five', () => {
+        const core = stubCore();
+        const drag = dragOf(2);
+        aim(drag, day(7));
+        stepToward(drag, core);
+        expect(days(core.checked)).toEqual(['03', '04', '05', '06', '07']);
+        expect(drag.accepted.position).toEqual(day(7));
+        expect(drag.refusal).toBe(null);
+    });
+
+    test('resumes when the target moves back, and returns to the start unchecked', () => {
+        const core = stubCore([5]);
+        const drag = dragOf(2);
+        aim(drag, day(6));
+        stepToward(drag, core);
+        expect(drag.accepted.position).toEqual(day(4));
+
+        aim(drag, day(3));
+        expect(drag.refusal).toBe(null);
+        stepToward(drag, core);
+        expect(drag.accepted.position).toEqual(day(3));
+
+        core.checked.length = 0;
+        aim(drag, day(2));
+        stepToward(drag, core);
+        expect(core.checked).toEqual([]);
+        expect(drag.accepted).toEqual({
+            position: day(2),
+            edit: null,
+            preview: null,
+        });
+    });
+
+    test('a refusal stands while the target stays', () => {
+        const core = stubCore([3]);
+        const drag = dragOf(2);
+        aim(drag, day(4));
+        stepToward(drag, core);
+        aim(drag, day(4));
+        stepToward(drag, core);
+        expect(days(core.checked)).toEqual(['03']);
+        expect(drag.refusal).not.toBe(null);
+    });
+
+    test('the budget runs at least one check, the rest checks at once', () => {
+        const core = stubCore();
+        const drag = dragOf(2);
+        aim(drag, day(5));
+        expect(stepToward(drag, core, 0, () => 1)).toBe(true);
+        expect(days(core.checked)).toEqual(['03']);
+
+        expect(stepToward(drag, core)).toBe(false);
+        expect(days(core.checked)).toEqual(['03', '04', '05']);
+        expect(drag.accepted.edit).toEqual({
+            type: 'move',
+            id: 'A',
+            from: day(5),
+        });
+    });
+
+    test('a rejected step is refused', () => {
+        const drag = dragOf(2);
+        const rejection = { code: 'invalid-edit', message: 'no', ids: ['A'] };
+        const core = {
+            step: (instant, direction) =>
+                instant.add({ hours: 24 * direction }),
+            preview: () => ({ granted: false, rejection }),
+        };
+        aim(drag, day(1));
+        stepToward(drag, core);
+        expect(drag.accepted.position).toEqual(day(2));
+        expect(drag.refusal).not.toBe(null);
+    });
+
+    test('a resize held at its minimum length is refused', () => {
+        const drag = dragOf(5, 'resize-left');
+        const core = {
+            step: (instant, direction) =>
+                instant.add({ hours: 24 * direction }),
+            // The end is on the 7th: the start stays a step before it.
+            preview: (edit) => ({
+                granted: true,
+                edit: { ...edit, from: day(6) },
+                entries: new Map(),
+                refusal: null,
+            }),
+        };
+        aim(drag, day(8));
+        stepToward(drag, core);
+        expect(drag.accepted.position).toEqual(day(6));
+        expect(drag.refusal).not.toBe(null);
     });
 });

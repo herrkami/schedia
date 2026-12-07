@@ -1,7 +1,7 @@
 import { createSVG } from './svg_utils';
 import Bar, { LABEL_GAP } from './bar';
 import { describeLimit, scheduledEnd, scheduledStart } from '../core/index.js';
-import { entryNames } from './slack.js';
+import { entryNames, lateLimitEdge } from './slack.js';
 import { Motion } from './motion.js';
 
 /**
@@ -166,16 +166,21 @@ export default class Bars {
     // =========================================================================
 
     /**
-     * Draws the previewed entries and the refusal's cause in the row of the
-     * dragged entry `draggedId`; bars no longer in the preview return to the
-     * State. `null` returns every bar. Bars other than the dragged one
-     * glide from where they were shown.
+     * Draws the previewed entries and `cause`, of the step that stops the
+     * drag, in the row of the dragged entry `draggedId`; bars no longer in
+     * the preview return to the State. `null` returns every bar. Bars other
+     * than the dragged one glide from where they were shown.
      */
-    showPreview(preview, draggedId) {
-        this._showPreview(preview, draggedId, this.chart.dragFeel().glide);
+    showPreview(preview, draggedId, cause = null) {
+        this._showPreview(
+            preview,
+            draggedId,
+            this.chart.dragFeel().glide,
+            cause,
+        );
     }
 
-    _showPreview(preview, draggedId, glide) {
+    _showPreview(preview, draggedId, glide, cause = null) {
         if (draggedId) this._draggedId = draggedId;
         const values = new Map(preview?.entries);
         if (preview?.edit.type === 'progress') {
@@ -189,7 +194,7 @@ export default class Bars {
             this._showBarPreview(id, entryValues, glide);
         }
         this._previewed = new Set(values.keys());
-        this._drawDragCause(preview?.refusal?.cause, this.get(draggedId));
+        this._drawDragCause(cause, this.get(draggedId));
     }
 
     /**
@@ -236,9 +241,9 @@ export default class Bars {
     }
 
     /**
-     * The line at the anchor that stops the drag, in the dragged bar's row,
-     * labelled with the anchor by entry names and linked to the anchored
-     * edge.
+     * The line at the limit that stops the drag, in the dragged bar's row,
+     * labelled with the limit by entry names and linked to the anchored
+     * edge; none for a cause without its instant or limit.
      * @private
      */
     _drawDragCause(cause, bar) {
@@ -247,10 +252,8 @@ export default class Bars {
         this.hideCause();
         if (!cause?.limit || !cause.instant || !bar) return;
         const x = this.chart.viewport.dateToX(cause.instant);
-        this.showCause(bar, x, {
-            id: cause.limit.ref,
-            edge: cause.limit.edge,
-        });
+        const edge = lateLimitEdge(cause);
+        if (edge) this.showCause(bar, x, edge);
         const y = bar.getY();
         const reach = this.chart.options.padding / 2;
         this._$dragCause = createSVG('g', { append_to: this._layer });
