@@ -752,7 +752,9 @@ describe('overdue effort mark', () => {
         ],
     };
     const markOf = (wrapper, id) =>
-        wrapper.querySelector(`.bar-wrapper[data-id="${id}"] .overdue-effort`);
+        wrapper.querySelector(
+            `.bar-wrapper[data-id="${id}"] .overdue-effort:not([display="none"])`,
+        );
 
     test('runs from the done part to now and is labelled', () => {
         const { gantt, wrapper } = mountGantt(spec, { now: '2026-03-04' });
@@ -797,7 +799,7 @@ describe('overdue effort mark', () => {
         );
     });
 
-    test('is absent without overdue effort', () => {
+    test('is not shown without overdue effort', () => {
         const { wrapper } = mountGantt(spec, { now: '2026-03-01' });
         expect(markOf(wrapper, 'T')).toBe(null);
         expect(markOf(wrapper, 'F')).toBe(null);

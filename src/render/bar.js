@@ -443,33 +443,30 @@ export default class Bar {
     /** Marks from the end of the done part to now, within the bar. */
     drawOverdueEffort() {
         const { entry } = this;
-        const { core } = this.chart;
-        const overdue = overdueEffortOf(core.state, entry);
-        const done = progressEnd(entry.scheduled, entry.progress);
-        if (!overdue || !done) return;
+        if (
+            entry.kind !== 'task' ||
+            !progressEnd(entry.scheduled, entry.progress)
+        )
+            return;
         const { y, height } = this.barRect();
-        const { x, width } = this.overdueSpan();
-        if (width <= 0) return;
         this.$overdue = createSVG('g', { class: 'overdue-effort' });
         (this.$late ?? this.$bar_progress ?? this.$bar).after(this.$overdue);
-        createSVG('title', { append_to: this.$overdue }).textContent =
-            overdueEffortHint(entry, overdue);
+        createSVG('title', { append_to: this.$overdue });
         createSVG('rect', {
-            x,
+            x: 0,
             y,
-            width,
+            width: 0,
             height,
             class: 'overdue-effort-shade',
             append_to: this.$overdue,
         });
-        const label = createSVG('text', {
-            x: x + width / 2,
+        createSVG('text', {
+            x: 0,
             y: y + height / 2,
             class: 'overdue-effort-label',
             append_to: this.$overdue,
         });
-        label.textContent = overdueEffortLabel(overdue);
-        this.updateOverdueLabel();
+        this.updateOverdueEffort();
     }
 
     /** The shade's span: shown progress end to now, within the shown bar. */
@@ -485,18 +482,33 @@ export default class Bar {
         return { x, width: endX - x };
     }
 
+    /** The overdue effort of the shown bar, which may run ahead of the entry. */
+    shownOverdueEffort() {
+        const { viewport, core } = this.chart;
+        const { start, progress } = this.shownOffset;
+        const shownNow = viewport.xToDate(
+            viewport.dateToX(core.now()) - start - progress,
+        );
+        return overdueEffortOf(core.state, this.entry, shownNow);
+    }
+
     updateOverdueEffort() {
         if (!this.$overdue) return;
+        const overdue = this.shownOverdueEffort();
         const { x, width: span } = this.overdueSpan();
-        const width = Math.max(0, span);
+        const width = overdue ? Math.max(0, span) : 0;
         const shade = this.$overdue.querySelector('rect');
         shade.setAttribute('x', x);
         shade.setAttribute('width', width);
         this.$overdue.setAttribute('display', width > 0 ? 'inline' : 'none');
         if (width === 0) return;
-        this.$overdue
-            .querySelector('.overdue-effort-label')
-            .setAttribute('x', x + width / 2);
+        this.$overdue.querySelector('title').textContent = overdueEffortHint(
+            this.entry,
+            overdue,
+        );
+        const label = this.$overdue.querySelector('.overdue-effort-label');
+        label.textContent = overdueEffortLabel(overdue);
+        label.setAttribute('x', x + width / 2);
         this.updateOverdueLabel();
     }
 

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { mountGantt } from './dom.js';
+import { Temporal } from '../../src/time/temporal_utils.js';
 
 const stateSpec = {
     timeZone: 'UTC',
@@ -317,5 +318,60 @@ describe('the overdue shade', () => {
         bars.setDragOffset('T', {});
         expect(rect().parentNode.getAttribute('display')).toBe('inline');
         expect(rect().getX() + rect().getWidth()).toBeCloseTo(nowX);
+    });
+
+    describe('in a magnetic drag', () => {
+        const mouse = (type, x) =>
+            new MouseEvent(type, { bubbles: true, offsetX: x, clientX: x });
+
+        /** Drags T by `days` and reports the shade against the shown bar. */
+        function dragBy(progress, days) {
+            const spec = structuredClone(overdueSpec);
+            spec.entries[0].progress = progress;
+            const { gantt, wrapper } = mountGantt(spec, { now: '2026-03-04' });
+            const { viewport } = gantt.chart;
+            const xOf = (iso) => viewport.dateToX(Temporal.Instant.from(iso));
+            const day = xOf('2026-03-03T00:00Z') - xOf('2026-03-02T00:00Z');
+            const bar = wrapper.querySelector('.bar-wrapper[data-id="T"] .bar');
+            const grab = bar.getX() + 5;
+            bar.dispatchEvent(mouse('mousedown', grab));
+            gantt.chart.$svg.dispatchEvent(
+                mouse('mousemove', grab + days * day),
+            );
+            const mark = wrapper.querySelector(
+                '.bar-wrapper[data-id="T"] .overdue-effort',
+            );
+            const rect = mark?.querySelector('rect');
+            return {
+                shown: mark?.getAttribute('display') === 'inline',
+                right: rect && rect.getX() + rect.getWidth(),
+                doneX: gantt.chart.bars.get('T').shownEdges().progress,
+                nowX: xOf('2026-03-04T00:00Z'),
+                label: mark?.querySelector('.overdue-effort-label').textContent,
+            };
+        }
+
+        test('stays while the shown done end is before now', () => {
+            for (const days of [0.5, 0.6]) {
+                const { shown, right, doneX, nowX, label } = dragBy(25, days);
+                expect(doneX).toBeLessThan(nowX);
+                expect(shown).toBe(true);
+                expect(right).toBeCloseTo(nowX);
+                expect(label).toMatch(/overdue$/);
+            }
+        });
+
+        test('hides once the shown done end passes now', () => {
+            const { shown, doneX, nowX } = dragBy(25, 1.2);
+            expect(doneX).toBeGreaterThan(nowX);
+            expect(shown).toBe(false);
+        });
+
+        test('appears once the shown done end moves before now', () => {
+            const { shown, right, doneX, nowX } = dragBy(75, -1.1);
+            expect(doneX).toBeLessThan(nowX);
+            expect(shown).toBe(true);
+            expect(right).toBeCloseTo(nowX);
+        });
     });
 });
