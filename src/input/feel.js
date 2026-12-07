@@ -6,7 +6,7 @@ const MIN_STEP_PX = 1e-3;
 const STEP_PRECISION_PX = 0.25;
 
 /** Blend of the single sine map (0) with the sine map applied twice (1): higher pulls tighter toward snap points. */
-export const MAGNETIC_PULL = 0.5;
+export const MAGNETIC_PULL = 0.85;
 
 /** Sticky at 0, free at ±0.5; `t` in snap steps from the snap point. */
 const sineMap = (t) => t - Math.sin(2 * Math.PI * t) / (2 * Math.PI);
