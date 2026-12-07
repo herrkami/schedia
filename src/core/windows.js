@@ -10,19 +10,19 @@ import { takeAfter, takeBefore } from './availability.js';
 import { describeLimit, isFixed, shiftByGap } from './limits.js';
 import { SEARCH_LIMIT_YEARS, latestOf } from './propagators.js';
 
-const isPlaceableEffort = (effort) =>
+const isSchedulableEffort = (effort) =>
     effort.sign >= 0 && isExactDuration(effort);
 
 /** End of `effort` in availability from `start` on. */
 function effortEnd(state, start, effort) {
-    if (!isPlaceableEffort(effort)) return undefined;
+    if (!isSchedulableEffort(effort)) return undefined;
     const taken = takeAfter(state, start, effort);
     return taken && (taken.at(-1)?.end ?? start);
 }
 
 /** Start of `effort` in availability ending by `end`. */
 function effortStart(state, end, effort) {
-    if (!isPlaceableEffort(effort)) return undefined;
+    if (!isSchedulableEffort(effort)) return undefined;
     const taken = takeBefore(state, end, effort);
     return taken && (taken[0]?.start ?? end);
 }

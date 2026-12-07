@@ -138,7 +138,7 @@ describe('lateOf', () => {
         });
     });
 
-    test('is null for an entry not placed', () => {
+    test('is null for an entry not scheduled', () => {
         expect(
             lateOf(
                 {

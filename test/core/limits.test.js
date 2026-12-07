@@ -21,7 +21,7 @@ const anchor = (overrides = {}) => ({
     gapIn: null,
     ...overrides,
 });
-const placed = (id, start, end) => ({
+const scheduledEntry = (id, start, end) => ({
     id,
     planned: [],
     scheduled: [{ start, end }],
@@ -100,7 +100,7 @@ describe('resolveAnchor', () => {
     };
 
     test('adds a calendar gap to the scheduled edge', () => {
-        const target = placed(
+        const target = scheduledEntry(
             'design',
             at('2026-03-01T00:00:00Z'),
             at('2026-03-02T00:00:00Z'),
@@ -111,7 +111,7 @@ describe('resolveAnchor', () => {
     });
 
     test('subtracts the gap of a before anchor from the start', () => {
-        const target = placed(
+        const target = scheduledEntry(
             'design',
             at('2026-03-05T00:00:00Z'),
             at('2026-03-06T00:00:00Z'),
@@ -137,7 +137,11 @@ describe('resolveAnchor', () => {
             timeSets: new Map([['office', weekdays]]),
         });
         const friday = at('2026-03-06T17:00:00Z');
-        const target = placed('design', at('2026-03-06T09:00:00Z'), friday);
+        const target = scheduledEntry(
+            'design',
+            at('2026-03-06T09:00:00Z'),
+            friday,
+        );
         const limit = anchor({ gap: duration('PT8H'), gapIn: 'office' });
 
         expect(resolveIn(target, limit, officeState)).toEqual(
@@ -148,7 +152,7 @@ describe('resolveAnchor', () => {
         ).toEqual(at('2026-03-09T09:00:00Z'));
     });
 
-    test('is undefined for an unplaced target', () => {
+    test('is undefined for an unscheduled target', () => {
         expect(
             resolveIn(
                 { id: 'design', planned: [], scheduled: [] },
@@ -168,7 +172,7 @@ describe('resolvedAnchors', () => {
     test('pairs the resolving anchors with their instants', () => {
         const state = new State({ timeZone: 'UTC' });
         state.replaceAll([
-            placed(
+            scheduledEntry(
                 'design',
                 at('2026-03-01T00:00:00Z'),
                 at('2026-03-02T00:00:00Z'),

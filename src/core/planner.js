@@ -104,12 +104,13 @@ function withFixedLimit(edge, list, instant) {
     return { ...edge, [list]: withFixed(edge[list], instant) };
 }
 
-/** Placed from its first start's `earliest` list, else from its last end. */
-const isPlacedFromStart = (entry) => entry.planned[0].start.earliest.length > 0;
+/** Scheduled from its first start's `earliest` list, else from its last end. */
+const isScheduledFromStart = (entry) =>
+    entry.planned[0].start.earliest.length > 0;
 
-// The last end's fixed limit that places an entry placed from its end moved
-// to `instant`: in `earliest` if that list places it, else in `latest`.
-function withPlacingEnd(entry, instant) {
+// The last end's fixed limit that schedules an entry scheduled from its end moved
+// to `instant`: in `earliest` if that list schedules it, else in `latest`.
+function withSchedulingEnd(entry, instant) {
     const last = entry.planned.at(-1);
     const list = last.end.earliest.length > 0 ? 'earliest' : 'latest';
     return {
@@ -369,9 +370,9 @@ export class Planner {
         return { granted: true, changed };
     }
 
-    // `start` is snapped. A group follows its children. An entry placed
+    // `start` is snapped. A group follows its children. An entry scheduled
     // from its end moves through the fixed limit of its last end that
-    // places it, keeping its scheduled length.
+    // schedules it, keeping its scheduled length.
     #move(entry, start) {
         const { id } = entry;
         if (entry.kind === 'group') {
@@ -379,7 +380,7 @@ export class Planner {
                 id,
             ]);
         }
-        if (isPlacedFromStart(entry)) return this.#reposition(entry, start);
+        if (isScheduledFromStart(entry)) return this.#reposition(entry, start);
         let end = start;
         if (entry.kind === 'task') {
             const scheduledFrom = scheduledStart(entry);
@@ -395,7 +396,7 @@ export class Planner {
                 nanosecondsBetween(scheduledFrom, scheduledEnd(entry)),
             );
         }
-        this.state.replace(withPlacingEnd(entry, end));
+        this.state.replace(withSchedulingEnd(entry, end));
         return grant(id);
     }
 
@@ -425,8 +426,8 @@ export class Planner {
     // Changes planned[0]'s effort by the available time each dragged edge
     // travels, not by the span: a started task's span may hold a gap before
     // now. Without a span, the effort is the available time between the
-    // edges. The given instants are snapped. An entry placed from its end
-    // takes a new end through `withPlacingEnd`; a new start changes only its
+    // edges. The given instants are snapped. An entry scheduled from its end
+    // takes a new end through `withSchedulingEnd`; a new start changes only its
     // effort.
     #resize(entry, { id, from, end }) {
         if (entry.kind !== 'task') {
@@ -457,12 +458,14 @@ export class Planner {
               )
             : this.state.availability.measure(newStart, newEnd);
         if (effort.sign <= 0) return this.#nonPositive(id);
-        if (!isPlacedFromStart(entry)) {
+        if (!isScheduledFromStart(entry)) {
             const resized = withFirstPlanned(entry, {
                 ...firstPlanned,
                 effort,
             });
-            this.state.replace(end ? withPlacingEnd(resized, newEnd) : resized);
+            this.state.replace(
+                end ? withSchedulingEnd(resized, newEnd) : resized,
+            );
             return grant(id);
         }
         if (from === undefined) {

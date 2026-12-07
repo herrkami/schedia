@@ -218,7 +218,7 @@ describe('schedule', () => {
         ]);
     });
 
-    test('a task with only a start latest limit is placed from its window', () => {
+    test('a task with only a start latest limit is scheduled from its window', () => {
         const { state, problems } = run([
             entry('A', { start: { latest: [day('03-20')] } }),
             entry('B', {
@@ -233,7 +233,7 @@ describe('schedule', () => {
         ]);
     });
 
-    test('an entry anchored to one placed as late as possible follows its scheduled end', () => {
+    test('an entry anchored to one scheduled as late as possible follows its scheduled end', () => {
         const { state } = run([
             entry('C', { end: { latest: [day('03-10')] } }),
             entry('D', { start: { earliest: [endOf('C')] } }),
@@ -464,7 +464,7 @@ describe('schedule with availability', () => {
             at('2026-12-04T09:00Z'),
         );
     });
-    test('zero effort is a problem and places nothing', () => {
+    test('zero effort is a problem and schedules nothing', () => {
         const { state, problems } = scheduled([
             entry('A', {
                 effort: 'PT0S',
@@ -480,7 +480,7 @@ describe('schedule with availability', () => {
         ]);
         expect(state.entry('A').scheduled).toEqual([]);
     });
-    test('an effort in months is a problem and places nothing', () => {
+    test('an effort in months is a problem and schedules nothing', () => {
         const { state, problems } = scheduled([
             entry('A', {
                 effort: 'P1M',
@@ -603,7 +603,7 @@ describe('schedule gaps', () => {
                 });
 
             test.each(['2026-03-04T17:00:00Z', '2026-03-04T18:00:00Z'])(
-                'at %s is not late for a task placed after the gap',
+                'at %s is not late for a task scheduled after the gap',
                 (limit) => {
                     const { state, problems } = officeState([task(limit)]);
                     expect(span(state, 'T')).toEqual([
@@ -723,7 +723,7 @@ describe('schedule by kind', () => {
         expect(state.entry('C').scheduled).toEqual([]);
     });
 
-    test('a task with an earliest start is placed from it even if late', () => {
+    test('a task with an earliest start is scheduled from it even if late', () => {
         const { state, problems } = scheduled([
             entry('B', {
                 start: { earliest: [day('12-10')] },
@@ -835,7 +835,7 @@ describe('schedule by kind', () => {
         expect(state.entry('P').scheduled).toEqual([]);
     });
 
-    test('unusable earliest start limits give missing-limit and no placement', () => {
+    test('unusable earliest start limits give missing-limit and no scheduling', () => {
         const { state, problems } = scheduled([
             entry('B', {
                 start: { earliest: [endOf('X')] },
@@ -1234,7 +1234,7 @@ describe('schedule windows and slack', () => {
         expect(laterOf(state, 'C')).toBe('-P1D');
     });
 
-    test('a group follows its child moved by final placement', () => {
+    test('a group follows its child moved by final scheduling', () => {
         const { state } = run([
             entry('C', { end: { latest: [day('12-10')] } }),
             entry('P', {
@@ -1382,7 +1382,7 @@ describe('schedule windows and slack', () => {
     });
 
     describe('PlannedSlots of one entry', () => {
-        test('an entry without an earliest start places its PlannedSlots back to back', () => {
+        test('an entry without an earliest start schedules its PlannedSlots back to back', () => {
             const { state } = run([
                 twoPlanned('X', [
                     { effort: 'P1D', end: { latest: [day('03-10')] } },
@@ -1402,7 +1402,7 @@ describe('schedule windows and slack', () => {
         const scheduledSpans = (state, id) =>
             state.entry(id).scheduled.map((s) => [s.start, s.end].map(String));
 
-        test('an earliest end only on the last PlannedSlot places them back to back before it', () => {
+        test('an earliest end only on the last PlannedSlot schedules them back to back before it', () => {
             const { state, problems } = run([
                 twoPlanned('a', [
                     { effort: 'P1D', end: { latest: [day('12-20')] } },
@@ -1554,7 +1554,7 @@ describe('schedule and now', () => {
         expect(overdueOf(state, 'A')).toBe('PT8H');
     });
 
-    test('a task placed as late as possible keeps its done part before its remaining effort', () => {
+    test('a task scheduled as late as possible keeps its done part before its remaining effort', () => {
         const { state, problems } = runAt([
             withProgress(
                 50,
@@ -1568,7 +1568,7 @@ describe('schedule and now', () => {
         ]);
     });
 
-    test('a task placed as late as possible ends at its latest end', () => {
+    test('a task scheduled as late as possible ends at its latest end', () => {
         const { state, problems } = runAt([
             withProgress(
                 50,
@@ -1670,7 +1670,7 @@ describe('schedule and now', () => {
             expect(overdueOf(state, 'X')).toBe('P2D');
         });
 
-        test('a PlannedSlot that places nothing keeps the sequence with an earliest start', () => {
+        test('a PlannedSlot that schedules nothing keeps the sequence with an earliest start', () => {
             const { state } = runAt([
                 twoPlanned('X', [
                     { effort: 'P1D', start: { earliest: [day('03-06')] } },
@@ -1683,7 +1683,7 @@ describe('schedule and now', () => {
             );
         });
 
-        test('a PlannedSlot that places nothing keeps the sequence without an earliest start', () => {
+        test('a PlannedSlot that schedules nothing keeps the sequence without an earliest start', () => {
             const { state } = runAt([
                 twoPlanned('X', [
                     { effort: 'P1D', end: { latest: [day('03-20')] } },
@@ -1865,7 +1865,7 @@ describe('anchors in latest lists', () => {
             }),
         ];
 
-        test('places content and launch without a cycle', () => {
+        test('schedules content and launch without a cycle', () => {
             const { state, problems } = run(plan('P1D'));
             expect(problems).toEqual([]);
             expect(span(state, 'content')).toEqual([
@@ -1912,7 +1912,7 @@ describe('an earliest end limit', () => {
         expect(state.entry('A').window.start.earliest).toEqual(day('03-04'));
     });
 
-    test('alone places a task as early as possible', () => {
+    test('alone schedules a task as early as possible', () => {
         const { state } = run([
             entry('A', { end: { earliest: [day('03-05')] }, effort: 'P2D' }),
         ]);

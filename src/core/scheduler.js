@@ -8,7 +8,7 @@ import {
 } from '../time/temporal_utils.js';
 import { missedLatestOf, overdueEffortOf } from './derived.js';
 import { isFixed, scheduledInstant, shiftByGap } from './limits.js';
-import { lateProblems, placeEntry } from './placement.js';
+import { lateProblems, scheduleEntry } from './schedule_entry.js';
 import { earliestOf, latestOf } from './propagators.js';
 import { computeWindows } from './windows.js';
 
@@ -95,17 +95,17 @@ function windowLatestInstant(state, limit) {
 }
 
 /**
- * Places every entry in anchor order (anchors in `earliest` lists). An
- * anchor resolves against the scheduled edge of an entry placed before; an
- * anchor in `latest` to one not placed yet against its window's latest.
- * Cycle members see only entries placed before them, since they join
- * `placed` together. `late` is checked once all are placed.
+ * Schedules every entry in anchor order (anchors in `earliest` lists). An
+ * anchor resolves against the scheduled edge of an entry scheduled before; an
+ * anchor in `latest` to one not scheduled yet against its window's latest.
+ * Cycle members see only entries scheduled before them, since they join
+ * `done` together. `late` is checked once all are scheduled.
  */
-function placeAll(state, sequence, { windows, droppedLimits }, now) {
-    const placed = new Set();
+function scheduleAll(state, sequence, { windows, droppedLimits }, now) {
+    const done = new Set();
     const problems = [];
     const resolveEarliest = (limit) =>
-        isFixed(limit) || placed.has(state.entry(limit.ref))
+        isFixed(limit) || done.has(state.entry(limit.ref))
             ? scheduledInstant(limit, state)
             : undefined;
     const resolveLatest = (limit) =>
@@ -132,10 +132,10 @@ function placeAll(state, sequence, { windows, droppedLimits }, now) {
         };
     };
 
-    const place = (entry) => {
-        const placement = placeEntry(state, entry, limitsOf(entry));
-        entry.scheduled = placement.scheduled;
-        problems.push(...placement.problems);
+    const scheduleOne = (entry) => {
+        const result = scheduleEntry(state, entry, limitsOf(entry));
+        entry.scheduled = result.scheduled;
+        problems.push(...result.problems);
         const overdue = overdueEffortOf(state, entry, now);
         const minutes = overdue && wholeMinutes(overdue);
         if (minutes)
@@ -148,14 +148,14 @@ function placeAll(state, sequence, { windows, droppedLimits }, now) {
 
     const { order, members, blocked } = sequence;
     for (const entry of order) {
-        place(entry);
-        placed.add(entry);
+        scheduleOne(entry);
+        done.add(entry);
     }
-    for (const entry of members) place(entry);
-    for (const entry of members) placed.add(entry);
+    for (const entry of members) scheduleOne(entry);
+    for (const entry of members) done.add(entry);
     for (const entry of blocked) {
-        place(entry);
-        placed.add(entry);
+        scheduleOne(entry);
+        done.add(entry);
     }
     for (const entry of [...order, ...members, ...blocked])
         problems.push(
@@ -206,7 +206,7 @@ export function schedule(state, now = state.now ?? Temporal.Now.instant()) {
     problems.push(...windowed.problems);
     for (const entry of state.entries)
         entry.window = entryWindow(entry, windowed.windows);
-    problems.push(...placeAll(state, sequence, windowed, now));
+    problems.push(...scheduleAll(state, sequence, windowed, now));
 
     const changed = new Set(
         before

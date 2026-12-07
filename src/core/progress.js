@@ -10,17 +10,17 @@ const PROGRESS_SCALE = 1_000_000n;
 const FULL_PROGRESS = 100n * PROGRESS_SCALE;
 const NONE = new Temporal.Duration();
 
-const isPlaceable = (effort) => effort.sign > 0 && isExactDuration(effort);
+const isSchedulable = (effort) => effort.sign > 0 && isExactDuration(effort);
 
 /**
  * Done and remaining effort per PlannedSlot: done effort is `progress / 100 ×`
  * the total effort, consumed in PlannedSlot order. A PlannedSlot whose
- * effort cannot be placed takes no done effort.
+ * effort cannot be scheduled takes no done effort.
  * @returns {Map<string, { done: Temporal.Duration, remaining: Temporal.Duration }>}
  */
 export function effortSplit(entry) {
     const efforts = entry.planned.map((planned) =>
-        isPlaceable(planned.effort)
+        isSchedulable(planned.effort)
             ? durationNanoseconds(exactDuration(planned.effort))
             : 0n,
     );
@@ -31,7 +31,7 @@ export function effortSplit(entry) {
         FULL_PROGRESS;
     const split = new Map();
     entry.planned.forEach((planned, i) => {
-        if (!isPlaceable(planned.effort)) {
+        if (!isSchedulable(planned.effort)) {
             split.set(planned.id, { done: NONE, remaining: planned.effort });
             return;
         }

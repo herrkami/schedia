@@ -6,7 +6,7 @@ import {
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { scheduledInstant } from './limits.js';
-import { missedEndLatest } from './placement.js';
+import { missedEndLatest } from './schedule_entry.js';
 import { effortSplit } from './progress.js';
 import { earliestOf } from './propagators.js';
 import { scheduledEnd, scheduledStart } from './scheduled.js';
@@ -28,7 +28,7 @@ function distance(state, entry, from, to) {
  * How far an entry can move inside its window: `earlier` from the window's
  * earliest start to the scheduled start, `later` from the scheduled end to
  * the window's latest end; null for a missing window side. Null for groups
- * and entries without a window or placement.
+ * and entries without a window or scheduled time.
  * @returns {{ earlier: Temporal.Duration | null, later: Temporal.Duration | null } | null}
  */
 export function slackOf(state, entry) {

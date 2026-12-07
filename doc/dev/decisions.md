@@ -734,3 +734,7 @@ Facade options in snake_case with defaults in `DEFAULT_OPTIONS`: `drag_snap` `'m
 
 - Why: the feel is taste; hosts that want a plain chart switch it off.
 - Rejected: one `feel` preset (the parts are independent).
+
+### The Scheduler step is "scheduling", not "placement"
+
+The Scheduler step formerly called placement (`placeEntry`, `placement.js`) is now scheduling (`scheduleEntry`, `schedule_entry.js`), so that "placement" names the field. Earlier entries keep their wording.

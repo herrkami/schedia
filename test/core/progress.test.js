@@ -35,7 +35,7 @@ describe('effortSplit', () => {
         });
     });
 
-    test('gives no done effort to an effort it cannot place', () => {
+    test('gives no done effort to an effort it cannot schedule', () => {
         expect(asStrings(effortSplit(entryWith(100, ['PT0S', 'P1D'])))).toEqual(
             {
                 'A#0': { done: 'PT0S', remaining: 'PT0S' },

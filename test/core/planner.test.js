@@ -483,7 +483,7 @@ describe('Planner kinds and gaps', () => {
         });
     });
 
-    describe('an entry placed from its earliest end', () => {
+    describe('an entry scheduled from its earliest end', () => {
         const E = { id: 'E', end: { earliest: '2026-03-04' }, effort: '2d' };
         const formatted = (state) => formatEntry(state.entry('E'), 'UTC');
 
@@ -541,7 +541,7 @@ describe('Planner kinds and gaps', () => {
         });
     });
 
-    test('move of an entry placed from its latest end rewrites the last PlannedSlot', () => {
+    test('move of an entry scheduled from its latest end rewrites the last PlannedSlot', () => {
         const { state, planner } = kindSetup({
             id: 'P',
             planned: [

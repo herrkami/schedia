@@ -63,7 +63,7 @@ export function shiftByGap(instant, limit, state, direction) {
  * The instant an anchor limit stands for: the scheduled edge of its entry,
  * moved by the gap.
  * @returns {Temporal.Instant | undefined} undefined for an unknown or
- *   unplaced entry or an unusable gap
+ *   unscheduled entry or an unusable gap
  */
 export function resolveAnchor(limit, state) {
     const target = state.entry(limit.ref);
