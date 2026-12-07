@@ -275,16 +275,62 @@ describe('now line and labelled marks', () => {
         expect(lateOfX()).toBe(null);
     });
 
-    test('a slack entry ends its slack line in a tick at the latest end', () => {
-        const { gantt, wrapper } = mountGantt(marks, { now: '2026-03-02' });
-        const bar = wrapper.querySelector('.bar-wrapper[data-id="S"]');
-        const tick = bar.querySelector('.slack-tick');
-        const endLatest = gantt.core.state.entry('S').window.end.latest;
-        expect(parseFloat(tick.getAttribute('x1'))).toBeCloseTo(
-            gantt.chart.viewport.dateToX(endLatest),
+    test('an entry with slack on both sides draws a slack line on each', () => {
+        const both = {
+            timeZone: 'UTC',
+            entries: [
+                {
+                    id: 'B',
+                    start: { earliest: '2026-03-02' },
+                    placement: '+2d',
+                    effort: '2d',
+                    end: { latest: '2026-03-07' },
+                },
+            ],
+        };
+        const { gantt, wrapper } = mountGantt(both, { now: '2026-03-02' });
+        const bar = wrapper.querySelector('.bar-wrapper[data-id="B"]');
+        const label = (side) =>
+            bar.querySelector(`.slack.${side} .slack-label`).textContent;
+        expect(label('before')).toBe('2d');
+        expect(label('after')).toBe('1d');
+        const dateToX = (instant) => gantt.chart.viewport.dateToX(instant);
+        const tick = (side) =>
+            parseFloat(
+                bar
+                    .querySelector(`.slack.${side} .slack-tick`)
+                    .getAttribute('x1'),
+            );
+        expect(tick('before')).toBeCloseTo(
+            dateToX(Temporal.Instant.from('2026-03-02T00:00Z')),
         );
-        expect(bar.querySelector('.slack-label').textContent).toMatch(
-            /^\+.* slack$/,
+        expect(tick('after')).toBeCloseTo(
+            dateToX(Temporal.Instant.from('2026-03-07T00:00Z')),
+        );
+        expect(bar.querySelector('.slack.after title').textContent).toBe(
+            'B has 2d slack before and 1d slack after.',
+        );
+    });
+
+    test('a slack line starts beyond the gap bar', () => {
+        const gapped = {
+            timeZone: 'UTC',
+            entries: [
+                { id: 'A', start: { earliest: '2026-03-02' }, effort: '1d' },
+                {
+                    id: 'B',
+                    start: { earliest: '1d after A.end' },
+                    placement: '+1d',
+                    effort: '1d',
+                },
+            ],
+        };
+        const { wrapper } = mountGantt(gapped, { now: '2026-03-02' });
+        const bar = wrapper.querySelector('.bar-wrapper[data-id="B"]');
+        const gap = bar.querySelector('.gap-bar');
+        const before = bar.querySelector('.slack.before .slack-line');
+        expect(parseFloat(before.getAttribute('x2'))).toBeCloseTo(
+            parseFloat(gap.getAttribute('x')),
         );
     });
 

@@ -6,6 +6,7 @@ export {
     slackOf,
 } from './derived.js';
 export { describeLimit, outerAnchors, shiftByGap } from './limits.js';
+export { shiftInAvailableTime } from './availability.js';
 export { schedule } from './scheduler.js';
 export { snap } from './snap.js';
 export { scheduledEnd, scheduledStart } from './scheduled.js';

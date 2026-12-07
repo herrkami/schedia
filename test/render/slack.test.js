@@ -10,7 +10,7 @@ import {
     overdueEffortLabel,
     slackHint,
     slackLabel,
-    slackLine,
+    slackLines,
 } from '../../src/render/slack.js';
 import { Temporal } from '../../src/time/temporal_utils.js';
 
@@ -52,33 +52,79 @@ const entryWith = ({ endLatest = null, latestCause = null } = {}) => ({
     window: windowWith(endLatest, latestCause),
 });
 
-describe('slackLine', () => {
-    test('runs from the last ScheduledSlot end to the latest end for positive slack', () => {
-        const entry = entryWith({ endLatest: at('2026-03-03T10:00Z') });
-        expect(slackLine(entry, hours(6), toX)).toEqual({
-            x1: toX(at('2026-03-03T04:00Z')),
-            x2: toX(at('2026-03-03T10:00Z')),
+describe('slackLines', () => {
+    const entry = entryWith();
+    const noGaps = { start: null, end: null };
+    const startX = toX(at('2026-03-02T00:00Z'));
+    const endX = toX(at('2026-03-03T04:00Z'));
+
+    test('runs from each bar edge outwards by the slack', () => {
+        expect(
+            slackLines(
+                entry,
+                { before: hours(2), after: hours(6) },
+                noGaps,
+                toX,
+            ),
+        ).toEqual({
+            before: { x1: startX - 2, x2: startX },
+            after: { x1: endX, x2: endX + 6 },
         });
     });
 
-    test('is null for zero, negative or null slack', () => {
-        const entry = entryWith({ endLatest: at('2026-03-03T04:00Z') });
-        for (const after of [hours(0), hours(-2), null])
-            expect(slackLine(entry, after, toX)).toBe(null);
-    });
-
-    test('is null without a latest end after the end', () => {
-        expect(slackLine(entryWith(), hours(6), toX)).toBe(null);
+    test('starts beyond the outer gap end on each side', () => {
+        const gapEnds = { start: startX - 5, end: endX + 3 };
         expect(
-            slackLine(
-                entryWith({ endLatest: at('2026-03-03T04:00Z') }),
-                hours(6),
+            slackLines(
+                entry,
+                { before: hours(2), after: hours(6) },
+                gapEnds,
                 toX,
             ),
-        ).toBe(null);
-        expect(slackLine({ ...entryWith(), window: null }, hours(6), toX)).toBe(
-            null,
-        );
+        ).toEqual({
+            before: { x1: startX - 7, x2: startX - 5 },
+            after: { x1: endX + 3, x2: endX + 9 },
+        });
+    });
+
+    test('measures the slack with the given shift', () => {
+        const shift = (instant, duration, direction) =>
+            instant.add({ hours: 2 * direction * duration.hours });
+        expect(
+            slackLines(
+                entry,
+                { before: hours(1), after: hours(3) },
+                noGaps,
+                toX,
+                shift,
+            ),
+        ).toEqual({
+            before: { x1: startX - 2, x2: startX },
+            after: { x1: endX, x2: endX + 6 },
+        });
+    });
+
+    test('draws nothing for a side with zero, negative or no slack', () => {
+        expect(
+            slackLines(
+                entry,
+                { before: hours(0), after: hours(-2) },
+                noGaps,
+                toX,
+            ),
+        ).toEqual({});
+        expect(
+            slackLines(entry, { before: null, after: hours(1) }, noGaps, toX),
+        ).toEqual({ after: { x1: endX, x2: endX + 1 } });
+        expect(slackLines(entry, null, noGaps, toX)).toEqual({});
+        expect(
+            slackLines(
+                { ...entry, scheduled: [] },
+                { before: hours(1), after: hours(1) },
+                noGaps,
+                toX,
+            ),
+        ).toEqual({});
     });
 });
 
@@ -175,11 +221,8 @@ describe('late limit label', () => {
 });
 
 describe('labels', () => {
-    test('slackLabel shows positive slack only', () => {
-        expect(slackLabel(days(2))).toBe('+2d slack');
-        expect(slackLabel(days(0))).toBe(null);
-        expect(slackLabel(days(-1))).toBe(null);
-        expect(slackLabel(null)).toBe(null);
+    test('slackLabel is the short duration', () => {
+        expect(slackLabel(days(2))).toBe('2d');
     });
 
     test('lateLabel shows the lateness', () => {
@@ -225,11 +268,14 @@ describe('lateLimitEdge', () => {
 });
 
 describe('hints', () => {
-    test('slackHint says how much later the entry can start', () => {
-        expect(slackHint({ id: 'R', name: 'Review' }, days(2))).toBe(
-            'Review can start up to 2d later without missing a latest end.',
+    test('slackHint names the slack on both sides', () => {
+        const entry = { id: 'R', name: 'Content' };
+        expect(slackHint(entry, { before: days(1), after: days(2) })).toBe(
+            'Content has 1d slack before and 2d slack after.',
         );
-        expect(slackHint({ id: 'R' }, days(2))).toMatch(/^R can start/);
+        expect(slackHint({ id: 'R' }, { before: days(0), after: null })).toBe(
+            'R has 0d slack before and 0d slack after.',
+        );
     });
 
     test('lateHint names the cause of the latest end', () => {

@@ -1,19 +1,42 @@
-import { describeLimit, scheduledEnd } from '../core/index.js';
+import { describeLimit, scheduledEnd, scheduledStart } from '../core/index.js';
 import { Temporal, formatDuration } from '../time/temporal_utils.js';
 
 const endLatestOf = (entry) => entry.window?.end.latest ?? null;
 
+const elapsed = (instant, duration, direction) =>
+    direction > 0 ? instant.add(duration) : instant.subtract(duration);
+
 /**
- * From the entry's end to its window's latest end, or null unless slack
- * `after` is positive.
- * @param {Temporal.Duration | null} after
+ * The slack lines of an entry, as x ranges: before the bar leftwards, after
+ * it rightwards, each from the outer end of the gap bar on that side (`gapEnds`
+ * in x, null for none) or the bar edge, by the length the slack covers from
+ * that edge. A side without positive slack has no line.
+ * @param {{ before: Temporal.Duration | null, after: Temporal.Duration | null } | null} slack
+ * @param {{ start: number | null, end: number | null }} gapEnds
+ * @param shift moves an instant by a Duration in the direction ±1, as
+ *   `shiftInAvailableTime` does; elapsed time by default
+ * @returns {{ before?: { x1: number, x2: number }, after?: { x1: number, x2: number } }}
  */
-export function slackLine(entry, after, toX) {
-    const latest = endLatestOf(entry);
-    const end = scheduledEnd(entry);
-    if (!after || after.sign <= 0 || !latest || !end) return null;
-    if (Temporal.Instant.compare(latest, end) <= 0) return null;
-    return { x1: toX(end), x2: toX(latest) };
+export function slackLines(entry, slack, gapEnds, toX, shift = elapsed) {
+    const lines = {};
+    const sides = [
+        ['before', scheduledStart(entry), gapEnds.start, -1],
+        ['after', scheduledEnd(entry), gapEnds.end, 1],
+    ];
+    for (const [side, edge, gapEnd, direction] of sides) {
+        const duration = slack?.[side];
+        if (!edge || !duration || duration.sign <= 0) continue;
+        const length = Math.abs(
+            toX(shift(edge, duration, direction)) - toX(edge),
+        );
+        if (length <= 0) continue;
+        const from = gapEnd ?? toX(edge);
+        lines[side] =
+            direction > 0
+                ? { x1: from, x2: from + length }
+                : { x1: from - length, x2: from };
+    }
+    return lines;
 }
 
 /** @param {Temporal.Duration | null} after */
@@ -47,10 +70,8 @@ export function lateOf(entry, missed) {
 export const shortDuration = (duration) =>
     formatDuration(duration, { shortForm: true });
 
-/** `+2d slack` for positive slack `after`, else null. */
-export function slackLabel(after) {
-    return after?.sign > 0 ? `+${shortDuration(after)} slack` : null;
-}
+/** `2d`, the label of a slack line. */
+export const slackLabel = shortDuration;
 
 /** How long the entry ends after `from`. */
 const lateBy = (entry, from) =>
@@ -97,9 +118,12 @@ export const entryNames = (state) => (id) => {
     return entry ? displayName(entry) : id;
 };
 
-/** @param {Temporal.Duration} after */
-export function slackHint(entry, after) {
-    return `${displayName(entry)} can start up to ${shortDuration(after)} later without missing a latest end.`;
+const slackText = (duration) =>
+    duration?.sign > 0 ? shortDuration(duration) : '0d';
+
+/** @param {{ before: Temporal.Duration | null, after: Temporal.Duration | null } | null} slack */
+export function slackHint(entry, slack) {
+    return `${displayName(entry)} has ${slackText(slack?.before)} slack before and ${slackText(slack?.after)} slack after.`;
 }
 
 /** @param late the entry's `lateOf` */

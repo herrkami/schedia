@@ -826,3 +826,12 @@ Drawn by `Bar#drawGapBars` from the pure `gapBars` (`src/render/gaps.js`). Point
 - `outerAnchors(entry)` in core lists `{ edge, list, limit }` for the first start and last end; `gapBars` filters it, and the edge arrows (Task 10) can reuse it. Rejected: reusing `anchorsOf` (it loses the edge and list and walks every PlannedSlot).
 - `limitHint` (the sentence) and `gapHint` (the sentence plus the drag advice) are separate so the arrow hover text can reuse the sentence. A TimeSet gap reads `1d after end of Design in workdays`, as `describeLimit` writes it.
 
+
+### Slack lines
+
+Drawn by `Bar#drawSlack` from the pure `slackLines` (`src/render/slack.js`). Points the spec leaves open:
+
+- A line's length is what `slackOf`'s duration covers from the bar edge, measured in available time (`shiftInAvailableTime`, passed to `slackLines` as `shift`, elapsed time by default), then placed from the outer gap end on its side (`gapEnds` of `gapBars`). Why: the line and the label then come from one estimate; the window's latest end, which the line used before, could disagree with the label. Rejected: converting the duration as elapsed time (a line over a weekend would read too short).
+- A side with slack ≤ 0 or none has no line; `critical` still comes from `isCritical(slack.after)`.
+- Each line group follows the shown offset of its side, like gap bars, so the former `.schedule-marks` transform is gone; the late shade still follows the end.
+- Late shade lag (plan 1) stays: `lateOf` still decides the shade from the entry's window and `missedLatestOf`, not from the shown end. Why: deciding it from the shown px end needs px-to-instant conversion and a redraw per drag frame, beyond this task.

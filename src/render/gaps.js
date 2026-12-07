@@ -38,6 +38,21 @@ export function gapBars(entry, state, toX) {
     return bars;
 }
 
+/**
+ * The outer x of the gap bars on each side of the bar, null for a side
+ * without one.
+ * @param {{ side: 'start' | 'end', x1: number, x2: number }[]} bars
+ * @returns {{ start: number | null, end: number | null }}
+ */
+export function gapEnds(bars) {
+    const starts = bars.filter(({ side }) => side === 'start');
+    const ends = bars.filter(({ side }) => side === 'end');
+    return {
+        start: starts.length ? Math.min(...starts.map(({ x1 }) => x1)) : null,
+        end: ends.length ? Math.max(...ends.map(({ x2 }) => x2)) : null,
+    };
+}
+
 /** `1d`, the gap bar's label. */
 export const gapLabel = ({ gap }) => shortDuration(gap);
 

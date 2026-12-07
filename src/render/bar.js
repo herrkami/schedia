@@ -4,9 +4,10 @@ import {
     overdueEffortOf,
     scheduledEnd,
     scheduledStart,
+    shiftInAvailableTime,
     slackOf,
 } from '../core/index.js';
-import { gapBars, gapHint, gapLabel } from './gaps.js';
+import { gapBars, gapEnds, gapHint, gapLabel } from './gaps.js';
 import { progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
 import {
@@ -20,7 +21,7 @@ import {
     overdueEffortLabel,
     slackHint,
     slackLabel,
-    slackLine,
+    slackLines,
 } from './slack.js';
 
 const GROUP_BAR_HEIGHT_RATIO = 0.3;
@@ -388,7 +389,7 @@ export default class Bar {
     }
 
     /**
-     * Slack line at the bar's rest edges, behind the bar, the late
+     * Slack lines at the bar's rest edges, behind the bar, the late
      * shade and the `critical` class. `missedLatest` is the entry's
      * `missedLatestOf`, the preview's while one is shown.
      */
@@ -396,7 +397,8 @@ export default class Bar {
         missedLatest = missedLatestOf(this.chart.core.state, this.entry),
     ) {
         const { entry } = this;
-        const after = slackOf(this.chart.core.state, entry)?.after ?? null;
+        const { state } = this.chart.core;
+        const slack = slackOf(state, entry);
         this.late = entry.display.invalid ? null : lateOf(entry, missedLatest);
         this.$marks?.remove();
         this.$late?.remove();
@@ -407,52 +409,85 @@ export default class Bar {
         this.bar_group.prepend(this.$marks);
         this.group.classList.toggle(
             'critical',
-            !entry.display.invalid && isCritical(after),
+            !entry.display.invalid && isCritical(slack?.after),
         );
         if (entry.display.invalid) return;
 
-        const bottomY = this.getY() + this.getHeight() - 1;
-        const line = slackLine(entry, after, (instant) =>
-            this.chart.viewport.dateToX(instant),
-        );
-        if (line) this.drawSlack(line, after, bottomY);
+        this.drawSlack(slack);
         this.drawLate(this.late);
         this.drawOverdueEffort();
     }
 
-    drawSlack({ x1, x2 }, after, y) {
-        const slack = createSVG('g', {
-            class: 'slack',
-            append_to: this.$marks,
-        });
-        createSVG('title', { append_to: slack }).textContent = slackHint(
+    /** Draws a group per slack line, following the shown offset of its side. */
+    drawSlack(slack) {
+        const { state } = this.chart.core;
+        const toX = (instant) => this.chart.viewport.dateToX(instant);
+        const shift = (instant, duration, direction) =>
+            shiftInAvailableTime(
+                state,
+                this.entry,
+                instant,
+                duration,
+                direction,
+            );
+        const lines = slackLines(
             this.entry,
-            after,
+            slack,
+            gapEnds(gapBars(this.entry, state, toX)),
+            toX,
+            shift,
         );
-        createSVG('line', {
-            x1,
-            x2,
-            y1: y,
-            y2: y,
-            class: 'slack-line',
-            append_to: slack,
-        });
-        createSVG('line', {
-            x1: x2,
-            x2,
-            y1: y - SLACK_TICK_HALF_HEIGHT,
-            y2: y + SLACK_TICK_HALF_HEIGHT,
-            class: 'slack-tick',
-            append_to: slack,
-        });
-        const label = createSVG('text', {
-            x: (x1 + x2) / 2,
-            y: y - SLACK_TICK_HALF_HEIGHT,
-            class: 'slack-label',
-            append_to: slack,
-        });
-        label.textContent = slackLabel(after);
-        if (label.getBBox().width > x2 - x1) label.remove();
+        const y = this.getY() + this.getHeight() - 1;
+        this.slackGroups = [];
+        for (const [side, { x1, x2 }] of Object.entries(lines)) {
+            const group = createSVG('g', {
+                class: `slack ${side}`,
+                append_to: this.$marks,
+            });
+            createSVG('title', { append_to: group }).textContent = slackHint(
+                this.entry,
+                slack,
+            );
+            const [outer, inner] = side === 'before' ? [x1, x2] : [x2, x1];
+            createSVG('line', {
+                x1,
+                x2,
+                y1: y,
+                y2: y,
+                class: 'slack-line',
+                append_to: group,
+            });
+            createSVG('line', {
+                x1: outer,
+                x2: outer,
+                y1: y - SLACK_TICK_HALF_HEIGHT,
+                y2: y + SLACK_TICK_HALF_HEIGHT,
+                class: 'slack-tick',
+                append_to: group,
+            });
+            const label = createSVG('text', {
+                x: (inner + outer) / 2,
+                y: y - SLACK_TICK_HALF_HEIGHT,
+                class: 'slack-label',
+                append_to: group,
+            });
+            label.textContent = slackLabel(slack[side]);
+            if (label.getBBox().width > x2 - x1) label.remove();
+            this.slackGroups.push({
+                side: side === 'before' ? 'start' : 'end',
+                group,
+            });
+        }
+    }
+
+    /** Moves each slack line with the shown offset of its side. */
+    updateSlack() {
+        for (const { side, group } of this.slackGroups ?? []) {
+            group.setAttribute(
+                'transform',
+                `translate(${this.shownOffset[side]} 0)`,
+            );
+        }
     }
 
     /**
@@ -900,10 +935,7 @@ export default class Bar {
             'transform',
             `translate(${this.$bar.getX() - rest.x} 0)`,
         );
-        this.$marks?.setAttribute(
-            'transform',
-            `translate(${this.$bar.getEndX() - rest.x - rest.width} 0)`,
-        );
+        this.updateSlack();
         this.updateGapBars();
         this.updateArrowPosition();
     }
