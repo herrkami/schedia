@@ -316,7 +316,7 @@ export default class Bar {
     }
 
     /**
-     * Slack line at the bar's rest position, behind the bar, the late
+     * Slack line at the bar's rest edges, behind the bar, the late
      * shade and the `critical` class. `missedLatest` is the entry's
      * `missedLatestOf`, the preview's while one is shown.
      */
@@ -497,7 +497,7 @@ export default class Bar {
         const overdue = this.shownOverdueEffort();
         const { x, width: span } = this.overdueSpan();
         const width = overdue ? Math.max(0, span) : 0;
-        const shade = this.$overdue.querySelector('rect');
+        const shade = this.$overdue.querySelector('.overdue-effort-shade');
         shade.setAttribute('x', x);
         shade.setAttribute('width', width);
         this.$overdue.setAttribute('display', width > 0 ? 'inline' : 'none');
@@ -516,7 +516,7 @@ export default class Bar {
     updateOverdueLabel() {
         const label = this.$overdue?.querySelector('.overdue-effort-label');
         if (!label) return;
-        const shade = this.$overdue.querySelector('rect');
+        const shade = this.$overdue.querySelector('.overdue-effort-shade');
         const from = shade.getX();
         const to = from + shade.getWidth();
         const half = label.getBBox().width / 2 + LABEL_GAP;
@@ -743,7 +743,7 @@ export default class Bar {
      * Draws the bar with its start edge, end edge and progress end shifted
      * by the px given from where they are drawn at rest; the progress end
      * also follows `start`, so a move is `start = end`. `{}` returns to
-     * rest. The rest position stays the entry's.
+     * rest. The rest edges stay the entry's.
      */
     showOffset({ start = 0, end = 0, progress = 0 }) {
         this.shownOffset = { start, end, progress };

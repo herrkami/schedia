@@ -27,7 +27,7 @@ export function springSettled({ offset, velocity }) {
 }
 
 /** Drag feel from the facade options; reduced motion steps, and stepping never glides. */
-export function motionOptions(options, reducedMotion) {
+export function dragFeel(options, reducedMotion) {
     const snap = reducedMotion ? 'step' : options.drag_snap;
     return {
         snap,
@@ -81,7 +81,7 @@ export class Motion {
     cancel() {
         const ids = [...this._moving.keys()];
         for (const id of ids) {
-            this.chart.bars?.get(id)?.clearOffset();
+            this.chart.bars.get(id)?.clearOffset();
         }
         this._moving.clear();
         this._stopLoop();

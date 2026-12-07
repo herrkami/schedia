@@ -12,7 +12,7 @@ import Bars from './bars';
 import Grid from './grid';
 import Popup from './popup';
 import Viewport from './viewport';
-import { motionOptions } from './motion';
+import { dragFeel } from './motion';
 
 const NO_LAYOUT_MARGIN_PX = 1000;
 
@@ -136,11 +136,11 @@ export default class Chart {
     // =========================================================================
 
     /** Drag feel for the current options; reads the media query on each call. */
-    motionOptions() {
+    dragFeel() {
         const reducedMotion =
             typeof matchMedia === 'function' &&
             matchMedia('(prefers-reduced-motion: reduce)').matches;
-        return motionOptions(this.options, reducedMotion);
+        return dragFeel(this.options, reducedMotion);
     }
 
     /**
@@ -221,7 +221,7 @@ export default class Chart {
         };
     }
 
-    /** A viewport width of scroll room beyond every end. */
+    /** A viewport width of scroll range beyond every end. */
     scrollMarginPx() {
         // 1000 px without layout (tests, detached containers).
         return this.$container.clientWidth || NO_LAYOUT_MARGIN_PX;

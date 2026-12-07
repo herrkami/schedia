@@ -76,12 +76,12 @@ export default class Bars {
         this.motion.set(id, offsets);
     }
 
-    /** The edges of the bar of `id` at rest, as in `Bar#restEdges`. */
+    /** The start and end edges and the progress end of the bar of `id` at rest, as in `Bar#restEdges`. */
     restEdges(id) {
         return this.get(id)?.restEdges();
     }
 
-    /** The edges of the bar of `id` as shown, as in `Bar#shownEdges`. */
+    /** The start and end edges and the progress end of the bar of `id` as shown, as in `Bar#shownEdges`. */
     shownEdges(id) {
         return this.get(id)?.shownEdges();
     }
@@ -172,6 +172,10 @@ export default class Bars {
      * glide from where they were shown.
      */
     showPreview(preview, draggedId) {
+        this._showPreview(preview, draggedId, this.chart.dragFeel().glide);
+    }
+
+    _showPreview(preview, draggedId, glide) {
         if (draggedId) this._draggedId = draggedId;
         const values = new Map(preview?.entries);
         if (preview?.edit.type === 'progress') {
@@ -179,10 +183,10 @@ export default class Bars {
             values.set(id, { ...values.get(id), progress });
         }
         for (const id of this._previewed) {
-            if (!values.has(id)) this._showBarPreview(id, null);
+            if (!values.has(id)) this._showBarPreview(id, null, glide);
         }
         for (const [id, entryValues] of values) {
-            this._showBarPreview(id, entryValues);
+            this._showBarPreview(id, entryValues, glide);
         }
         this._previewed = new Set(values.keys());
         this._drawDragCause(preview?.cause, this.get(draggedId));
@@ -193,18 +197,19 @@ export default class Bars {
      * glide from where the preview last drew them.
      */
     endPreview(redrawn) {
+        const { glide } = this.chart.dragFeel();
         for (const id of redrawn) {
             this._previewed.delete(id);
             const bar = this.get(id);
             const shown = this._shownEdges.get(id);
-            if (bar && shown) this._glideFrom(bar, shown);
+            if (glide && bar && shown) this._glideFrom(bar, shown);
         }
-        this.showPreview(null);
+        this._showPreview(null, null, glide);
         this._shownEdges.clear();
         this._draggedId = null;
     }
 
-    _showBarPreview(id, values) {
+    _showBarPreview(id, values, glide) {
         const bar = this.get(id);
         if (!bar) return;
         const rest = bar.restEdges();
@@ -212,7 +217,7 @@ export default class Bars {
         bar.showPreview(values);
         if (!values) this._shownEdges.delete(id);
         const now = bar.restEdges();
-        if (now.start !== rest.start || now.end !== rest.end)
+        if (glide && (now.start !== rest.start || now.end !== rest.end))
             this._glideFrom(bar, shown);
     }
 
@@ -221,7 +226,6 @@ export default class Bars {
         const rest = bar.restEdges();
         if (
             bar.entry.id === this._draggedId ||
-            !this.chart.motionOptions().glide ||
             (shown.start === rest.start && shown.end === rest.end)
         )
             return;

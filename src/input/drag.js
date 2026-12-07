@@ -31,7 +31,7 @@ export function dragOffsetPx({ x, drawnX, clamped, rubber }) {
     return rubber ? rubberBand(offset) : 0;
 }
 
-/** The edge, as `Bars#restEdges` names it, that a drag of each type moves. */
+/** What a drag of each type moves, as `Bars#restEdges` names it: the start or end edge, or the progress end. */
 const DRAGGED_EDGE = {
     move: 'start',
     'resize-left': 'start',
@@ -164,7 +164,7 @@ export default class Drag {
         this.chart.hidePopup();
 
         const { scheduled } = bar.entry;
-        const feel = this.chart.motionOptions();
+        const feel = this.chart.dragFeel();
         // Grabbed mid-motion, the drag goes on from where the bar is shown.
         const startX = bars.shownEdges(id)[DRAGGED_EDGE[type]];
         if (feel.snap === 'magnetic') bars.hold(id);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-    motionOptions,
+    dragFeel,
     springSettled,
     springStep,
 } from '../../src/render/motion.js';
@@ -36,11 +36,11 @@ describe('springStep', () => {
     });
 });
 
-describe('motionOptions', () => {
+describe('dragFeel', () => {
     const options = { drag_snap: 'magnetic', drag_rubber: true, glide: true };
 
     test('reduced motion steps and stops gliding', () => {
-        expect(motionOptions(options, true)).toEqual({
+        expect(dragFeel(options, true)).toEqual({
             snap: 'step',
             rubber: true,
             glide: false,
@@ -48,13 +48,15 @@ describe('motionOptions', () => {
     });
 
     test("drag_snap 'step' stops gliding", () => {
-        expect(
-            motionOptions({ ...options, drag_snap: 'step' }, false),
-        ).toEqual({ snap: 'step', rubber: true, glide: false });
+        expect(dragFeel({ ...options, drag_snap: 'step' }, false)).toEqual({
+            snap: 'step',
+            rubber: true,
+            glide: false,
+        });
     });
 
     test('passes the options through otherwise', () => {
-        expect(motionOptions(options, false)).toEqual({
+        expect(dragFeel(options, false)).toEqual({
             snap: 'magnetic',
             rubber: true,
             glide: true,

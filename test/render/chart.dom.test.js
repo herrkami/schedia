@@ -842,21 +842,21 @@ describe('overdue effort mark', () => {
     });
 });
 
-describe('chart motionOptions', () => {
+describe('chart dragFeel', () => {
     test('reads the current options and the media query on each call', () => {
         const { gantt } = mountGantt(stateSpec);
-        expect(gantt.chart.motionOptions()).toEqual({
+        expect(gantt.chart.dragFeel()).toEqual({
             snap: 'magnetic',
             rubber: true,
             glide: true,
         });
 
         gantt.updateOptions({ drag_rubber: false });
-        expect(gantt.chart.motionOptions().rubber).toBe(false);
+        expect(gantt.chart.dragFeel().rubber).toBe(false);
 
         vi.stubGlobal('matchMedia', () => ({ matches: true }));
         try {
-            expect(gantt.chart.motionOptions()).toMatchObject({
+            expect(gantt.chart.dragFeel()).toMatchObject({
                 snap: 'step',
                 glide: false,
             });
