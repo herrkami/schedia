@@ -379,9 +379,14 @@ export default class Gantt {
             10;
 
         const snapAt = this.options.snap_at || mode.snap_at || '1d';
-        this.core.setSnap(
-            parseDuration(snapAt === 'unit' ? mode.step : snapAt),
-        );
+        let snap = parseDuration(snapAt === 'unit' ? mode.step : snapAt);
+        if (snap.sign <= 0) {
+            console.warn(
+                `Snap "${snapAt}" is not positive, defaulting to 1 day`,
+            );
+            snap = Temporal.Duration.from({ days: 1 });
+        }
+        this.core.setSnap(snap);
     }
 
     configureChart() {

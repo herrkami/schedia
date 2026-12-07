@@ -172,10 +172,9 @@ export class Planner {
         this.state = state;
     }
 
-    /** Throws on a snap that is not positive: drag stepping would not advance. */
+    /** Ignores a snap that is not positive: drag stepping would not advance. */
     setSnap(duration) {
-        if (duration.sign <= 0)
-            throw new RangeError(`snap must be positive: ${duration}`);
+        if (duration.sign <= 0) return;
         this.snapDuration = duration;
     }
 

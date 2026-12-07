@@ -29,11 +29,15 @@ const startOf = (core, id) =>
 const entry = (spec) => parseEntry(spec, 'UTC').entry;
 
 describe('Core#setSnap', () => {
-    test.each(['PT0S', '-P1D'])('refuses a snap of %s', (snap) => {
+    test.each(['PT0S', '-P1D'])('ignores a snap of %s', (snap) => {
         const { core } = setup();
-        expect(() => core.setSnap(Temporal.Duration.from(snap))).toThrow(
-            RangeError,
-        );
+        core.setSnap(Temporal.Duration.from(snap));
+        core.request({
+            type: 'move',
+            id: 'A',
+            from: Temporal.Instant.from('2026-03-04T10:00:00Z'),
+        });
+        expect(startOf(core, 'A')).toBe('2026-03-04T00:00:00Z');
     });
 });
 
