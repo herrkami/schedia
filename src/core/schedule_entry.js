@@ -107,9 +107,8 @@ function firstStartForLastEnd(state, entry, plannedLimits, lastEnd) {
 }
 
 /**
- * Where the first PlannedSlot starts at the earliest: its own earliest
- * limits, and without an earliest start, so that the last end meets its
- * earliest.
+ * The earliest allowed start: the first PlannedSlot's own earliest start, or
+ * without one the start that meets the last earliest end.
  */
 function earliestAllowedStart(state, entry, plannedLimits) {
     const [{ planned, limits }] = plannedLimits;
@@ -149,28 +148,22 @@ function shiftInAvailableTime(state, entry, instant, duration, direction) {
  * allowed start; a `+` placement gives way where the last end would be late.
  */
 function placedFirstStart(state, entry, plannedLimits, placement) {
-    const earliestStart = earliestAllowedStart(state, entry, plannedLimits);
-    if (!earliestStart || !placement) return earliestStart;
+    const allowedStart = earliestAllowedStart(state, entry, plannedLimits);
+    if (!allowedStart || !placement) return allowedStart;
     const { endLatest } = plannedLimits.at(-1).limits;
     const { sign, duration } = placement;
     const startFor = (lastEnd) =>
         firstStartForLastEnd(state, entry, plannedLimits, lastEnd);
-    const placedStart =
+    const requestedStart =
         sign > 0
             ? earliestOf([
-                  shiftInAvailableTime(
-                      state,
-                      entry,
-                      earliestStart,
-                      duration,
-                      1,
-                  ),
+                  shiftInAvailableTime(state, entry, allowedStart, duration, 1),
                   startFor(endLatest),
               ])
             : startFor(
                   shiftInAvailableTime(state, entry, endLatest, duration, -1),
               );
-    return latestOf([earliestStart, placedStart]);
+    return latestOf([allowedStart, requestedStart]);
 }
 
 /**
@@ -311,7 +304,7 @@ export function missedEndLatest(entry, resolve) {
     );
 }
 
-const collect = (results) => ({
+const mergeResults = (results) => ({
     scheduled: results.flatMap((result) => result.scheduled),
     problems: results.flatMap((result) => result.problems),
 });
@@ -349,7 +342,7 @@ export function scheduleEntry(state, entry, limitsOf) {
         limits: limitsOf(planned),
     }));
     if (entry.kind === 'group')
-        return collect(
+        return mergeResults(
             plannedLimits.map(({ planned, limits }) =>
                 scheduleGroup(entry, planned, limits),
             ),
@@ -370,5 +363,5 @@ export function scheduleEntry(state, entry, limitsOf) {
                 `${entry.id} has a placement but no ${missing}`,
             ),
         );
-    return collect(results);
+    return mergeResults(results);
 }

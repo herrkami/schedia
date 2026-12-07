@@ -748,5 +748,5 @@ An entry may carry `placement: '+2d' | '-2d'` (tasks and milestones; `invalid-sp
 
 - Why: a drop should write where the bar sits in its slack, relative to what sets that slack, so the bar moves with its anchors and narrows nothing.
 - The earliest allowed start a `+` placement counts from is where the Scheduler starts the entry without one, so an entry with only an earliest end measures from the start that meets it.
-- The latest end a placement counts from includes the window's latest end (dependents' latest limits), like the Scheduler's backward scheduling; a `-` placement works on entries scheduled from their start too.
-- Rejected: a placement as a limit (it would narrow the slack and make bars late); measuring in elapsed time for tasks (a `+2d` across a weekend would land on the weekend, not two working days later).
+- A `-` placement counts from the latest end the Scheduler schedules by, which includes the window's latest end (the dependents' latest limits), not only the entry's own latest limits. Why: counting from own limits only would let a `-` placement make a dependent late, and this latest end is where the Scheduler puts an entry without a placement. A `-` placement works on entries scheduled from their start too.
+- Rejected: a placement as a limit (it would narrow the slack and make bars late); measuring in elapsed time for tasks (a `+2d` across a weekend would land on the weekend, not two working days later); counting a `-` placement from the entry's own latest limits only, as the spec Term literally says (see above).

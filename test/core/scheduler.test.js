@@ -2200,7 +2200,7 @@ describe('placement', () => {
             ),
         ]);
         expect(problems).toEqual([]);
-        // Sat and Sun hold no available time.
+        // Sat and Sun have no available time.
         expect(spanOfB(state)).toEqual([day('12-10'), day('12-11')]);
     });
 
@@ -2218,7 +2218,7 @@ describe('placement', () => {
         expect(startOfB(state)).toEqual(day('12-09'));
     });
 
-    test('-1d does not start before the earliest start', () => {
+    test('-1d does not start before the earliest allowed start', () => {
         const { state } = run([
             placed(
                 entry('B', {
@@ -2229,6 +2229,30 @@ describe('placement', () => {
             ),
         ]);
         expect(startOfB(state)).toEqual(day('12-07'));
+    });
+
+    test('-2d on a milestone counts elapsed time', () => {
+        const { state } = run([
+            placed(
+                entry('M', {
+                    kind: 'milestone',
+                    end: { latest: [day('12-07')] },
+                }),
+                placement(-1, 'P2D'),
+            ),
+        ]);
+        expect(state.entry('M').scheduled[0].start).toEqual(day('12-05'));
+    });
+
+    test('+1d with only an earliest end counts from the start that meets it', () => {
+        const { state, problems } = run([
+            placed(
+                entry('B', { end: { earliest: [day('12-09')] } }),
+                placement(1, 'P1D'),
+            ),
+        ]);
+        expect(problems).toEqual([]);
+        expect(spanOfB(state)).toEqual([day('12-09'), day('12-10')]);
     });
 
     test('a milestone counts elapsed time', () => {
