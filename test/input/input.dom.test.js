@@ -233,7 +233,7 @@ describe('drag feel', () => {
             expect(hidesScrollbars(gantt.chart)).toBe(true);
         });
 
-        test('a pointer held near the right edge scrolls and the preview follows clientX + scrollLeft', () => {
+        test('a pointer held near the right side scrolls and the preview follows clientX + scrollLeft', () => {
             const box = grabInBox({ drag_snap: 'step' });
             const { container, bar, snapX, moveTo, release, scrolled } = box;
             moveTo(495);
@@ -249,14 +249,14 @@ describe('drag feel', () => {
             expect(scrolled()).toBe(stopped);
         });
 
-        test('a pointer past the right edge scrolls at the maximum speed', () => {
+        test('a pointer past the right side scrolls at the maximum speed', () => {
             const { moveTo, scrolled } = grabInBox();
             moveTo(800);
             runFrames(3);
             expect(scrolled()).toBe(60);
         });
 
-        test('a pointer at the left edge scrolls back', () => {
+        test('a pointer at the left side scrolls back', () => {
             const { moveTo, scrolled } = grabInBox();
             moveTo(0);
             runFrames(2);
@@ -286,7 +286,7 @@ describe('drag feel', () => {
             expect(redraws).not.toHaveBeenCalled();
         });
 
-        test('the loop stops at the scroll limit and a shallow step still scrolls 1 px', () => {
+        test('the loop stops at the end of the scroll range and a shallow step still scrolls 1 px', () => {
             const { gantt, moveTo, scrolled } = grabInBox({}, 25);
             moveTo(461);
             runFrames(1);
@@ -299,7 +299,7 @@ describe('drag feel', () => {
             expect(redraws).not.toHaveBeenCalled();
         });
 
-        test('no scrolling while the pointer is away from the edges', () => {
+        test('no scrolling while the pointer is away from the sides', () => {
             const { scrolled } = grabInBox();
             runFrames(5);
             expect(scrolled()).toBe(0);
@@ -361,7 +361,9 @@ describe('drag feel', () => {
         const end = bar('A').getX() + bar('A').getWidth();
         press(handle('A', 'right'), end);
         moveTo(end + 2 * day);
-        expect(bar('A').getX() + bar('A').getWidth()).toBeCloseTo(end + 2 * day);
+        expect(bar('A').getX() + bar('A').getWidth()).toBeCloseTo(
+            end + 2 * day,
+        );
     });
 
     test('a resize at its minimum length rubber-bands', () => {
@@ -473,7 +475,12 @@ describe('drag feel', () => {
         const spec = {
             timeZone: 'UTC',
             entries: [
-                { id: 'A', name: 'A', end: { latest: '2026-03-10' }, effort: '3d' },
+                {
+                    id: 'A',
+                    name: 'A',
+                    end: { latest: '2026-03-10' },
+                    effort: '3d',
+                },
             ],
         };
         const { gantt, motion, bar, press, moveTo, release } = mountChain(

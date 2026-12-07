@@ -1,8 +1,8 @@
 /**
  * Horizontal scroll speed in px per frame for a pointer at `containerX` in a
- * container `width` wide: negative near the left edge, positive near the
+ * container `width` wide: negative near the left side, positive near the
  * right, growing linearly with the depth into the zone and staying at the
- * maximum beyond the edge, 0 elsewhere.
+ * maximum beyond the side, 0 elsewhere.
  */
 export function autoScrollSpeed(
     containerX,
@@ -18,7 +18,7 @@ export function autoScrollSpeed(
 
 /**
  * Scrolls `container` each frame while the pointer, given to `follow`, is in
- * an edge zone, at least 1 px a step; stops at the scroll limit.
+ * a side zone, at least 1 px a step; stops at the end of the scroll range.
  */
 export default class AutoScroll {
     /**

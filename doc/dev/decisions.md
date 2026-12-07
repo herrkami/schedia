@@ -526,7 +526,7 @@ For slack, a PlannedSlot with `from` starts no earlier than the previous one's e
 
 ### Marks are labelled; hover text says what to do
 
-The slack line carries `+2d slack` and ends in a tick at `latestEnd`; the overdue shade carries `1d late`; the line at `latestEnd` reaches above the bar and names what sets it (`until Thu`, `for C`), recorded per entry by the Scheduler as `latestEndSetBy`. A label that does not fit is left out (the slack label is removed, the overdue label is hidden with `display: none` and reappears while a drag makes room), and the hover text, one sentence per mark, still says it.
+The slack line carries `+2d slack` and ends in a tick at `latestEnd`; the overdue shade carries `1d late`; the line at `latestEnd` reaches above the bar and names what sets it (`until Thu`, `for C`), recorded per entry by the Scheduler as `latestEndSetBy`. A label that does not fit is left out (the slack label is removed, the overdue label is hidden with `display: none` and reappears once a drag widens the shade enough), and the hover text, one sentence per mark, still says it.
 
 - Why: the marks needed explaining; naming the cause (the immediate one, a group's limit names the group) says what to change.
 - Rejected: reserving room for a label and flagging the entry when it does not fit (changes the layout by label length); hover-only cards (hidden until hovered, no overview of a chart).

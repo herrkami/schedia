@@ -155,6 +155,7 @@
 **Interfaces:**
 
 - Produces: `slackLines(entry, slack, gapEnds, toX) → { before?: { x1, x2 }, after?: { x1, x2 } }`: each line from the outer end of the gap bar on that side (or the bar edge) to where that side's slack ends, shifted by the gap; none when that side's slack ≤ 0. `slackLabel(duration) → '1d'`. `slackHint(entry, slack) → 'Content has 1d slack before and 2d slack after.'` (a side without slack reads `0d`). `.slack.before` and `.slack.after` groups, each with line, tick, label (removed when it does not fit). Critical class from `isCritical(slack.after)`.
+- Deferred from plan 1: the late shade's existence is decided from the snapped preview and lags the shown bar by up to half a step (leftward drags); decide it from the shown end once core exposes the entry's own latest limit.
 - [ ] **Step 1: Write failing tests:** pure geometry with and without gaps on each side; labels; hint text; DOM: an entry with slack on both sides draws two `.slack` groups with labels `2d` and `1d`; the Translate demo case draws no slack after.
 - [ ] **Step 2–4: Run, implement, run;** `pnpm build`.
 - [ ] **Step 5: Commit** — `feat: draw slack before and after the bar`
