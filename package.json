@@ -1,7 +1,8 @@
 {
     "name": "tempogatchi",
-    "version": "1.0.4",
-    "description": "A simple, modern, interactive gantt library for the web",
+    "version": "0.1.0",
+    "private": true,
+    "description": "Interactive SVG Gantt charts built on Temporal, with a scheduler for limits, gaps and availability",
     "main": "src/index.js",
     "type": "module",
     "scripts": {
@@ -36,13 +37,15 @@
     },
     "keywords": [
         "gantt",
-        "svg",
-        "simple gantt",
-        "project timeline",
-        "interactive gantt",
-        "project management"
+        "gantt-chart",
+        "temporal",
+        "scheduling",
+        "timeline",
+        "project-management",
+        "time-zone",
+        "svg"
     ],
-    "author": "Faris Ansari",
+    "author": "herrkami",
     "license": "MIT",
     "bugs": {
         "url": "https://github.com/herrkami/temporal_gantt/issues"
