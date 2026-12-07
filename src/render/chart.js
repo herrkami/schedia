@@ -435,6 +435,10 @@ export default class Chart {
      * Render all visual components
      */
     render() {
+        this.$container.classList.toggle(
+            'hide-scrollbars',
+            !this.options.scrollbars,
+        );
         this.clear();
         this.setupLayers();
 

@@ -9,6 +9,14 @@
     width: 100%;
     border-radius: 8px;
 
+    &.hide-scrollbars {
+        scrollbar-width: none;
+
+        &::-webkit-scrollbar {
+            display: none;
+        }
+    }
+
     & .popup-wrapper {
         position: absolute;
         top: 0;

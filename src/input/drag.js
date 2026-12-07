@@ -1,5 +1,6 @@
 import { $ } from '../render/svg_utils';
 import { progressAt } from '../render/progress.js';
+import AutoScroll from './autoscroll.js';
 import { magnetic, rubberBand, snapStepPx } from './feel.js';
 
 /** Pointer travel beyond which a press is a drag, not a click. */
@@ -100,6 +101,9 @@ export default class Drag {
     constructor(chart) {
         this.chart = chart;
         this._state = null;
+        this._autoScroll = new AutoScroll(chart.$container, () =>
+            this._moveTo(this._state.clientX),
+        );
         // Id of the entry dropped in the last DROP_QUIET_MS.
         this.droppedId = null;
     }
@@ -119,6 +123,16 @@ export default class Drag {
         $.on(svg, 'mouseup', () => this._end());
         // Also ends a drag released outside the chart.
         document.addEventListener('mouseup', () => this._end());
+    }
+
+    /** The chart x of a pointer at `clientX`, with the container's scroll. @private */
+    _chartX(clientX) {
+        const container = this.chart.$container;
+        return (
+            clientX -
+            container.getBoundingClientRect().left +
+            container.scrollLeft
+        );
     }
 
     /** @private */
@@ -150,7 +164,8 @@ export default class Drag {
             id,
             scheduled,
             feel,
-            pointerX: e.offsetX || e.layerX,
+            pointerX: this._chartX(e.clientX),
+            clientX: e.clientX,
             startX,
             start,
             position: start,
@@ -172,10 +187,14 @@ export default class Drag {
 
     /** Previews the edit at the pointer's snapped position, once per change. @private */
     _move(e) {
-        const state = this._state;
-        if (!state) return;
+        if (this._state) this._moveTo(e.clientX);
+    }
 
-        const dx = (e.offsetX || e.layerX) - state.pointerX;
+    /** @private */
+    _moveTo(clientX) {
+        const state = this._state;
+        state.clientX = clientX;
+        const dx = this._chartX(clientX) - state.pointerX;
         if (!state.dragging && Math.abs(dx) > DRAG_THRESHOLD_PX)
             state.dragging = true;
         if (!state.dragging) return;
@@ -189,6 +208,7 @@ export default class Drag {
             this._preview(state, position);
         }
         this._showDragged(state, x);
+        this._autoScroll.follow(clientX);
     }
 
     /** @private */
@@ -283,6 +303,7 @@ export default class Drag {
         const state = this._state;
         if (!state) return;
         this._state = null;
+        this._autoScroll.stop();
 
         this.chart.$container
             .querySelector('.visible')

@@ -186,6 +186,65 @@ describe('drag feel', () => {
         };
     }
 
+    describe('scrolling', () => {
+        const stubBox = (container) => {
+            vi.spyOn(container, 'clientWidth', 'get').mockReturnValue(500);
+            container.getBoundingClientRect = () => ({ left: 0, width: 500 });
+        };
+
+        test('scrollbars are hidden unless the option asks for them', () => {
+            const hidden = mountChain();
+            expect(
+                hidden.gantt.chart.$container.classList.contains(
+                    'hide-scrollbars',
+                ),
+            ).toBe(true);
+            const shown = mountChain({ scrollbars: true });
+            expect(
+                shown.gantt.chart.$container.classList.contains(
+                    'hide-scrollbars',
+                ),
+            ).toBe(false);
+            shown.gantt.updateOptions({ scrollbars: false });
+            expect(
+                shown.gantt.chart.$container.classList.contains(
+                    'hide-scrollbars',
+                ),
+            ).toBe(true);
+        });
+
+        test('a pointer held near the right edge scrolls and keeps moving the preview', () => {
+            const { gantt, bar, press, moveTo, release } = mountChain();
+            const container = gantt.chart.$container;
+            stubBox(container);
+            container.scrollLeft = 0;
+            const a = bar('A').getX();
+            press(bar('A'), a);
+            moveTo(a + 30);
+            moveTo(495);
+            const before = bar('A').getX();
+            runFrames(5);
+            expect(container.scrollLeft).toBeGreaterThan(0);
+            expect(bar('A').getX()).toBeGreaterThan(before);
+
+            release(495);
+            const stopped = container.scrollLeft;
+            runFrames(5);
+            expect(container.scrollLeft).toBe(stopped);
+        });
+
+        test('no scrolling while the pointer is away from the edges', () => {
+            const { gantt, bar, press, moveTo } = mountChain();
+            const container = gantt.chart.$container;
+            stubBox(container);
+            const a = bar('A').getX();
+            press(bar('A'), a);
+            moveTo(a + 30);
+            runFrames(5);
+            expect(container.scrollLeft).toBe(0);
+        });
+    });
+
     test('a move shows the bar between snap points, the dependent snapped', () => {
         const { bar, snapX, day, press, moveTo } = mountChain();
         const [a, b] = [bar('A').getX(), bar('B').getX()];
