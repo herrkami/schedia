@@ -1097,6 +1097,27 @@ describe('Core gap drags', () => {
         expect(gapAt(core, beforeL, '2026-03-11T00:00Z')).toEqual(days(-1));
     });
 
+    test('gapAt moves the outer end with the pointer while the gap does not move the edge', () => {
+        const core = load([
+            { id: 'L', start: { earliest: '2026-03-10' }, effort: '1d' },
+            {
+                id: 'G',
+                start: { earliest: '2026-03-01' },
+                end: { latest: '1d before L.start' },
+                effort: '1d',
+            },
+        ]);
+        const beforeL = {
+            edge: 'end',
+            list: 'latest',
+            ref: { id: 'L', edge: 'start' },
+        };
+        // G ends 03-02; its gap bar spans 03-02 to 03-03.
+        expect(gapAt(core, beforeL, '2026-03-02T00:00Z')).toEqual(days(1));
+        expect(gapAt(core, beforeL, '2026-03-03T00:00Z')).toEqual(days(2));
+        expect(gapAt(core, beforeL, '2026-03-01T00:00Z')).toEqual(days(0));
+    });
+
     test('a gap in a TimeSet is measured and stepped in it', () => {
         // A ends Wed 03-04; G starts Thu 03-05.
         const core = load(

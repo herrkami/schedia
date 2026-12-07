@@ -267,7 +267,7 @@ export class Planner {
     /**
      * The gap of the anchor of `anchorKey` (a `gap` edit without its gap) for
      * a gap drag whose pointer, read as the limited edge, is at `instant`, in
-     * the gap's TimeSet or calendar time. When the anchor sets the edge, the
+     * the gap's TimeSet or calendar time. When the gap moves the edge, the
      * edge follows the pointer and the gap bar's outer end stays; otherwise
      * the edge stays and the outer end follows the pointer, so the gap bar
      * always grows the way the pointer goes. Negative past the edge;
@@ -284,7 +284,7 @@ export class Planner {
         const direction = limit?.side === 'after' ? -1 : 1;
         const outer = edge && shiftByGap(edge, limit, state, direction);
         if (!outer) return undefined;
-        const setsEdge = resolveAnchor(limit, state)?.equals(edge);
+        const setsEdge = this.#movesEdge(entry, anchorKey.edge, limit);
         const [inner, far] = setsEdge
             ? [instant, outer]
             : [edge, addNanoseconds(outer, nanosecondsBetween(edge, instant))];
@@ -296,6 +296,25 @@ export class Planner {
                 ? measureBetween(timeSet, far, inner)
                 : measureBetween(timeSet, inner, far),
         );
+    }
+
+    /**
+     * Whether a gap change of anchor `limit` moves the entry's `edge`: the
+     * anchor sets that edge, or the edge the placement counts from.
+     */
+    #movesEdge(entry, edge, limit) {
+        const anchorAt = resolveAnchor(limit, this.state);
+        if (!anchorAt) return false;
+        const scheduled =
+            edge === 'start' ? scheduledStart(entry) : scheduledEnd(entry);
+        if (anchorAt.equals(scheduled)) return true;
+        const forward = isScheduledForward(entry);
+        if (forward !== (edge === 'start')) return false;
+        const allowed = allowedEdgesOf(this.state, entry);
+        const countedFrom = forward
+            ? allowed?.earliestAllowedStart
+            : allowed?.latestAllowedEnd;
+        return Boolean(countedFrom?.instant.equals(anchorAt));
     }
 
     /** The entry of `anchorKey` and the anchor it names, undefined for none. */
