@@ -290,10 +290,46 @@
                     },
                     options: { snap_at: '1d' },
                 },
+                {
+                    id: 'feel',
+                    title: 'Drag feel',
+                    text: 'Drag a bar near a snap point and past its limit, release, and move a task that others depend on. Switch the feel off or on below; dragging near the left or right edge scrolls.',
+                    stateSpec: {
+                        entries: [
+                            {
+                                id: 'plan',
+                                name: 'Plan',
+                                start: { earliest: day(0) },
+                                effort: '2d',
+                            },
+                            {
+                                id: 'build',
+                                name: 'Build',
+                                start: { earliest: 'plan.end' },
+                                effort: '3d',
+                            },
+                            {
+                                id: 'ship',
+                                name: 'Ship',
+                                kind: 'milestone',
+                                start: { earliest: 'build.end' },
+                            },
+                        ],
+                    },
+                    options: { snap_at: '1d' },
+                    switches: true,
+                },
             ];
 
             const container = document.getElementById('sections');
-            for (const { id, title, text, stateSpec, options } of sections) {
+            for (const {
+                id,
+                title,
+                text,
+                stateSpec,
+                options,
+                switches,
+            } of sections) {
                 const section = document.createElement('section');
                 section.innerHTML = `<h2></h2><p></p><div class="chart" id="${id}"></div><ul class="problems"></ul>`;
                 section.querySelector('h2').textContent = title;
@@ -320,6 +356,28 @@
                 gantt.on('reject', ({ rejection }) =>
                     console.warn(rejection.message),
                 );
+                if (switches) {
+                    const controls = document.createElement('p');
+                    const checks = {
+                        drag_snap: (on) => (on ? 'magnetic' : 'step'),
+                        drag_rubber: Boolean,
+                        glide: Boolean,
+                    };
+                    for (const [name, toOption] of Object.entries(checks)) {
+                        const label = document.createElement('label');
+                        const box = document.createElement('input');
+                        box.type = 'checkbox';
+                        box.checked = true;
+                        box.addEventListener('change', () =>
+                            gantt.updateOptions({
+                                [name]: toOption(box.checked),
+                            }),
+                        );
+                        label.append(box, ` ${name} `);
+                        controls.append(label);
+                    }
+                    section.querySelector('.chart').before(controls);
+                }
             }
         </script>
     </body>
