@@ -714,7 +714,7 @@ describe('Core preview', () => {
         );
     });
 
-    test('an end time before the scheduled end under flag is refused as late', () => {
+    test('an end time before the scheduled end under flag makes the bar late, not refused', () => {
         const { core } = setup([A]);
         const earlier = core.preview({
             type: 'time',
@@ -722,7 +722,19 @@ describe('Core preview', () => {
             edge: 'end',
             instant: at('2026-03-03T00:00Z'),
         });
-        expect(earlier.refusal).not.toBeNull();
+        expect(earlier.refusal).toBeNull();
+        expect(earlier.entries.get('A').missedLatest).not.toBeNull();
+    });
+
+    test('a time that makes another entry late is refused under flag', () => {
+        const { core } = setup([A, { ...B, end: { latest: '2026-03-06' } }]);
+        const later = core.preview({
+            type: 'time',
+            id: 'A',
+            edge: 'start',
+            instant: at('2026-03-05T00:00Z'),
+        });
+        expect(later.refusal).not.toBeNull();
     });
 
     test('previews an edit with its dependents and leaves the state', () => {

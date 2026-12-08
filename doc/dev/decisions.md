@@ -839,7 +839,8 @@ Planner edit `{ type: 'gap', id, edge, list, ref, gap }` writes the gap of one a
 
 Planner edit `{ type: 'time', id, edge: 'start' | 'end' | 'both', instant }` writes a time limit, for Shift-drags on bar handles (project 3, phase 2). `start` writes into the first start's `earliest`, `end` into the last end's `latest`; the instant is snapped like a move.
 
-- The time that sets the edge (`allowedEdgesOf`, when it is an own time in that list) is replaced, in both lists of the edge, so an `at` lock stays `at`; otherwise the time is appended beside the other limits. Why: one time per gesture; a dependency that sets the edge keeps holding, and the drag stops where it holds.
+- The own time that counts in the written list (the latest in `earliest`, the earliest in `latest`) is replaced, in both lists of the edge, so an `at` lock stays `at`; without one, the time is appended beside the dependencies. Why: one time per gesture, and times that can never set the edge do not pile up; a dependency that sets the edge keeps holding, and the drag stops where it holds.
+- Under `'flag'` a `time` edit may make its own entry `late` (the span too short for the effort shows as late); lateness of other entries still stops the drag.
 - A milestone writes its one time on the edge it is scheduled from, whatever `edge` says. Groups are `invalid-edit` (they change only through dependencies).
 - A placement counted from a written edge (`+` from the start, `-` from the end; any for `both`) is cleared. Why: the edge lands where it was dropped, not a placement away from it.
 - `both` writes the start time and an end time one total effort of available time later, and keeps the effort (user, 2026-12-08).

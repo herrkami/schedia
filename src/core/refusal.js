@@ -132,15 +132,22 @@ export const rejectionRefusal = ({ rejection }) =>
  * `late` or `conflict` (not among `kept`, from `keptProblems`), else the
  * dragged edge landing elsewhere than asked; null for none. A `time` edit
  * asks for the edges it writes, but not for the end of a task scheduled
- * forward under `effortFit` `'flag'`, whose bar stays.
+ * forward under `effortFit` `'flag'`, whose bar stays; under `'flag'` its
+ * own entry may become late, since the effort stays and the miss is shown.
  * @returns {{ cause: { instant: Temporal.Instant | null, limit: object | null } } | null}
  */
 export function refusalOf(state, edit, problems, kept, effortFit = 'flag') {
     const entry = state.entry(edit.id);
+    const flagsOwnLateness = edit.type === 'time' && effortFit === 'flag';
     const added = problems.find(
         (problem) =>
             (problem.code === 'late' || problem.code === 'conflict') &&
-            !isKept(problem, kept),
+            !isKept(problem, kept) &&
+            !(
+                flagsOwnLateness &&
+                problem.code === 'late' &&
+                problem.ids[0] === edit.id
+            ),
     );
     if (added) {
         const limit = newProblemLimit(added, entry);

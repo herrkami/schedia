@@ -1459,6 +1459,23 @@ describe('Planner time edit', () => {
         });
     });
 
+    test('start beside a dependency that sets it replaces the own time there', () => {
+        const { state, planner } = setup([
+            A,
+            {
+                id: 'B',
+                start: { earliest: ['2026-03-01', 'A.end'] },
+                effort: '1d',
+            },
+        ]);
+        expect(planner.apply(time('B', 'start', '2026-03-10')).granted).toBe(
+            true,
+        );
+        expect(formatted(state, 'B').start).toEqual({
+            earliest: ['2026-03-10', 'A.end'],
+        });
+    });
+
     test('end on a forward task writes end.latest and keeps the bar under flag', () => {
         const { state, planner } = setup();
         expect(planner.apply(time('A', 'end', '2026-03-09')).granted).toBe(

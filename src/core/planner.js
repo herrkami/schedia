@@ -722,19 +722,21 @@ export class Planner {
         }
         const forward = isScheduledForward(entry);
         if (entry.kind === 'milestone') edge = forward ? 'start' : 'end';
-        const allowed = allowedEdgesOf(this.state, entry);
+        // The own time in the written list that counts: the latest in
+        // `earliest`, the earliest in `latest`; the others never set the edge.
         const ownTime = (side) => {
-            const [list, limit] =
+            const times =
                 side === 'start'
-                    ? [
-                          entry.planned[0].start.earliest,
-                          allowed?.earliestAllowedStart?.limit,
-                      ]
-                    : [
-                          entry.planned.at(-1).end.latest,
-                          allowed?.latestAllowedEnd?.limit,
-                      ];
-            return isFixed(limit) && list.includes(limit) ? limit : undefined;
+                    ? entry.planned[0].start.earliest.filter(isFixed)
+                    : entry.planned.at(-1).end.latest.filter(isFixed);
+            const sign = side === 'start' ? 1 : -1;
+            return times.reduce(
+                (best, time) =>
+                    !best || sign * Temporal.Instant.compare(time, best) > 0
+                        ? time
+                        : best,
+                undefined,
+            );
         };
         let written = entry;
         if (edge !== 'end')
