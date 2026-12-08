@@ -231,7 +231,6 @@ const DEFAULT_OPTIONS = {
     glide: true, // no effect with drag_snap 'step'
     scrollbars: false,
     snap_at: null,
-    bounds: null, // null = infinite scrolling; use { min: '-2d', max: '+5d' } for relative bounds
     highlights: [], // [{ timeSet: id, color, label? }]
     language: 'en',
     lines: 'both',

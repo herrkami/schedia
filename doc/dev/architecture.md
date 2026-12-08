@@ -116,13 +116,12 @@ Rejections are `{ code, message, ids }`; `reject` events carry `{ edit, rejectio
 
 - SVG layers, bottom to top: `grid`, `arrow`, `progress`, `bar`.
 - `refresh(changed)` moves the bars of the changed entries after a core `change`; `render()` rebuilds everything.
-- Date limits (`options.bounds` → `dateLimits.minDate/maxDate`): absolute (`'2024-01-01'`) or relative to the entry extent (`'-2d'` before the earliest start, `'+5d'` after the latest end). `null` means no limits. Today they only clamp which grid elements are drawn, not how far the user can scroll.
 - Scroll upkeep, called by `input/`: `updateBuffer` (grid element lifecycle), `updateCurrentMajorLabel`, `updateAdjust` (shows the adjust button and sets `adjustTargetPx`), `moveLabels`.
 
 #### Viewport: coordinate authority
 
 - `dateToX(instant)`, `xToDate(px)`.
-- Coordinates: `anchorDate` (earliest scheduled start, floored to the step unit) maps to `svgCenterPx` (at least 10 000). `fitRange` sizes the SVG at render so the extent, now and the bounds lie at least a container width inside it, at least 10 000 px per side; native scrolling stays untouched.
+- Coordinates: `anchorDate` (earliest scheduled start, floored to the step unit) maps to `svgCenterPx` (at least 10 000). `fitRange` sizes the SVG at render so the extent and now lie at least a container width inside it, at least 10 000 px per side; native scrolling stays untouched.
 - Scale: `msPerPixel` from column width and step (`setScale`).
 - Buffer policy: the pixel range `[scrollLeft − margin, scrollLeft + clientWidth + margin]` (margin = 2 × clientWidth) that should hold grid elements; `needsBufferUpdate` triggers when less than half a viewport of margin remains.
 

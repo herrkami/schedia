@@ -543,15 +543,6 @@ export default class Grid {
 
         const now = this.core.now();
 
-        // Check against date limits if they exist
-        const { minDate, maxDate } = this.chart.dateLimits;
-        if (minDate && Temporal.Instant.compare(now, minDate) < 0) {
-            return;
-        }
-        if (maxDate && Temporal.Instant.compare(now, maxDate) > 0) {
-            return;
-        }
-
         const left = this.chart.viewport.dateToX(now);
 
         // Highlight the closest grid date label if it's in the DOM
@@ -593,15 +584,6 @@ export default class Grid {
         const chart = this.chart;
         const { timeZone } = chart;
         const now = this.core.now();
-
-        // Check against date limits if they exist
-        const { minDate, maxDate } = this.chart.dateLimits;
-        if (minDate && Temporal.Instant.compare(now, minDate) < 0) {
-            return null;
-        }
-        if (maxDate && Temporal.Instant.compare(now, maxDate) > 0) {
-            return null;
-        }
 
         const dateFormat =
             this.viewMode.date_format || chart.options.date_format;

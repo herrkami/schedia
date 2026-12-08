@@ -394,7 +394,6 @@ export default class Gantt {
             columnWidth: this.config.step.column_width,
             stepInterval: this.config.step.interval,
             stepUnit: this.config.step.unit,
-            bounds: this.options.bounds,
             viewMode: this.config.view_mode,
         });
 

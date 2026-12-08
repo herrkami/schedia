@@ -3,8 +3,6 @@ import {
     parseInstant,
     ensureInstant,
     floor,
-    isRelativeOffset,
-    applyRelativeOffset,
     Temporal,
 } from '../time/temporal_utils';
 import Arrows from './arrows';
@@ -21,9 +19,8 @@ const NO_LAYOUT_MARGIN_PX = 1000;
  *
  * Owns:
  * - All visual components and rendering orchestration (SVG, layers, visual managers)
- * - dateLimits: { minDate?, maxDate? } - drawn range; also widen the scroll range
  * - Viewport: coordinate calculator; the Chart sizes its scroll range to the
- *   extent, now and the date limits
+ *   extent and now
  *
  * The Chart decides what to render and manages scroll behavior.
  * The Viewport only handles coordinate conversion.
@@ -63,10 +60,6 @@ export default class Chart {
         this.bars = null;
         this.arrows = null;
         this.popup = null;
-
-        // Date limits configuration - scroll limits
-        this.dateLimitsConfig = null; // Raw config (may contain relative offsets)
-        this.dateLimits = { minDate: undefined, maxDate: undefined }; // Resolved absolute limits
 
         // Major label elements for scroll tracking
         this.majorLabels = [];
@@ -149,7 +142,6 @@ export default class Chart {
      * @param {number} options.columnWidth - Column width in pixels
      * @param {number} options.stepInterval - Step interval value
      * @param {string} options.stepUnit - Step unit (day, hour, etc.)
-     * @param {Object} [options.bounds] - Bounds config {min, max} or null for infinite
      * @param {Object} options.viewMode - View mode configuration
      */
     setup(options) {
@@ -166,13 +158,7 @@ export default class Chart {
             options.columnWidth + 'px',
         );
 
-        // Configure date limits
-        this.configureDateLimits(options.bounds);
-
         const extent = this.extentOrNow();
-        if (this.hasRelativeDateLimits()) {
-            this.resolveDateLimits(extent.start, extent.end);
-        }
 
         // Maps the earliest entry's date to pixel svgCenterPx.
         const anchorDate = floor(
@@ -207,13 +193,10 @@ export default class Chart {
         return this.core.extent() ?? { start: now, end: now };
     }
 
-    /** Earliest and latest of the extent, now and the date limits. */
+    /** Earliest and latest of the extent and now. */
     scrollRangeEnds() {
         const { start, end } = this.extentOrNow();
-        const { minDate, maxDate } = this.dateLimits;
-        const instants = [start, end, this.core.now(), minDate, maxDate].filter(
-            Boolean,
-        );
+        const instants = [start, end, this.core.now()];
         const compare = Temporal.Instant.compare;
         return {
             start: instants.reduce((a, b) => (compare(a, b) <= 0 ? a : b)),
@@ -281,105 +264,6 @@ export default class Chart {
         if (this.grid) {
             this.grid.setViewMode(viewMode);
         }
-    }
-
-    // =========================================================================
-    // DATE LIMITS MANAGEMENT
-    // =========================================================================
-
-    /**
-     * Configure date limits from options
-     * @param {Object|null} limitsConfig - Limits configuration or null for infinite
-     */
-    configureDateLimits(limitsConfig) {
-        this.dateLimitsConfig = limitsConfig || null;
-        this.dateLimits = { minDate: undefined, maxDate: undefined };
-        this._initializeDateLimits();
-    }
-
-    /**
-     * Initialize date limits from config, resolving absolute limits immediately
-     * @private
-     */
-    _initializeDateLimits() {
-        if (!this.dateLimitsConfig) {
-            // null/undefined = infinite scrolling
-            this.dateLimits = { minDate: undefined, maxDate: undefined };
-            return;
-        }
-
-        // Resolve absolute limits now; relative limits will be resolved later
-        if (this.dateLimitsConfig.min !== undefined) {
-            if (!this._isRelativeDateLimit(this.dateLimitsConfig.min)) {
-                this.dateLimits.minDate = ensureInstant(
-                    this.dateLimitsConfig.min,
-                    this.timeZone,
-                );
-            }
-        }
-        if (this.dateLimitsConfig.max !== undefined) {
-            if (!this._isRelativeDateLimit(this.dateLimitsConfig.max)) {
-                this.dateLimits.maxDate = ensureInstant(
-                    this.dateLimitsConfig.max,
-                    this.timeZone,
-                );
-            }
-        }
-    }
-
-    /**
-     * Check if a limit value is relative
-     * @private
-     */
-    _isRelativeDateLimit(value) {
-        return typeof value === 'string' && isRelativeOffset(value);
-    }
-
-    /**
-     * Check if date limits have any relative components
-     * @returns {boolean}
-     */
-    hasRelativeDateLimits() {
-        if (!this.dateLimitsConfig) return false;
-        return (
-            this._isRelativeDateLimit(this.dateLimitsConfig.min) ||
-            this._isRelativeDateLimit(this.dateLimitsConfig.max)
-        );
-    }
-
-    /**
-     * Resolve relative date limits from the entries' extent
-     * @param {Temporal.Instant} extentStart
-     * @param {Temporal.Instant} extentEnd
-     */
-    resolveDateLimits(extentStart, extentEnd) {
-        if (!this.dateLimitsConfig) return;
-
-        if (this._isRelativeDateLimit(this.dateLimitsConfig.min)) {
-            this.dateLimits.minDate = applyRelativeOffset(
-                this.dateLimitsConfig.min,
-                extentStart,
-                this.timeZone,
-            );
-        }
-        if (this._isRelativeDateLimit(this.dateLimitsConfig.max)) {
-            this.dateLimits.maxDate = applyRelativeOffset(
-                this.dateLimitsConfig.max,
-                extentEnd,
-                this.timeZone,
-            );
-        }
-    }
-
-    /**
-     * Check if date limits are not set (allow unlimited scrolling)
-     * @returns {boolean}
-     */
-    hasNoDateLimits() {
-        return (
-            this.dateLimitsConfig === null ||
-            this.dateLimitsConfig === undefined
-        );
     }
 
     // =========================================================================
@@ -451,16 +335,8 @@ export default class Chart {
 
         // Buffer-managed elements
         this.viewport.initBuffer(this.$container);
-        let { startDate, endDate } = this.viewport.getBufferDateRange();
+        const { startDate, endDate } = this.viewport.getBufferDateRange();
 
-        // Clamp to date limits
-        const { minDate, maxDate } = this.dateLimits;
-        if (minDate && Temporal.Instant.compare(startDate, minDate) < 0) {
-            startDate = minDate;
-        }
-        if (maxDate && Temporal.Instant.compare(endDate, maxDate) > 0) {
-            endDate = maxDate;
-        }
 
         this.grid.renderRange(startDate, endDate);
 
@@ -477,15 +353,13 @@ export default class Chart {
      * @param {string|Temporal.Instant} date - Date to scroll to
      */
     scrollToDate(date) {
-        if (this.hasNoDateLimits() && (!date || date === 'start')) {
+        if (!date || date === 'start') {
             const { minBarStartPx } = this.bars.getExtentsPx();
             this.$container.scrollLeft = minBarStartPx;
             return;
         }
 
-        if (!date || date === 'start') {
-            date = this.extentOrNow().start;
-        } else if (date === 'end') {
+        if (date === 'end') {
             date = this.extentOrNow().end;
         } else if (date === 'today') {
             return this.scrollToNow();
@@ -616,17 +490,9 @@ export default class Chart {
         const viewport = this.viewport;
 
         // Remove elements outside the new buffer
-        let newStartDate = viewport.xToDate(newRange.startPx);
-        let newEndDate = viewport.xToDate(newRange.endPx);
+        const newStartDate = viewport.xToDate(newRange.startPx);
+        const newEndDate = viewport.xToDate(newRange.endPx);
 
-        // Clamp to date limits - don't render beyond bounds
-        const { minDate, maxDate } = this.dateLimits;
-        if (minDate && Temporal.Instant.compare(newStartDate, minDate) < 0) {
-            newStartDate = minDate;
-        }
-        if (maxDate && Temporal.Instant.compare(newEndDate, maxDate) > 0) {
-            newEndDate = maxDate;
-        }
 
         this.grid.removeElementsOutsideDates(newStartDate, newEndDate);
 

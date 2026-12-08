@@ -653,34 +653,5 @@ export function formatDatetime(instant, options) {
     }
 }
 
-/**
- * Check if a string represents a relative time offset (starts with '+' or '-')
- * @param {string} str - Time string like '-2d', '+5d', or '2024-01-01'
- * @returns {boolean}
- */
-export function isRelativeOffset(str) {
-    if (typeof str !== 'string') return false;
-    return str.startsWith('+') || str.startsWith('-');
-}
-
-/**
- * Apply a relative offset to a reference instant, or parse as absolute
- * @param {string} offsetOrAbsolute - Relative offset like '-2d', '+5d', or absolute date '2024-01-01'
- * @param {Temporal.Instant} reference - Reference instant (used only if offsetOrAbsolute is relative)
- * @param {string} timeZone
- * @returns {Temporal.Instant}
- */
-export function applyRelativeOffset(offsetOrAbsolute, reference, timeZone) {
-    if (!isRelativeOffset(offsetOrAbsolute)) {
-        return ensureInstant(offsetOrAbsolute, timeZone);
-    }
-
-    const sign = offsetOrAbsolute.startsWith('-') ? -1 : 1;
-    const durationStr = offsetOrAbsolute.slice(1); // Remove leading +/-
-    const { value, unit } = parseDurationString(durationStr);
-
-    return add(reference, sign * value, unit, timeZone);
-}
-
 // Export Temporal for direct access if needed
 export { Temporal };

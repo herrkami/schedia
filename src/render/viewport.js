@@ -12,7 +12,7 @@ import { Temporal, add } from '../time/temporal_utils';
  *   - bufferStartPx / bufferEndPx: the pixel range that should currently have DOM elements
  *   - bufferMarginPx: pixel margin on each side of the visible area
  *
- * Chart owns rendering policy (what range to render, scroll bounds).
+ * Chart owns rendering policy (what range to render, scroll range).
  * Viewport owns coordinate conversion and buffer range decisions.
  * Grid is a consumer — it creates/removes elements on command.
  */
