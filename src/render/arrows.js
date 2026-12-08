@@ -85,6 +85,11 @@ export default class Arrows {
         for (const arrow of edgeArrows) arrow.update();
     }
 
+    /** The edge arrow whose offset handle is `handle`, if any. */
+    withHandle(handle) {
+        return this._arrows.find((arrow) => arrow.$handle === handle) ?? null;
+    }
+
     add(layer, arrow) {
         layer.appendChild(arrow.element);
         if (arrow.parts) layer.appendChild(arrow.parts);
@@ -103,6 +108,10 @@ export default class Arrows {
      * Clear all arrows
      */
     clear() {
+        for (const arrow of this._arrows) {
+            arrow.element.remove();
+            arrow.parts?.remove();
+        }
         this._arrows = [];
     }
 }

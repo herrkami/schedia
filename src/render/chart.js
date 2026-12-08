@@ -297,9 +297,13 @@ export default class Chart {
         this.$adjust.innerHTML = '&larr;';
     }
 
-    /** Moves the bars of changed entries to their current schedule. */
+    /**
+     * Moves the bars of changed entries to their current schedule and
+     * redraws the arrows, whose dependencies and offsets may have changed.
+     */
     refresh(ids) {
         this.bars?.refresh(ids);
+        if (this.layers?.arrow) this.arrows.render(this.layers.arrow);
     }
 
     /**
