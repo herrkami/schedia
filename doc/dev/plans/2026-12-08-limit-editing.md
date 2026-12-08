@@ -1,12 +1,10 @@
 # Limit Editing Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Edit limits in the chart: mod-drag bar handles to write times, arrow terminals to wire dependencies and change offsets, with per-chart `effort_fit` and `conflicts` options.
 
-**Architecture:** Five gestures built one at a time, end to end (spec, approach B). Each phase adds its Planner edit (test-first, `src/core/planner.js`), its facade parsing (`src/gantt.js`) and its input/render code; the user checks the demo at the checkpoint ending each phase, and later phases are refined with what the checkpoint taught before they start.
+**Architecture:** Phases 1–2 (done) were built end to end. The rest goes by layer: phase 3 makes all remaining core edits and options, test-first, with no render or input work besides deleting what they remove; phase 4 then builds the drawing and the gestures once, for offsets, wiring and dropped dependencies together. Executed inline.
 
-Terms of this plan: five **phases**, each ending in a **checkpoint** where the user checks the work; a phase holds **tasks**, a task holds **steps**.
+Terms of this plan: four **phases**, each ending in a **checkpoint** where the user checks the work; a phase holds **tasks**, a task holds **steps**.
 
 **Tech Stack:** vanilla ES modules, SVG, Temporal (`temporal-polyfill`), Vitest, `pnpm look`.
 
@@ -171,166 +169,58 @@ Assertions as in the comments, via `formatEntry(state.entry(id), 'UTC')`.
 
 ---
 
-## Phase 3: Offsets on arrows
+## Phase 3: Core
 
-### Task 6: the `offset` edit with sides; drop `move_writes`
+Test-first in `test/core/` and `test/gantt.test.js`. The demo may lag behind until phase 4; no stopgaps in render or input.
 
-**Files:**
+### Task 6: key dependencies by side; flip the side past zero offset; drop `move_writes`
 
-- Modify: `src/core/planner.js`, `src/core/limits.js`, `src/core/core.js`, `src/gantt.js`, `src/render/view_modes.js`
-- Test: `test/core/planner.test.js`, `test/core/limits.test.js`, `test/core/core.test.js`, `test/gantt.test.js`
+- Dependency key `{ id, edge, list, ref: { id, edge }, side }`; `findDependency` matches `side`.
+- Edit `{ type: 'offset', …key, offset }`, `offset` signed: a negative value flips `side` and stores the absolute value, keeping `offsetIn`. `Planner#offsetAt(key, instant)` returns the signed offset.
+- Delete `move_writes` everywhere (`setMoveWrites`, `#writeOffset`, `limitedEdgeAt`, facade option, demo switch), and the drag on offset bars with its handles. The offset bars stay drawn until task 9.
+- Tests: flip at zero, `side` picks one of two dependencies to the same edge, flip keeps the TimeSet, `offsetAt` negative past the edge. Delete the `move_writes` tests.
+- decisions.md: "### Offsets flip their side"; mark "`move_writes: 'gap'`" superseded.
+- Commit `feat: flip an offset's side past zero`.
 
-**Interfaces:**
+### Task 7: `depend`, `undepend`, `rewire`
 
-- Produces: dependency key `{ id, edge, list, ref: { id, edge }, side }`; `findDependency(entry, key)` matches `side`; edit `{ type: 'offset', …key, offset }` with a signed `offset`: negative flips `side` and stores its absolute value; `Planner#offsetAt(key, instant)` returns the signed offset (no longer refused below zero). Removed: `Planner#setMoveWrites`, `moveWrites`, `#writeOffset`, `limitedEdgeAt`, `Core#setMoveWrites`, option `move_writes`.
+- `dependencyTypeFor(tail, head)` in limits.js, `{ edge, instant }` each → `{ list, side }`: end→start is earliest after, start→end latest before, same edges go by position.
+- Edits `depend { id, edge, ref }` (offset 0), `undepend { …key }`, `rewire { …key, to: { head, tail } }` (atomic; list and side derived again; offset and `offsetIn` kept). Reuse `#write` for `cycle` and `unknown-ref`; self-dependency is `invalid-edit`.
+- Tests: the type rules; depend grants and writes; cycle; self; undepend removes only the keyed side; rewire keeps `1d` in office; a start→start rewire across the position flips earliest to latest.
+- decisions.md "### Wiring edits". Commit `feat: add depend, undepend and rewire edits`.
 
-- [ ] **Step 1: Write the failing tests**
+### Task 8: the `conflicts` option
 
-```js
-describe('Planner offset edit', () => {
-    test('a negative offset flips after to before', () => {
-        // B.start earliest { after: 'A.end', offset: '1d' }; offset -2d
-        // → { before: 'A.end', offset: '2d' }
-    });
-    test('the side names one of two dependencies to the same edge', () => {
-        // B.start earliest ['1d after A.end', '1d before A.end']; key side 'before', offset 3d
-        // → ['1d after A.end', '3d before A.end']
-    });
-    test('a flip keeps the TimeSet', () => {
-        // offset { duration: '1d', in: 'office' } after → -1d → before, in office
-    });
-    test('offsetAt is negative past the edge', () => {});
-});
-```
+- `Core#setConflicts(mode)`: `'resolve'` (default) or `'flag'`; facade option `conflicts`.
+- Under `'flag'`, own times win: a dependency that empties the window joins `droppedLimits` (`windows.js`) and gives problem `dropped-dependency { ids, limit, edge }`. An edge without own times still follows its dependencies. `refusalOf` refuses a new `dropped-dependency` like a new `late`.
+- Tests: `B.start at day 2` plus `A.end → B.start`, A ends day 5: resolve moves B and marks it late; flag keeps B and drops the dependency; an edge with only the dependency follows it in both modes; a drag that adds a dropped dependency is refused.
+- decisions.md "### Conflict policy flag"; update "Conflict policy A" and issues.md. Commit `feat: add the conflicts option`.
 
-Delete `describe("with move_writes 'offset'")` and the `move_writes` facade tests.
-
-- [ ] **Step 2:** Run — Expected: FAIL.
-- [ ] **Step 3:** Implement; decisions.md: "### Offsets flip their side" and mark "`move_writes: 'gap'`" superseded (why: a Shift-drag on the bar writes times, offsets belong to arrows).
-- [ ] **Step 4:** Run `pnpm vitest run test/core test/gantt.test.js` — Expected: PASS. Commit `feat: flip an offset's side past zero`.
-
-### Task 7: mockups of offsets on arrows and terminals
-
-- [ ] **Step 1:** Draw 2–3 variants as static SVG in one HTML page (outward offset, inward offset, zero offset, two arrows into one edge, terminal on hover), publish as a private artifact, and ask the user to pick. Record the pick in the spec's Drawing section.
-
-### Task 8: draw offsets on arrows; terminals; Shift-drag changes the offset
-
-**Files:**
-
-- Modify: `src/render/arrow.js` (`EdgeArrow`), `src/render/arrows.js`, `src/render/offsets.js` (geometry for the arrow's offset section, inward and outward), `src/render/bar.js` (remove offset bars and handles), `src/render/slack.js` (lines start at the bar's edge), `src/input/drag.js`, `src/styles/gantt.css`, `tools/look.mjs` (drop the offset-bar checks, add "terminal covers a handle"), `doc/dev/architecture.md`
-
-**Interfaces:**
-
-- Consumes: Task 6's key and edit; the picked mockup.
-- Produces: `.terminal` elements with `data-id`, `data-edge`, `data-list`, `data-ref`, `data-side`, `data-end` (`'head' | 'tail'`); drag type `'offset'` starts from a head terminal with Shift.
-
-- [ ] **Step 1:** Implement the picked look; remove offset bars, their handles and `--g-offset-opacity`.
-- [ ] **Step 2:** Shift-press on a head terminal starts the offset drag (the former gap-drag path, key with `side`).
-- [ ] **Step 3:** Run `pnpm test`, `pnpm look --drags --chart slack --chart entries` — Expected: no new findings. Look at the screenshots.
-- [ ] **Step 4:** Commit `feat: draw offsets on their arrows`.
-
-**Checkpoint after phase 3:** user checks the look and the offset drag, outward and inward.
+`pnpm test:all`, lint, prettier-check at the end of the phase.
 
 ---
 
-## Phase 4: Wiring
+## Phase 4: Drawing and gestures
 
-### Task 9: `depend`, `undepend`, `rewire` and the dependency type
+### Task 9: mockup
 
-**Files:**
+One private artifact page of static SVG variants: outward, inward and zero offsets, two arrows into one edge, a dropped (red) dependency, terminals on hover, a wiring drag with its rubber-band arrow. Also time handles: at the slack line's end and at the edge. The user picks; the pick goes into the spec's Drawing section.
 
-- Modify: `src/core/limits.js`, `src/core/planner.js`, `src/core/core.js`, `src/gantt.js`
-- Test: `test/core/limits.test.js`, `test/core/planner.test.js`
+### Task 10: draw it
 
-**Interfaces:**
+- Offsets as sections of their arrows, labelled; remove offset bars, `--g-offset-opacity`, the offset-bar checks in `tools/look.mjs`; slack lines start at the bar's edge.
+- Dropped dependencies red (`--g-dropped-dependency-color`), with the problem as hover text.
+- Time handles (spec, "Time handles"): with the limit modifier held, at the slack line's end, or at the edge without slack.
+- Terminals: `.terminal` with `data-id`, `data-edge`, `data-list`, `data-ref`, `data-side`, `data-end` (`'head' | 'tail'`) on arrow ends, and on hover at every bar edge. `look.mjs` checks "terminal covers a handle".
 
-- Produces: `dependencyTypeFor(tail, head)` in limits.js, `tail` / `head` `{ edge: 'start' | 'end', instant }` → `{ list, side }`; edits `{ type: 'depend', id, edge, ref: { id, edge } }` (list and side from `dependencyTypeFor`, offset 0), `{ type: 'undepend', …key }`, `{ type: 'rewire', …key, to: { head: { id, edge }, tail: { id, edge } } }` (atomic, list and side derived again, offset and `offsetIn` kept).
+### Task 11: terminal drags
 
-- [ ] **Step 1: Write the failing tests**
+- Track the limit modifier on hover; mod-drag on a time handle: `time` drag.
+- Shift-press on a head terminal: `offset` drag.
+- Plain press on an arrow terminal: `rewire`; dropped on empty space: `undepend`.
+- Press on an edge terminal: `depend`.
+- While wiring: a rubber-band arrow typed by `dependencyTypeFor` for the hovered target, the target highlighted, `core.preview` of the edit.
+- Demo (`conflicts` toggle on the slack chart), README, architecture.md.
+- `pnpm test:all`, lint, prettier-check, build, `pnpm look --drags --chart slack --chart entries`; look at the screenshots. Commit per task 10 and 11.
 
-```js
-test('end to start is earliest after', () => {
-    expect(
-        dependencyTypeFor(
-            { edge: 'end', instant: d5 },
-            { edge: 'start', instant: d2 },
-        ),
-    ).toEqual({ list: 'earliest', side: 'after' });
-});
-test('start to end is latest before', () => {
-    /* any instants → { latest, before } */
-});
-test('start to start goes by position', () => {
-    // head later → { earliest, after }; head earlier → { latest, before }
-});
-// planner: depend B.start ← A.end grants and writes start.earliest 'A.end';
-// depend that closes an earliest cycle → 'cycle'; self depend → invalid-edit;
-// undepend removes only the keyed dependency (two sides to the same edge);
-// rewire to another head moves the dependency and keeps '1d' in office;
-// rewire start→start that changes position flips earliest to latest.
-```
-
-- [ ] **Step 2:** Run — Expected: FAIL. **Step 3:** Implement (reuse `#write` for the cycle and unknown-ref checks). **Step 4:** Run `pnpm vitest run test/core` — PASS. decisions.md "### Wiring edits". Commit `feat: add depend, undepend and rewire edits`.
-
-### Task 10: drag terminals to create, rewire and delete
-
-**Files:**
-
-- Modify: `src/input/drag.js`, `src/input/pointer.js`, `src/render/arrows.js`, `src/render/bars.js`, `src/styles/gantt.css`, `index.html`, `README.md`, `doc/dev/architecture.md`
-
-**Interfaces:**
-
-- Consumes: Task 9's edits and `dependencyTypeFor`; `.terminal` from Task 8.
-- Produces: edge terminals on hover at every bar edge (a milestone's one); drag types `'depend'` (from an edge terminal), `'rewire'` (plain press on a head or tail terminal).
-
-- [ ] **Step 1:** While dragging: a rubber-band arrow from the grabbed terminal to the pointer, drawn with the type `dependencyTypeFor` gives for the hovered target; the target terminal highlighted; `core.preview` of the edit for the hovered target. Drop on a terminal requests the edit; drop on empty space requests `undepend` (rewire) or nothing (depend).
-- [ ] **Step 2:** Run `pnpm test`, `pnpm look --drags --chart slack --chart entries`. Look at the screenshots.
-- [ ] **Step 3:** Commit `feat: wire dependencies by dragging terminals`.
-
-**Checkpoint after phase 4:** user wires, rewires and deletes arrows in the demo.
-
----
-
-## Phase 5: The `conflicts` option
-
-### Task 11: `conflicts: 'flag'` in the Scheduler
-
-**Files:**
-
-- Modify: `src/core/windows.js`, `src/core/scheduler.js`, `src/core/state.js` or `src/core/core.js` (where the option lives, see Step 3), `src/core/derived.js`
-- Test: `test/core/windows.test.js`, `test/core/scheduler.test.js`
-
-**Interfaces:**
-
-- Produces: `Core#setConflicts(mode)` (`'flag'`, any other value `'resolve'`); problem `{ code: 'dropped-dependency', message, ids, limit, edge }` for each dependency that gave way; `droppedLimits` (already returned by `windows`) exposed per entry so render can draw those arrows red.
-
-- [ ] **Step 1: Write the failing tests**
-
-```js
-// B.start { at: day 2 }, A ends day 5, B.start earliest also 'A.end'
-test('resolve moves B after A and marks it late', () => {
-    /* today's result */
-});
-test('flag keeps B at its own time and drops the dependency', () => {
-    // B scheduled from day 2; problem dropped-dependency naming A.end; no late on B
-});
-test('flag still follows dependencies on an edge without own times', () => {
-    // C.start earliest 'A.end' only → C after A in both modes
-});
-```
-
-- [ ] **Step 2:** Run — Expected: FAIL.
-- [ ] **Step 3:** Find where an earliest dependency against an own `latest`/`at` time empties the window (`windows.js`, `latestPass` / conflict cycles, or the window bounds); under `'flag'` add those dependencies to `droppedLimits` instead of the cycle's `latest` dependencies, and rerun the pass as the existing loop does. Keep the mode on `State` if `schedule(state)` needs it (it is called without options), else pass it. Record the finding and the choice in decisions.md "### Conflict policy flag" and update "Conflict policy A" and issues.md (the open issue is resolved).
-- [ ] **Step 4:** Run `pnpm test:all` — PASS. Commit `feat: add the conflicts option`.
-
-### Task 12: option, red arrows, demo
-
-**Files:**
-
-- Modify: `src/gantt.js`, `src/render/view_modes.js`, `src/render/arrow.js`, `src/styles/gantt.css`, `src/styles/theme.css` (`--g-dropped-dependency-color`), `index.html` (a chart or a toggle showing both modes), `README.md`, `doc/dev/architecture.md`
-
-- [ ] **Step 1:** Facade option `conflicts`; arrows of dropped dependencies get class `dropped` and the hover text of the problem.
-- [ ] **Step 2:** Run `pnpm test:all`, `pnpm lint`, `pnpm prettier-check`, `pnpm build`, `pnpm look --drags`. Look at the screenshots.
-- [ ] **Step 3:** Commit `feat: draw dependencies that give way under conflicts flag`.
-
-**Checkpoint after phase 5:** user checks both modes. Then: roadmap step 8 marked done, the spec and this plan moved to `doc/dev/archive/`, branch finished with superpowers:finishing-a-development-branch.
+**Checkpoint:** the user checks offsets, wiring and both `conflicts` modes in the demo. Then roadmap step 8 done, spec and plan to `doc/dev/archive/`.

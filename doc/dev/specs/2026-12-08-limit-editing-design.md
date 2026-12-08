@@ -17,6 +17,7 @@ Goals: every limit of the first start and the last end of an entry can be writte
     3. Offsets drawn on their arrows; mod-drag on an arrow terminal changes the offset (side flip past zero); gap handles and `move_writes` removed.
     4. Plain drag on an arrow terminal creates, rewires and deletes dependencies.
     5. The `conflicts` option.
+- **After phase 2: B, then A (user, 2026-12-08).** With two ways to resize and the offset bars on top, the demo became hard to judge between phases. The remaining core edits (offset sides, wiring, `conflicts`) come first, then the drawing and the gestures in one pass, so terminals and arrows are designed once.
 
 ## Terms
 
@@ -30,11 +31,21 @@ Goals: every limit of the first start and the last end of an entry can be writte
 
 | Handle                             | Plain drag                                 | With the limit modifier          |
 | ---------------------------------- | ------------------------------------------ | -------------------------------- |
-| Bar handle (start, end, whole bar) | as today: placement, effort                | writes a time limit              |
+| Bar handle (start, end, whole bar) | as today: placement, effort                | writes a time limit (see below)  |
 | Arrow terminal                     | rewires, deletes or creates the dependency | changes that dependency's offset |
 | Progress handle                    | as today                                   | as without                       |
 
 Gap handles and `move_writes` (option, Planner mode, `Core#setMoveWrites`) are removed.
+
+### Time handles (phase 4, user, 2026-12-08)
+
+After phase 2, plain and mod-drag on the same bar handle read as two ways to resize. In phase 4, while the limit modifier is held, the handle that writes a time sits where the limit is drawn:
+
+- With slack on that side: at the end of the slack line; dragging moves that end.
+- Without slack: at the bar's edge; dragging outward pulls a slack line out of it.
+- Slack lines keep showing the entry's actual slack, not the slack its own times would leave. Where a dependency or a neighbour sets the bound rather than an own time, the dependency handles of this phase should show the difference; revisit at the checkpoint.
+- Input tracks the modifier while hovering (today it is read at the press).
+- Idea for later (user): holding the modifier switches the whole chart to a limit view that shows what it edits and hides the plain-drag handles.
 
 ### Mod-drag on a bar handle: write a time limit
 
