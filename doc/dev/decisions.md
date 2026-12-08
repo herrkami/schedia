@@ -835,6 +835,17 @@ Planner edit `{ type: 'gap', id, edge, list, ref, gap }` writes the gap of one a
 - A negative gap is `invalid-edit` with the anchor as `limit` and the anchor at gap zero as `instant` (null when it does not resolve), unlike a move, which is `outside-slack`. Why: the gap is asked for directly, not reached by a placement or a move's span.
 - The edit reuses `withLimitReplaced` and `non-exact-gap` (from the Scheduler's anchor problems); it keeps the placement, so the bar follows through the scheduler.
 
+### The `time` edit
+
+Planner edit `{ type: 'time', id, edge: 'start' | 'end' | 'both', instant }` writes a time limit, for Shift-drags on bar handles (project 3, phase 2). `start` writes into the first start's `earliest`, `end` into the last end's `latest`; the instant is snapped like a move.
+
+- The time that sets the edge (`allowedEdgesOf`, when it is an own time in that list) is replaced, in both lists of the edge, so an `at` lock stays `at`; otherwise the time is appended beside the other limits. Why: one time per gesture; a dependency that sets the edge keeps holding, and the drag stops where it holds.
+- A milestone writes its one time on the edge it is scheduled from, whatever `edge` says. Groups are `invalid-edit` (they change only through dependencies).
+- A placement counted from a written edge (`+` from the start, `-` from the end; any for `both`) is cleared. Why: the edge lands where it was dropped, not a placement away from it.
+- `both` writes the start time and an end time one total effort of available time later, and keeps the effort (user, 2026-12-08).
+- `effortFit` (`Planner#setEffortFit`, `Core#setEffortFit`, the facade option `effort_fit`): `'flag'` (default) keeps the effort, so a span too short shows as `late` and one too long as slack; `'fit'` changes the first PlannedSlot's effort by the available time the edge travels from its scheduled position, as a resize does (`non-positive-effort` below zero). A Planner mode because the Scheduler never writes `planned`.
+- Rejected: writing the instant into whichever list the edge already uses (a latest start would become a deadline nobody sees); a per-edit effort flag (the user wants one behaviour per chart).
+
 ### Gap bars
 
 Drawn by `Bar#drawGapBars` from the pure `gapBars` (`src/render/gaps.js`). Points the spec leaves open:

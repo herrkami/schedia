@@ -1417,3 +1417,202 @@ describe('Planner offset edit', () => {
         }
     });
 });
+
+describe('Planner time edit', () => {
+    const at = (iso) => Temporal.Instant.from(`${iso}T00:00:00Z`);
+    const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' };
+    function setup(specs = [A]) {
+        const state = new State({ now: NOW });
+        state.replaceAll(specs.map((spec) => parseEntry(spec, 'UTC').entry));
+        schedule(state);
+        return { state, planner: new Planner(state) };
+    }
+    const time = (id, edge, iso) => ({
+        type: 'time',
+        id,
+        edge,
+        instant: at(iso),
+    });
+    const formatted = (state, id) => formatEntry(state.entry(id), 'UTC');
+
+    test('start replaces the time that sets the start', () => {
+        const { state, planner } = setup();
+        expect(planner.apply(time('A', 'start', '2026-03-05')).granted).toBe(
+            true,
+        );
+        expect(formatted(state, 'A')).toMatchObject({
+            start: { earliest: '2026-03-05' },
+            effort: '2d',
+        });
+    });
+
+    test('start beside a dependency that sets it appends a time', () => {
+        const { state, planner } = setup([
+            A,
+            { id: 'B', start: { earliest: 'A.end' }, effort: '1d' },
+        ]);
+        expect(planner.apply(time('B', 'start', '2026-03-10')).granted).toBe(
+            true,
+        );
+        expect(formatted(state, 'B').start).toEqual({
+            earliest: ['A.end', '2026-03-10'],
+        });
+    });
+
+    test('end on a forward task writes end.latest and keeps the bar under flag', () => {
+        const { state, planner } = setup();
+        expect(planner.apply(time('A', 'end', '2026-03-09')).granted).toBe(
+            true,
+        );
+        expect(formatted(state, 'A')).toMatchObject({
+            start: { earliest: '2026-03-02' },
+            end: { latest: '2026-03-09' },
+            effort: '2d',
+        });
+    });
+
+    test('end under fit sets the effort to the span', () => {
+        const { state, planner } = setup();
+        planner.setEffortFit('fit');
+        expect(planner.effortFit).toBe('fit');
+        expect(planner.apply(time('A', 'end', '2026-03-06')).granted).toBe(
+            true,
+        );
+        expect(formatted(state, 'A')).toMatchObject({
+            end: { latest: '2026-03-06' },
+            effort: '4d',
+        });
+    });
+
+    test('start under fit below zero effort is non-positive-effort', () => {
+        const { planner } = setup();
+        planner.setEffortFit('fit');
+        expect(planner.apply(time('A', 'start', '2026-03-05'))).toMatchObject({
+            granted: false,
+            rejection: { code: 'non-positive-effort' },
+        });
+    });
+
+    test('any mode but fit is flag', () => {
+        const { planner } = setup();
+        expect(planner.effortFit).toBe('flag');
+        planner.setEffortFit('fit');
+        planner.setEffortFit('other');
+        expect(planner.effortFit).toBe('flag');
+    });
+
+    test('both writes start and end times keeping the effort', () => {
+        const { state, planner } = setup();
+        planner.setEffortFit('fit');
+        expect(planner.apply(time('A', 'both', '2026-03-05')).granted).toBe(
+            true,
+        );
+        expect(formatted(state, 'A')).toMatchObject({
+            start: { earliest: '2026-03-05' },
+            end: { latest: '2026-03-07' },
+            effort: '2d',
+        });
+    });
+
+    test('an at lock stays at', () => {
+        const { state, planner } = setup([
+            { id: 'C', start: { at: '2026-03-02' }, effort: '1d' },
+        ]);
+        expect(planner.apply(time('C', 'start', '2026-03-04')).granted).toBe(
+            true,
+        );
+        expect(formatted(state, 'C').start).toEqual({ at: '2026-03-04' });
+    });
+
+    test('a milestone scheduled from its end replaces its latest time', () => {
+        const { state, planner } = setup([
+            { id: 'M', kind: 'milestone', end: { latest: '2026-03-09' } },
+        ]);
+        expect(planner.apply(time('M', 'end', '2026-03-11')).granted).toBe(
+            true,
+        );
+        const m = formatted(state, 'M');
+        expect(m.end).toEqual({ latest: '2026-03-11' });
+        expect(m.start).toBeUndefined();
+    });
+
+    test('a milestone takes its time on the edge it is scheduled from', () => {
+        const { state, planner } = setup([
+            { id: 'M', kind: 'milestone', end: { latest: '2026-03-09' } },
+        ]);
+        expect(planner.apply(time('M', 'both', '2026-03-11')).granted).toBe(
+            true,
+        );
+        const m = formatted(state, 'M');
+        expect(m.end).toEqual({ latest: '2026-03-11' });
+        expect(m.start).toBeUndefined();
+    });
+
+    test('clears a placement counted from the written edge', () => {
+        const { state, planner } = setup([{ ...A, placement: '+1d' }]);
+        planner.apply(time('A', 'start', '2026-03-05'));
+        expect(formatted(state, 'A').placement).toBeUndefined();
+    });
+
+    test('keeps a placement counted from the other edge', () => {
+        const { state, planner } = setup([{ ...A, placement: '+1d' }]);
+        planner.apply(time('A', 'end', '2026-03-09'));
+        expect(formatted(state, 'A').placement).toBe('+1d');
+    });
+
+    test('only the first start and last end change on several PlannedSlots', () => {
+        const { state, planner } = setup([
+            {
+                id: 'P',
+                planned: [
+                    { effort: '1d', start: { earliest: '2026-03-02' } },
+                    { effort: '1d', end: { latest: '2026-03-20' } },
+                ],
+            },
+        ]);
+        planner.setEffortFit('fit');
+        expect(planner.apply(time('P', 'start', '2026-03-01')).granted).toBe(
+            true,
+        );
+        const { planned } = formatted(state, 'P');
+        expect(planned[0]).toMatchObject({
+            effort: '2d',
+            start: { earliest: '2026-03-01' },
+        });
+        expect(planned[1]).toEqual({
+            effort: '1d',
+            end: { latest: '2026-03-20' },
+        });
+    });
+
+    test('a group is invalid-edit', () => {
+        const { planner } = setup([
+            A,
+            {
+                id: 'G',
+                kind: 'group',
+                start: { earliest: 'A.start' },
+                end: { latest: 'A.end' },
+            },
+        ]);
+        expect(planner.apply(time('G', 'start', '2026-03-05'))).toMatchObject({
+            granted: false,
+            rejection: { code: 'invalid-edit' },
+        });
+    });
+
+    test('a malformed time edit is invalid-edit', () => {
+        const { planner } = setup();
+        expect(
+            planner.apply({
+                type: 'time',
+                id: 'A',
+                edge: 'middle',
+                instant: at('2026-03-05'),
+            }),
+        ).toMatchObject({ rejection: { code: 'invalid-edit' } });
+        expect(
+            planner.apply({ type: 'time', id: 'A', edge: 'start' }),
+        ).toMatchObject({ rejection: { code: 'invalid-edit' } });
+    });
+});

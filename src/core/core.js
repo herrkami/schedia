@@ -82,6 +82,7 @@ export class Core {
         const planner = new Planner(copy);
         planner.setSnap(this.#planner.snapDuration);
         planner.setMoveWrites(this.#planner.moveWrites);
+        planner.setEffortFit(this.#planner.effortFit);
         const result = planner.apply(clamped.edit);
         if (!result.granted)
             return { ...result, refusal: rejectionRefusal(result) };
@@ -138,6 +139,11 @@ export class Core {
     /** What a move writes: `'placement'` (default) or `'offset'`. */
     setMoveWrites(mode) {
         this.#planner.setMoveWrites(mode);
+    }
+
+    /** What a `time` edit does to a task's effort: `'flag'` (default; any other value) or `'fit'`. */
+    setEffortFit(mode) {
+        this.#planner.setEffortFit(mode);
     }
 
     dependencyPairs() {

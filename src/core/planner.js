@@ -90,6 +90,12 @@ function malformation(edit) {
             return edit.offset instanceof Temporal.Duration
                 ? null
                 : 'offset must be a Duration';
+        case 'time':
+            if (!['start', 'end', 'both'].includes(edit.edge))
+                return 'time edge must be start, end or both';
+            return isFixed(edit.instant)
+                ? null
+                : 'time needs instant as an Instant';
         default:
             return `unknown edit type ${edit.type}`;
     }
@@ -107,6 +113,43 @@ const withoutDependenciesTo = (edge, id) => {
         limits.filter((limit) => isFixed(limit) || limit.ref !== id);
     return { earliest: kept(edge.earliest), latest: kept(edge.latest) };
 };
+
+const sumOfEfforts = (entry) =>
+    nanosecondsToDuration(
+        entry.planned.reduce(
+            (sum, { effort }) => sum + exactNanoseconds(effort),
+            0n,
+        ),
+    );
+
+/**
+ * `entry` with `instant` as the time limit of its first start (`'start'`,
+ * in `earliest`) or last end (`'end'`, in `latest`): it replaces `replaced`,
+ * the time that sets that edge, in both lists of that edge (an `at` lock
+ * holds it in both), or else is appended.
+ */
+function withTimeWritten(entry, edge, instant, replaced) {
+    const index = edge === 'start' ? 0 : entry.planned.length - 1;
+    const list = edge === 'start' ? 'earliest' : 'latest';
+    const planned = entry.planned[index];
+    const replace = (limits) =>
+        limits.map((limit) =>
+            isFixed(limit) && limit.equals(replaced) ? instant : limit,
+        );
+    const written = {
+        ...planned,
+        [edge]: replaced
+            ? {
+                  earliest: replace(planned[edge].earliest),
+                  latest: replace(planned[edge].latest),
+              }
+            : { ...planned[edge], [list]: [...planned[edge][list], instant] },
+    };
+    return {
+        ...entry,
+        planned: entry.planned.map((each, i) => (i === index ? written : each)),
+    };
+}
 
 const withFirstPlanned = (entry, planned) => ({
     ...entry,
@@ -167,6 +210,8 @@ export class Planner {
     snapDuration = Temporal.Duration.from('P1D');
     /** What a move writes: `'placement'` or `'offset'`. */
     moveWrites = 'placement';
+    /** What a `time` edit does to a task's effort: `'flag'` keeps it, `'fit'` fits it to the new span. */
+    effortFit = 'flag';
 
     constructor(state) {
         this.state = state;
@@ -181,6 +226,11 @@ export class Planner {
     /** Any mode but `'offset'` is `'placement'`. */
     setMoveWrites(mode) {
         this.moveWrites = mode === 'offset' ? 'offset' : 'placement';
+    }
+
+    /** Any mode but `'fit'` is `'flag'`. */
+    setEffortFit(mode) {
+        this.effortFit = mode === 'fit' ? 'fit' : 'flag';
     }
 
     snap(instant) {
@@ -211,6 +261,8 @@ export class Planner {
                 return this.#resize(known, edit);
             case 'offset':
                 return this.#setOffset(known, edit);
+            case 'time':
+                return this.#time(known, edit.edge, this.snap(edit.instant));
         }
     }
 
@@ -222,6 +274,9 @@ export class Planner {
     clamp(edit) {
         const invalid = this.#invalid(edit);
         if (invalid) return invalid;
+        if (edit.type === 'time') {
+            return { edit: { ...edit, instant: this.snap(edit.instant) } };
+        }
         if (edit.type !== 'move' && edit.type !== 'resize') {
             return { edit };
         }
@@ -647,6 +702,89 @@ export class Planner {
         return this.#replace(
             withLimitReplaced(entry, limit, { ...limit, offset }),
             entry.placement ?? null,
+        );
+    }
+
+    /**
+     * Writes `instant` (snapped) as the time limit of the first start, the
+     * last end or, for `'both'`, the start with the end an effort of
+     * available time later. A milestone writes its one time on the edge it
+     * is scheduled from. Under `effortFit` `'fit'`, a task's first effort
+     * changes by the available time the edge travels from its scheduled
+     * position. A placement counted from a written edge is cleared.
+     */
+    #time(entry, edge, instant) {
+        const { id } = entry;
+        if (entry.kind === 'group') {
+            return reject('invalid-edit', `invalid edit: ${id} is a group`, [
+                id,
+            ]);
+        }
+        const forward = isScheduledForward(entry);
+        if (entry.kind === 'milestone') edge = forward ? 'start' : 'end';
+        const allowed = allowedEdgesOf(this.state, entry);
+        const ownTime = (side) => {
+            const [list, limit] =
+                side === 'start'
+                    ? [
+                          entry.planned[0].start.earliest,
+                          allowed?.earliestAllowedStart?.limit,
+                      ]
+                    : [
+                          entry.planned.at(-1).end.latest,
+                          allowed?.latestAllowedEnd?.limit,
+                      ];
+            return isFixed(limit) && list.includes(limit) ? limit : undefined;
+        };
+        let written = entry;
+        if (edge !== 'end')
+            written = withTimeWritten(
+                written,
+                'start',
+                instant,
+                ownTime('start'),
+            );
+        if (edge !== 'start') {
+            const end =
+                edge === 'both'
+                    ? shiftInAvailableTime(
+                          this.state,
+                          entry,
+                          instant,
+                          sumOfEfforts(entry),
+                          1,
+                      )
+                    : instant;
+            written = withTimeWritten(written, 'end', end, ownTime('end'));
+        }
+        if (
+            this.effortFit === 'fit' &&
+            entry.kind === 'task' &&
+            edge !== 'both'
+        ) {
+            const scheduled =
+                edge === 'start' ? scheduledStart(entry) : scheduledEnd(entry);
+            if (scheduled) {
+                const travelled =
+                    edge === 'start'
+                        ? this.#availableBetween(instant, scheduled)
+                        : this.#availableBetween(scheduled, instant);
+                const effort = nanosecondsToDuration(
+                    exactNanoseconds(entry.planned[0].effort) + travelled,
+                );
+                if (effort.sign <= 0) return this.#nonPositive(id);
+                written = withFirstPlanned(written, {
+                    ...written.planned[0],
+                    effort,
+                });
+            }
+        }
+        const countedFrom = entry.placement?.sign === 1 ? 'start' : 'end';
+        const placementCleared =
+            edge === 'both' || (entry.placement && edge === countedFrom);
+        return this.#replace(
+            written,
+            placementCleared ? null : (entry.placement ?? null),
         );
     }
 

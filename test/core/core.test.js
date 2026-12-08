@@ -651,6 +651,22 @@ describe('Core preview', () => {
         });
     });
 
+    test('a time edit previews its written limit, fitted under effort_fit fit', () => {
+        const { core } = setup([A]);
+        core.setEffortFit('fit');
+        const preview = core.preview({
+            type: 'time',
+            id: 'A',
+            edge: 'end',
+            instant: at('2026-03-06T00:00Z'),
+        });
+        expect(preview.granted).toBe(true);
+        const [planned] = preview.entries.get('A').planned;
+        expect(planned.end.latest).toEqual([at('2026-03-06T00:00Z')]);
+        expect(planned.effort.total('hours')).toBe(96);
+        expect(core.state.entry('A').planned[0].end.latest).toEqual([]);
+    });
+
     test('previews an edit with its dependents and leaves the state', () => {
         const { core, events } = setup();
         const before = formatState(core.state);
