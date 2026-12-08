@@ -230,6 +230,7 @@ describe('parseEdit offset', () => {
         edge: 'start',
         list: 'earliest',
         ref: 'A.end',
+        side: 'after',
         offset: '2d',
         ...extra,
     });

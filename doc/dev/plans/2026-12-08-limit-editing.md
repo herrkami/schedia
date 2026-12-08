@@ -177,7 +177,7 @@ Test-first in `test/core/` and `test/gantt.test.js`. The demo may lag behind unt
 
 - Dependency key `{ id, edge, list, ref: { id, edge }, side }`; `findDependency` matches `side`.
 - Edit `{ type: 'offset', …key, offset }`, `offset` signed: a negative value flips `side` and stores the absolute value, keeping `offsetIn`. `Planner#offsetAt(key, instant)` returns the signed offset.
-- Delete `move_writes` everywhere (`setMoveWrites`, `#writeOffset`, `limitedEdgeAt`, facade option, demo switch), and the drag on offset bars with its handles. The offset bars stay drawn until task 9.
+- Delete `move_writes` everywhere (`setMoveWrites`, `#writeOffset`, `limitedEdgeAt`, facade option, demo switch). The drag on offset bars stays (it is the offset drag phase 4 moves to the terminals) and passes `side`; inward offsets are drawn from task 10.
 - Tests: flip at zero, `side` picks one of two dependencies to the same edge, flip keeps the TimeSet, `offsetAt` negative past the edge. Delete the `move_writes` tests.
 - decisions.md: "### Offsets flip their side"; mark "`move_writes: 'gap'`" superseded.
 - Commit `feat: flip an offset's side past zero`.

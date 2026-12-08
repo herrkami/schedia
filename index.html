@@ -294,7 +294,7 @@
                 {
                     id: 'feel',
                     title: 'Drag feel',
-                    text: 'Drag a bar near a snap point and past its limit, release, and move a task that others depend on. Switch the feel off or on below; dragging near the left or right side scrolls. With arrows checked, arrows run from edge to edge, else one per dependent entry. With move_writes checked, moving Build rewrites its offset to Plan instead of writing a placement.',
+                    text: 'Drag a bar near a snap point and past its limit, release, and move a task that others depend on. Switch the feel off or on below; dragging near the left or right side scrolls. With arrows checked, arrows run from edge to edge, else one per dependent entry.',
                     stateSpec: {
                         entries: [
                             {
@@ -318,13 +318,7 @@
                         ],
                     },
                     options: { snap_at: '1d' },
-                    switches: [
-                        'arrows',
-                        'move_writes',
-                        'drag_snap',
-                        'drag_rubber',
-                        'glide',
-                    ],
+                    switches: ['arrows', 'drag_snap', 'drag_rubber', 'glide'],
                 },
             ];
 
@@ -364,7 +358,6 @@
                     const controls = document.createElement('p');
                     const checks = {
                         arrows: (on) => (on ? 'edges' : 'entries'),
-                        move_writes: (on) => (on ? 'offset' : 'placement'),
                         drag_snap: (on) => (on ? 'magnetic' : 'step'),
                         drag_rubber: Boolean,
                         glide: Boolean,

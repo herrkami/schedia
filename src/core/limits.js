@@ -69,14 +69,17 @@ export function dependencyLimitsOf(entry) {
 }
 
 /**
- * The dependency to `ref` (`{ id, edge }`) in the `list` of the entry's first
- * start or last end (`edge`), as an `offset` edit names it.
+ * The dependency on the `side` of `ref` (`{ id, edge }`) in the `list` of the
+ * entry's first start or last end (`edge`), as an `offset` edit names it.
  */
-export function findDependency(entry, { edge, list, ref }) {
+export function findDependency(entry, { edge, list, ref, side }) {
     const planned = edge === 'start' ? entry.planned[0] : entry.planned.at(-1);
     return planned?.[edge][list].find(
         (limit) =>
-            !isFixed(limit) && limit.ref === ref.id && limit.edge === ref.edge,
+            !isFixed(limit) &&
+            limit.ref === ref.id &&
+            limit.edge === ref.edge &&
+            limit.side === side,
     );
 }
 

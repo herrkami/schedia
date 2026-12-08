@@ -1026,244 +1026,9 @@ describe('Planner move writes a placement', () => {
             '2026-03-10T00:00:00Z',
         );
     });
-
-    describe("with move_writes 'offset'", () => {
-        const offsetSetup = (specs, timeSets, availability) => {
-            const state = new State({ now: NOW });
-            if (timeSets) state.timeSets = timeSets;
-            if (availability) state.availability = availability;
-            state.replaceAll(
-                specs.map((spec) => parseEntry(spec, 'UTC').entry),
-            );
-            schedule(state);
-            const planner = new Planner(state);
-            planner.setMoveWrites('offset');
-            return { state, planner };
-        };
-        const WITH_OFFSET = { ...B, start: { earliest: '1d after A.end' } };
-
-        test('a 2d move grows 1d after A.end to 3d and keeps the placement', () => {
-            const { state, planner } = offsetSetup([
-                A,
-                { ...WITH_OFFSET, placement: '+1d' },
-            ]);
-            expect(planner.apply(move('B', '09')).granted).toBe(true);
-            expect(formatted(state, 'B')).toMatchObject({
-                start: { earliest: '3d after A.end' },
-                placement: '+1d',
-            });
-            schedule(state);
-            expect(iso(state.entry('B').scheduled[0].start)).toBe(
-                '2026-03-09T00:00:00Z',
-            );
-        });
-
-        test('a move toward A shrinks the offset to zero, then is outside-slack', () => {
-            const { state, planner } = offsetSetup([A, WITH_OFFSET]);
-            expect(planner.apply(move('B', '05')).granted).toBe(true);
-            expect(formatted(state, 'B').start).toEqual({ earliest: 'A.end' });
-            schedule(state);
-            expect(planner.apply(move('B', '04'))).toEqual({
-                granted: false,
-                rejection: {
-                    code: 'outside-slack',
-                    message: 'B cannot move past where its slack ends (A.end)',
-                    ids: ['B', 'A'],
-                    instant: at('2026-03-05T00:00Z'),
-                    limit: state.entry('B').planned[0].start.earliest[0],
-                },
-            });
-        });
-
-        test('a move past zero offset names the dependency and where its offset is zero', () => {
-            const { state, planner } = offsetSetup([A, WITH_OFFSET]);
-            const dependency = state.entry('B').planned[0].start.earliest[0];
-            expect(planner.apply(move('B', '04')).rejection).toMatchObject({
-                code: 'outside-slack',
-                instant: at('2026-03-05T00:00Z'),
-                limit: dependency,
-            });
-            expect(state.entry('B').planned[0].start.earliest[0]).toBe(
-                dependency,
-            );
-        });
-
-        test('an offset in office grows by the office time moved', () => {
-            const { state, planner } = offsetSetup(
-                [
-                    A,
-                    {
-                        ...B,
-                        start: {
-                            earliest: {
-                                after: 'A.end',
-                                offset: { duration: '1d', in: 'office' },
-                            },
-                        },
-                    },
-                ],
-                new Map([['office', weekdays]]),
-            );
-            // A ends Thursday 03-05; Friday 03-06 to Tuesday 03-10 holds
-            // two office days.
-            expect(iso(state.entry('B').scheduled[0].start)).toBe(
-                '2026-03-06T00:00:00Z',
-            );
-            planner.apply(move('B', '10'));
-            expect(formatted(state, 'B').start).toEqual({
-                earliest: {
-                    after: 'A.end',
-                    offset: { duration: '3d', in: 'office' },
-                },
-            });
-            schedule(state);
-            expect(iso(state.entry('B').scheduled[0].start)).toBe(
-                '2026-03-10T00:00:00Z',
-            );
-        });
-
-        test('an own time setting the earliest allowed start writes the placement', () => {
-            const { state, planner } = offsetSetup([
-                A,
-                {
-                    ...B,
-                    start: { earliest: ['1d after A.end', '2026-03-10'] },
-                },
-            ]);
-            planner.apply(move('B', '12'));
-            expect(formatted(state, 'B')).toMatchObject({
-                start: { earliest: ['1d after A.end', '2026-03-10'] },
-                placement: '+2d',
-            });
-        });
-
-        test('an entry scheduled from its end grows 1d before L.start when moved earlier', () => {
-            const { state, planner } = offsetSetup([
-                { id: 'L', start: { earliest: '2026-03-20' }, effort: '1d' },
-                {
-                    id: 'C',
-                    end: { latest: '1d before L.start' },
-                    effort: '2d',
-                },
-            ]);
-            expect(iso(state.entry('C').scheduled[0].start)).toBe(
-                '2026-03-17T00:00:00Z',
-            );
-            expect(planner.apply(move('C', '15')).granted).toBe(true);
-            expect(formatted(state, 'C')).toMatchObject({
-                end: { latest: '3d before L.start' },
-            });
-            expect(state.entry('C').placement).toBeFalsy();
-            schedule(state);
-            expect(iso(state.entry('C').scheduled[0].start)).toBe(
-                '2026-03-15T00:00:00Z',
-            );
-        });
-
-        test('an entry scheduled from its end with a placement lands where moved across a weekend', () => {
-            // L starts Friday 03-20; C ends at 03-19 with -1d: Tue 03-17.
-            const { state, planner } = offsetSetup(
-                [
-                    {
-                        id: 'L',
-                        start: { earliest: '2026-03-20' },
-                        effort: '1d',
-                    },
-                    {
-                        id: 'C',
-                        end: { latest: '1d before L.start' },
-                        placement: '-1d',
-                        effort: '1d',
-                    },
-                ],
-                undefined,
-                weekdays,
-            );
-            expect(iso(state.entry('C').scheduled[0].start)).toBe(
-                '2026-03-17T00:00:00Z',
-            );
-            // Friday 03-13 ends Saturday; -1d puts the latest end at Tuesday.
-            expect(planner.apply(move('C', '13')).granted).toBe(true);
-            expect(formatted(state, 'C')).toMatchObject({
-                end: { latest: '3d before L.start' },
-                placement: '-1d',
-            });
-            schedule(state);
-            expect(iso(state.entry('C').scheduled[0].start)).toBe(
-                '2026-03-13T00:00:00Z',
-            );
-        });
-
-        test('a dependency on the end lands the move where asked across a weekend', () => {
-            const { state, planner } = offsetSetup(
-                [
-                    A,
-                    {
-                        id: 'E',
-                        end: { earliest: '1d after A.end' },
-                        effort: '2d',
-                    },
-                ],
-                undefined,
-                weekdays,
-            );
-            // A ends Thursday 03-05; E runs Wednesday to Friday 03-06.
-            expect(iso(state.entry('E').scheduled[0].start)).toBe(
-                '2026-03-04T00:00:00Z',
-            );
-            expect(planner.apply(move('E', '06')).granted).toBe(true);
-            expect(formatted(state, 'E').end).toEqual({
-                earliest: '5d after A.end',
-            });
-            schedule(state);
-            expect(iso(state.entry('E').scheduled[0].start)).toBe(
-                '2026-03-06T00:00:00Z',
-            );
-        });
-
-        test('a kept placement lands the move where asked across a weekend', () => {
-            const { state, planner } = offsetSetup(
-                [
-                    { ...A, effort: '2d' },
-                    {
-                        id: 'E',
-                        start: { earliest: 'A.end' },
-                        placement: '+1d',
-                        effort: '1d',
-                    },
-                ],
-                undefined,
-                weekdays,
-            );
-            // A ends Wednesday 03-04; E sits on Thursday 03-05.
-            expect(iso(state.entry('E').scheduled[0].start)).toBe(
-                '2026-03-05T00:00:00Z',
-            );
-            expect(planner.apply(move('E', '09')).granted).toBe(true);
-            expect(formatted(state, 'E')).toMatchObject({
-                start: { earliest: '2d after A.end' },
-                placement: '+1d',
-            });
-            schedule(state);
-            expect(iso(state.entry('E').scheduled[0].start)).toBe(
-                '2026-03-09T00:00:00Z',
-            );
-        });
-
-        test('an unknown mode writes the placement', () => {
-            const { state, planner } = offsetSetup([A, WITH_OFFSET]);
-            planner.setMoveWrites('bogus');
-            planner.apply(move('B', '08'));
-            expect(formatted(state, 'B')).toMatchObject({
-                start: { earliest: '1d after A.end' },
-                placement: '+2d',
-            });
-        });
-    });
 });
 
 describe('Planner offset edit', () => {
-    const at = (iso) => Temporal.Instant.from(iso);
     const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '3d' };
     const B = { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' };
     const weekdays = TimeSet.weekly(
@@ -1288,6 +1053,7 @@ describe('Planner offset edit', () => {
         edge: 'start',
         list: 'earliest',
         ref: { id: 'A', edge: 'end' },
+        side: 'after',
         offset: Temporal.Duration.from(duration),
         ...extra,
     });
@@ -1363,6 +1129,7 @@ describe('Planner offset edit', () => {
             edge: 'end',
             list: 'latest',
             ref: { id: 'L', edge: 'start' },
+            side: 'before',
         });
         expect(planner.apply(edit).granted).toBe(true);
         expect(formatEntry(state.entry('C'), 'UTC').end).toEqual({
@@ -1378,6 +1145,7 @@ describe('Planner offset edit', () => {
             offset('P1D', { list: 'latest' }),
             offset('P1D', { ref: { id: 'A', edge: 'start' } }),
             offset('P1D', { ref: { id: 'X', edge: 'end' } }),
+            offset('P1D', { side: 'before' }),
         ]) {
             expect(planner.apply(edit).rejection.code).toBe(
                 'unknown-dependency',
@@ -1394,15 +1162,66 @@ describe('Planner offset edit', () => {
         });
     });
 
-    test('rejects a negative offset naming the dependency and where its offset is zero', () => {
+    test('a negative offset flips the side', () => {
         const { state, planner } = setup([A, B]);
-        const limit = state.entry('B').planned[0].start.earliest[0];
+        expect(planner.apply(offset('-P2D')).granted).toBe(true);
+        expect(startOfB(state)).toEqual({ earliest: '2d before A.end' });
+    });
+
+    test('the side picks one of two dependencies to the same edge', () => {
+        const { state, planner } = setup([
+            A,
+            {
+                ...B,
+                start: { earliest: ['1d after A.end', '1d before A.end'] },
+            },
+        ]);
+        expect(planner.apply(offset('P3D', { side: 'before' })).granted).toBe(
+            true,
+        );
+        expect(startOfB(state)).toEqual({
+            earliest: ['1d after A.end', '3d before A.end'],
+        });
+    });
+
+    test('a flip keeps the time set the offset counts in', () => {
+        const { state, planner } = setup(
+            [
+                A,
+                {
+                    ...B,
+                    start: {
+                        earliest: {
+                            after: 'A.end',
+                            offset: { duration: '1d', in: 'office' },
+                        },
+                    },
+                },
+            ],
+            new Map([['office', weekdays]]),
+        );
+        expect(planner.apply(offset('-P1D')).granted).toBe(true);
+        expect(state.entry('B').planned[0].start.earliest[0]).toMatchObject({
+            side: 'before',
+            offsetIn: 'office',
+            offset: Temporal.Duration.from('P1D'),
+        });
+    });
+
+    test('rejects a flip onto the other dependency to the same edge', () => {
+        const { state, planner } = setup([
+            A,
+            {
+                ...B,
+                start: { earliest: ['1d after A.end', '1d before A.end'] },
+            },
+        ]);
+        const before = state.entry('B');
         expect(planner.apply(offset('-P1D')).rejection).toMatchObject({
             code: 'invalid-edit',
-            instant: at('2026-03-05T00:00Z'),
-            limit,
+            ids: ['B'],
         });
-        expect(state.entry('B').planned[0].start.earliest[0]).toBe(limit);
+        expect(state.entry('B')).toBe(before);
     });
 
     test('rejects a malformed edit', () => {
@@ -1412,6 +1231,7 @@ describe('Planner offset edit', () => {
             offset('P1D', { edge: 'middle' }),
             offset('P1D', { list: 'both' }),
             offset('P1D', { ref: 'A.end' }),
+            offset('P1D', { side: 'beside' }),
         ]) {
             expect(planner.apply(edit).rejection.code).toBe('invalid-edit');
         }

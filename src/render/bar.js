@@ -454,6 +454,7 @@ export default class Bar {
             'data-side': side,
             'data-list': list,
             'data-ref': `${limit.ref}.${limit.edge}`,
+            'data-dependency-side': limit.side,
             append_to: this.$offsetHandles,
         });
         createSVG('title', { append_to: handle }).textContent = hint;

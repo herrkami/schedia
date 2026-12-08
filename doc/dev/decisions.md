@@ -819,6 +819,8 @@ A move or resize steps from its accepted position toward the pointer's snapped p
 
 ### `move_writes: 'gap'`
 
+Superseded by project 3 (limit editing): removed with the option. Why: a mod-drag on a bar handle writes times, and offsets are edited on their own dependency; a move that rewrites an offset mixed the two.
+
 A Planner mode (`Planner#setMoveWrites`, `Core#setMoveWrites`, facade option `move_writes`) in which a `move` changes the gap of the own anchor that sets the earliest allowed start (latest allowed end for an entry scheduled from its end) and keeps the placement (editing-and-visuals spec, "Move_writes"). Points the spec leaves open:
 
 - The anchor is the `limit` `allowedEdgesOf` reports, found in the entry's lists by identity. Why: one source for "the limit that sets it", also with several own anchors. When an own time sets it, or no own limit does (`limit: null`), the move writes the placement.
@@ -834,6 +836,14 @@ Planner edit `{ type: 'gap', id, edge, list, ref, gap }` writes the gap of one a
 - `ref` is the anchored edge `{ id, edge }` (the shape of a cause carried from another entry's edge); the facade takes `'<id>.<start|end>'` and `gap` as a spec duration. Why: an anchor is identified within a list by its entry and edge. Two anchors to the same edge in one list (`after` and `before` sides) are not told apart; the first is written.
 - A negative gap is `invalid-edit` with the anchor as `limit` and the anchor at gap zero as `instant` (null when it does not resolve), unlike a move, which is `outside-slack`. Why: the gap is asked for directly, not reached by a placement or a move's span.
 - The edit reuses `withLimitReplaced` and `non-exact-gap` (from the Scheduler's anchor problems); it keeps the placement, so the bar follows through the scheduler.
+
+### Offsets flip their side
+
+The `offset` edit (was `gap`) names its dependency by `{ id, edge, list, ref, side }`, and a negative offset flips `side` (`after` ↔ `before`) and writes the absolute value, keeping `offsetIn` (project 3, phase 3). Supersedes the second and third points of "The `gap` edit".
+
+- Why: an offset dragged past zero keeps going as an inward offset instead of stopping; `side` tells an `after` and a `before` dependency to the same edge apart, which the flip makes common. The list stays: `earliest` after A.end minus 2d is `earliest` 2d before A.end.
+- A flip onto the other side's existing dependency to the same edge is `invalid-edit`. Rejected: merging the two (one gesture would delete a dependency).
+- `offsetAt` was already signed; it stays measured against the dependency the drag started with, since previews run on copies and the key does not change until the release.
 
 ### The `time` edit
 

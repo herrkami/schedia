@@ -87,6 +87,8 @@ function malformation(edit) {
                 !['start', 'end'].includes(edit.ref.edge)
             )
                 return 'offset ref must be { id, edge }';
+            if (!['after', 'before'].includes(edit.side))
+                return 'offset side must be after or before';
             return edit.offset instanceof Temporal.Duration
                 ? null
                 : 'offset must be a Duration';
@@ -179,37 +181,9 @@ const withLimitReplaced = (entry, limit, replacement) => {
     };
 };
 
-/**
- * The instant of the edge holding `limit` when the PlannedSlots run back to
- * back from the first start `allowedEdge` (`forward`) or to the last end
- * `allowedEdge`, each taking its effort of available time.
- */
-function limitedEdgeAt(state, entry, limit, allowedEdge, forward) {
-    const holds = (edge) =>
-        edge.earliest.includes(limit) || edge.latest.includes(limit);
-    const order = forward ? entry.planned : entry.planned.toReversed();
-    const [near, far] = forward ? ['start', 'end'] : ['end', 'start'];
-    const direction = forward ? 1 : -1;
-    let instant = allowedEdge;
-    for (const planned of order) {
-        if (holds(planned[near])) return instant;
-        instant = shiftInAvailableTime(
-            state,
-            entry,
-            instant,
-            planned.effort,
-            direction,
-        );
-        if (holds(planned[far])) return instant;
-    }
-    return allowedEdge;
-}
-
 /** The only writer of `planned` and `progress`; grants or rejects edits. */
 export class Planner {
     snapDuration = Temporal.Duration.from('P1D');
-    /** What a move writes: `'placement'` or `'offset'`. */
-    moveWrites = 'placement';
     /** What a `time` edit does to a task's effort: `'flag'` keeps it, `'fit'` fits it to the new span. */
     effortFit = 'flag';
 
@@ -221,11 +195,6 @@ export class Planner {
     setSnap(duration) {
         if (duration.sign <= 0) return;
         this.snapDuration = duration;
-    }
-
-    /** Any mode but `'offset'` is `'placement'`. */
-    setMoveWrites(mode) {
-        this.moveWrites = mode === 'offset' ? 'offset' : 'placement';
     }
 
     /** Any mode but `'fit'` is `'flag'`. */
@@ -606,10 +575,6 @@ export class Planner {
                 [id],
             );
         }
-        if (this.moveWrites === 'offset') {
-            const written = this.#writeOffset(entry, start, end);
-            if (written) return written;
-        }
         return this.#writePlacement(
             entry,
             this.#placementAt(entry, start, end),
@@ -618,65 +583,16 @@ export class Planner {
     }
 
     /**
-     * Writes the offset of the own dependency that sets the earliest allowed start
-     * (latest allowed end for an entry scheduled from its end) so that the
-     * kept placement puts the entry at `start` (`end`); rejects an offset below
-     * zero. Undefined when no own dependency sets it.
+     * Writes `offset` into the dependency the key names, keeping its time set
+     * and the placement. A negative offset flips the side and is written as
+     * its absolute value.
      */
-    #writeOffset(entry, start, end) {
-        const { state } = this;
-        const allowed = allowedEdgesOf(state, entry);
-        const forward = isScheduledForward(entry);
-        const limit = forward
-            ? allowed?.earliestAllowedStart?.limit
-            : allowed?.latestAllowedEnd?.limit;
-        if (!limit || isFixed(limit)) return undefined;
-        const placed = entry.placement?.duration ?? new Temporal.Duration();
-        const allowedEdge = forward
-            ? shiftInAvailableTime(state, entry, start, placed, -1)
-            : shiftInAvailableTime(state, entry, end, placed, 1);
-        const limited = limitedEdgeAt(
-            state,
-            entry,
-            limit,
-            allowedEdge,
-            forward,
-        );
-        const timeSet = limit.offsetIn
-            ? state.timeSets.get(limit.offsetIn)
-            : TimeSet.always;
-        const anchored = resolveDependency(
-            { ...limit, offset: new Temporal.Duration() },
-            state,
-        );
-        const offset =
-            limit.side === 'after'
-                ? measureBetween(timeSet, anchored, limited)
-                : measureBetween(timeSet, limited, anchored);
-        if (offset < 0n)
-            return this.#outsideSlack(entry.id, { instant: anchored, limit });
-        const withNewOffset = {
-            ...limit,
-            offset: nanosecondsToDuration(offset),
-        };
-        return this.#replace(
-            withLimitReplaced(entry, limit, withNewOffset),
-            entry.placement ?? null,
-        );
-    }
-
-    /**
-     * Writes `offset` into the dependency to `ref` ({ id, edge }) in the `list` of
-     * the first start / last end (`edge`), keeping its time set and the
-     * placement. A negative offset carries the dependency as `limit` and the instant
-     * where its offset is zero as `instant`.
-     */
-    #setOffset(entry, { id, edge, list, ref, offset }) {
-        const limit = findDependency(entry, { edge, list, ref });
+    #setOffset(entry, { id, edge, list, ref, side, offset }) {
+        const limit = findDependency(entry, { edge, list, ref, side });
         if (!limit) {
             return reject(
                 'unknown-dependency',
-                `${id} has no dependency to ${ref.id}.${ref.edge} in ${edge}.${list}`,
+                `${id} has no dependency ${side} ${ref.id}.${ref.edge} in ${edge}.${list}`,
                 [id],
             );
         }
@@ -687,20 +603,26 @@ export class Planner {
                 [id],
             );
         }
-        if (offset.sign < 0) {
-            const instant = resolveDependency(
-                { ...limit, offset: new Temporal.Duration() },
-                this.state,
+        if (offset.sign >= 0) {
+            return this.#replace(
+                withLimitReplaced(entry, limit, { ...limit, offset }),
+                entry.placement ?? null,
             );
+        }
+        const flipped = side === 'after' ? 'before' : 'after';
+        if (findDependency(entry, { edge, list, ref, side: flipped })) {
             return reject(
                 'invalid-edit',
-                `invalid edit: ${id} cannot have a negative offset`,
+                `invalid edit: ${id} already has a dependency ${flipped} ${ref.id}.${ref.edge} in ${edge}.${list}`,
                 [id],
-                { instant: instant ?? null, limit },
             );
         }
         return this.#replace(
-            withLimitReplaced(entry, limit, { ...limit, offset }),
+            withLimitReplaced(entry, limit, {
+                ...limit,
+                side: flipped,
+                offset: offset.negated(),
+            }),
             entry.placement ?? null,
         );
     }

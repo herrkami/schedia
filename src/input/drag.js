@@ -235,6 +235,7 @@ function offsetDependencyKey(id, handle) {
         edge: handle.getAttribute('data-side'),
         list: handle.getAttribute('data-list'),
         ref: { id: ref.slice(0, dot), edge: ref.slice(dot + 1) },
+        side: handle.getAttribute('data-dependency-side'),
     };
 }
 

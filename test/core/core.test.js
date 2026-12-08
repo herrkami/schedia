@@ -633,24 +633,6 @@ describe('Core now', () => {
 describe('Core preview', () => {
     const at = (iso) => Temporal.Instant.from(iso);
 
-    test("move_writes 'offset' reaches the preview, which stops where the offset is zero", () => {
-        const { core } = setup([
-            A,
-            { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' },
-        ]);
-        core.setMoveWrites('offset');
-        const move = (iso) => ({ type: 'move', id: 'B', from: at(iso) });
-        const toZero = core.preview(move('2026-03-04T00:00Z'));
-        expect(toZero.granted).toBe(true);
-        expect(toZero.refusal).toBeNull();
-        expect(core.preview(move('2026-03-03T00:00Z')).refusal).toEqual({
-            cause: {
-                instant: at('2026-03-04T00:00Z'),
-                limit: core.state.entry('B').planned[0].start.earliest[0],
-            },
-        });
-    });
-
     test('a time edit previews its written limit, fitted under effort_fit fit', () => {
         const { core } = setup([A]);
         core.setEffortFit('fit');
@@ -1152,6 +1134,7 @@ describe('Core offset drags', () => {
         edge: 'start',
         list: 'earliest',
         ref: { id: 'A', edge: 'end' },
+        side: 'after',
     };
     const withOffset = (startEarliest, more = {}) => ({
         id: 'G',
@@ -1193,6 +1176,7 @@ describe('Core offset drags', () => {
             edge: 'end',
             list: 'latest',
             ref: { id: 'A', edge: 'end' },
+            side: 'before',
             offset: days(0),
         });
         expect(preview.granted).toBe(true);
@@ -1218,6 +1202,7 @@ describe('Core offset drags', () => {
             edge: 'end',
             list: 'latest',
             ref: { id: 'L', edge: 'start' },
+            side: 'before',
         };
         expect(offsetAt(core, beforeL, '2026-03-07T00:00Z')).toEqual(days(3));
         expect(offsetAt(core, beforeL, '2026-03-11T00:00Z')).toEqual(days(-1));
@@ -1237,6 +1222,7 @@ describe('Core offset drags', () => {
             edge: 'end',
             list: 'latest',
             ref: { id: 'L', edge: 'start' },
+            side: 'before',
         };
         // G ends 03-02; its offset bar spans 03-02 to 03-03.
         expect(offsetAt(core, beforeL, '2026-03-02T00:00Z')).toEqual(days(1));

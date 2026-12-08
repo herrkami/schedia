@@ -629,8 +629,8 @@ describe('drag feel', () => {
                 chart;
             const b = bar('B').getX();
             chart.press(offsetHandle('B'), b);
-            chart.moveTo(b - 2 * day);
-            chart.release(b - 2 * day);
+            chart.moveTo(b - day);
+            chart.release(b - day);
             expect(requests.mock.calls[0][0].offset.sign).toBe(0);
             expect(offsetBar('B')).toBe(null);
             const zeroOffset = offsetHandle('B');
@@ -674,26 +674,10 @@ describe('drag feel', () => {
                 edge: 'start',
                 list: 'earliest',
                 ref: { id: 'A', edge: 'end' },
+                side: 'after',
                 offset: days(3),
             });
             expect(chart.startOf('B')).toEqual(instant('2026-03-08'));
-        });
-
-        test('toward the dependency the drag stops at offset zero with the cause line', () => {
-            const chart = mountOffsets();
-            const { wrapper, bar, offsetHandle, xOf, day, requests } = chart;
-            const b = bar('B').getX();
-            chart.press(offsetHandle('B'), b);
-            chart.moveTo(b - 3 * day);
-            const anchoredX = xOf(instant('2026-03-05'));
-            expect(bar('B').getX()).toBeCloseTo(anchoredX);
-            const limit = wrapper.querySelector('.drag-limit');
-            expect(+limit.getAttribute('x1')).toBeCloseTo(anchoredX);
-
-            chart.release(b - 3 * day);
-            expect(requests).toHaveBeenCalledTimes(1);
-            expect(requests.mock.calls[0][0].offset.sign).toBe(0);
-            expect(chart.startOf('B')).toEqual(instant('2026-03-05'));
         });
 
         test('a milestone offset handle drags the milestone', () => {
@@ -727,14 +711,6 @@ describe('drag feel', () => {
                 offset: days(3),
             });
             expect(chart.endOf('E')).toEqual(instant('2026-03-09'));
-
-            requests.mockClear();
-            const moved = xOf(chart.endOf('E'));
-            chart.press(offsetHandle('E'), moved);
-            chart.moveTo(moved + 5 * day);
-            chart.release(moved + 5 * day);
-            expect(requests.mock.calls[0][0].offset.sign).toBe(0);
-            expect(chart.endOf('E')).toEqual(instant('2026-03-12'));
         });
 
         describe('while the offset does not move the edge, the bar stays and the offset bar grows the way the pointer goes', () => {
