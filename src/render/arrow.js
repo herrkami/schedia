@@ -1,5 +1,5 @@
 import { createSVG } from './svg_utils';
-import { limitHint } from './gaps.js';
+import { limitHint } from './offsets.js';
 import { entryNames } from './slack.js';
 
 // Half the size of an edge arrow's head, px.
@@ -57,14 +57,14 @@ export function latestEdgePath({ x1, y1, x2, y2, curve, margin, head }) {
 }
 
 /**
- * Arrow - Renders an anchor arrow between two bars
+ * Arrow - Renders a dependency arrow between two bars
  *
  * Visual layer only - queries bars for positions.
  */
 export default class Arrow {
     /**
      * @param {Chart} chart - The owning chart
-     * @param {Bar} fromBar - The bar of the anchor's entry
+     * @param {Bar} fromBar - The bar of the dependency's entry
      * @param {Bar} toBar - The dependent bar
      */
     constructor(chart, fromBar, toBar) {
@@ -213,8 +213,8 @@ export default class Arrow {
 }
 
 /**
- * EdgeArrow - one arrow per anchor limit, from the edge it anchors to the
- * edge it limits (or the outer end of that edge's gap bar); an `earliest`
+ * EdgeArrow - one arrow per dependency limit, from the edge it dependencies to the
+ * edge it limits (or the outer end of that edge's offset bar); an `earliest`
  * arrow enters from the left, a `latest` one from the right. Reads the shown
  * edges of both bars, so it follows drags and glides.
  */
@@ -223,14 +223,14 @@ export class EdgeArrow {
      * @param {Chart} chart - The owning chart
      * @param {Bar} bar - The bar of the limited entry
      * @param {Bar} refBar - The bar of the anchored entry
-     * @param {{ planned: number, edge: 'start' | 'end', list: 'earliest' | 'latest', limit: object }} anchor
+     * @param {{ planned: number, edge: 'start' | 'end', list: 'earliest' | 'latest', limit: object }} dependency
      */
-    constructor(chart, bar, refBar, anchor) {
+    constructor(chart, bar, refBar, dependency) {
         this.chart = chart;
         this.bar = bar;
         this.refBar = refBar;
-        this.anchor = anchor;
-        const isLatest = anchor.list === 'latest';
+        this.dependency = dependency;
+        const isLatest = dependency.list === 'latest';
         [this.fromBar, this.toBar] = [refBar, bar];
         this.element = createSVG('path', {
             'data-from': this.fromBar.entry.id,
@@ -243,7 +243,7 @@ export class EdgeArrow {
     }
 
     hint() {
-        const { edge, list, limit } = this.anchor;
+        const { edge, list, limit } = this.dependency;
         const { entry } = this.bar;
         const nameOf = entryNames(this.chart.core.state);
         const { timeZone } = this.chart;
@@ -252,7 +252,7 @@ export class EdgeArrow {
 
     /** The anchored end and the limited end, null while unscheduled. */
     points() {
-        const { planned, edge, list, limit } = this.anchor;
+        const { planned, edge, list, limit } = this.dependency;
         const own = this.bar.arrowEnd(planned, edge, list, limit);
         const refPlanned =
             limit.edge === 'start' ? 0 : this.refBar.entry.planned.length - 1;
@@ -267,7 +267,8 @@ export class EdgeArrow {
     update() {
         const points = this.points();
         const { padding, bar_height, arrow_curve } = this.chart.options;
-        const route = this.anchor.list === 'latest' ? latestEdgePath : edgePath;
+        const route =
+            this.dependency.list === 'latest' ? latestEdgePath : edgePath;
         const path = points
             ? route({
                   x1: points[0].x,

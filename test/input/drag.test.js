@@ -251,30 +251,42 @@ describe('stepToward', () => {
     });
 });
 
-describe('gap drags', () => {
-    const anchorKey = {
+describe('offset drags', () => {
+    const dependencyKey = {
         id: 'B',
         edge: 'start',
         list: 'earliest',
         ref: { id: 'A', edge: 'end' },
     };
-    const gap = Temporal.Duration.from({ days: 2 });
+    const offset = Temporal.Duration.from({ days: 2 });
 
-    test('dragEdit sends the gap of the anchor', () => {
+    test('dragEdit sends the offset of the dependency', () => {
         expect(
-            dragEdit('gap', { id: 'B', kind: 'task' }, gap, anchorKey),
-        ).toEqual({ type: 'gap', ...anchorKey, gap });
+            dragEdit(
+                'offset',
+                { id: 'B', kind: 'task' },
+                offset,
+                dependencyKey,
+            ),
+        ).toEqual({ type: 'offset', ...dependencyKey, offset });
     });
 
-    test('a milestone sends a gap, a group none', () => {
+    test('a milestone sends an offset, a group none', () => {
         const milestone = { id: 'B', kind: 'milestone' };
-        expect(dragEdit('gap', milestone, gap, anchorKey).gap).toBe(gap);
         expect(
-            dragEdit('gap', { id: 'B', kind: 'group' }, gap, anchorKey),
+            dragEdit('offset', milestone, offset, dependencyKey).offset,
+        ).toBe(offset);
+        expect(
+            dragEdit(
+                'offset',
+                { id: 'B', kind: 'group' },
+                offset,
+                dependencyKey,
+            ),
         ).toBe(null);
     });
 
-    test('steps with the anchor key and sends the gap the core measures there', () => {
+    test('steps with the dependency key and sends the offset the core measures there', () => {
         const day = (n) => at(`2026-03-0${n}T00:00Z`);
         const stepped = [];
         const core = {
@@ -282,7 +294,7 @@ describe('gap drags', () => {
                 stepped.push(by);
                 return instant.add({ hours: 24 * direction });
             },
-            gapAt: (by, instant) =>
+            offsetAt: (by, instant) =>
                 Temporal.Duration.from({
                     days:
                         (instant.epochMilliseconds - day(1).epochMilliseconds) /
@@ -295,14 +307,14 @@ describe('gap drags', () => {
                 refusal: null,
             }),
         };
-        const drag = dragSteps('gap', { id: 'B' }, day(2), anchorKey);
+        const drag = dragSteps('offset', { id: 'B' }, day(2), dependencyKey);
         aim(drag, day(4));
         stepToward(drag, core);
-        expect(stepped).toEqual([anchorKey, anchorKey]);
+        expect(stepped).toEqual([dependencyKey, dependencyKey]);
         expect(drag.accepted.edit).toEqual({
-            type: 'gap',
-            ...anchorKey,
-            gap: Temporal.Duration.from({ days: 3 }),
+            type: 'offset',
+            ...dependencyKey,
+            offset: Temporal.Duration.from({ days: 3 }),
         });
     });
 });

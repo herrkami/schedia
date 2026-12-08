@@ -1,6 +1,6 @@
 import { Temporal } from '../time/temporal_utils.js';
 import { TimeSet } from '../time/time_set.js';
-import { anchorLimitsOf, anchorsOf } from './limits.js';
+import { dependencyLimitsOf, dependenciesOf } from './limits.js';
 
 export const DEFAULT_TIME_ZONE = 'UTC';
 
@@ -30,21 +30,21 @@ export class State {
     #byId = new Map();
     // anchored id -> entries anchored to it, in display order
     #dependentsOf = new Map();
-    // the same through anchors in `earliest` lists only, which alone order
+    // the same through dependencies in `earliest` lists only, which alone order
     #followersOf = new Map();
 
     #reindex() {
         this.#byId = new Map(this.entries.map((e) => [e.id, e]));
-        this.#dependentsOf = this.#anchoredBy(anchorsOf);
+        this.#dependentsOf = this.#anchoredBy(dependenciesOf);
         this.#followersOf = this.#anchoredBy((entry) =>
-            anchorsOf(entry, ['earliest']),
+            dependenciesOf(entry, ['earliest']),
         );
     }
 
-    #anchoredBy(anchorsOfEntry) {
+    #anchoredBy(dependenciesOfEntry) {
         const anchoredBy = new Map();
         for (const entry of this.entries) {
-            for (const { ref } of anchorsOfEntry(entry)) {
+            for (const { ref } of dependenciesOfEntry(entry)) {
                 if (!this.#byId.has(ref)) continue;
                 const list = anchoredBy.get(ref) ?? [];
                 if (!list.includes(entry)) list.push(entry);
@@ -100,9 +100,9 @@ export class State {
     }
 
     /**
-     * Entries in anchor order: after the entries their `earliest` anchors
+     * Entries in dependency order: after the entries their `earliest` dependencies
      * point to. Among the entries free to go next, one whose `latest`
-     * anchors point to entries not yet ordered waits for them, unless all
+     * dependencies point to entries not yet ordered waits for them, unless all
      * free entries wait.
      */
     order() {
@@ -114,13 +114,13 @@ export class State {
         const ready = this.entries.filter((e) => waiting.get(e) === 0);
         const order = [];
         const ordered = new Set();
-        const waitsForLatestAnchor = (entry) =>
-            anchorsOf(entry, ['latest']).some(({ ref }) => {
+        const waitsForLatestDependency = (entry) =>
+            dependenciesOf(entry, ['latest']).some(({ ref }) => {
                 const target = this.#byId.get(ref);
                 return target && target !== entry && !ordered.has(target);
             });
         while (ready.length > 0) {
-            const free = ready.findIndex((e) => !waitsForLatestAnchor(e));
+            const free = ready.findIndex((e) => !waitsForLatestDependency(e));
             const [next] = ready.splice(Math.max(free, 0), 1);
             order.push(next);
             ordered.add(next);
@@ -136,7 +136,7 @@ export class State {
 
     /**
      * Splits the unordered entries into those in or between cycles (`members`)
-     * and entries merely depending on them (`blocked`, in anchor order).
+     * and entries merely depending on them (`blocked`, in dependency order).
      */
     #splitCyclic(cyclic) {
         const remaining = new Set(cyclic);
@@ -154,7 +154,7 @@ export class State {
         return { members: [...remaining], blocked: pruned.reverse() };
     }
 
-    anchorPairs() {
+    dependencyPairs() {
         return [...this.#dependentsOf].flatMap(([from, list]) =>
             list
                 .filter((entry) => entry.id !== from)
@@ -162,12 +162,12 @@ export class State {
         );
     }
 
-    /** Every anchor limit of every entry, with the id of its entry. */
-    anchorLimits() {
+    /** Every dependency limit of every entry, with the id of its entry. */
+    dependencyLimits() {
         return this.entries.flatMap((entry) =>
-            anchorLimitsOf(entry).map((anchor) => ({
+            dependencyLimitsOf(entry).map((dependency) => ({
                 id: entry.id,
-                ...anchor,
+                ...dependency,
             })),
         );
     }

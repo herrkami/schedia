@@ -5,7 +5,7 @@ import {
     nanosecondsBetween,
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
-import { isFixed, isUsableGap, scheduledInstant } from './limits.js';
+import { isFixed, isUsableOffset, scheduledInstant } from './limits.js';
 import { earliestAllowedStart, missedEndLatest } from './schedule_entry.js';
 import { effortSplit } from './progress.js';
 import { earliestOf } from './propagators.js';
@@ -90,7 +90,7 @@ function distancesToLatest(state, measured, holder, edges, isCounted) {
     });
 }
 
-/** The edges of `dependent` with a usable `earliest` anchor on `edges` of `ref`. */
+/** The edges of `dependent` with a usable `earliest` dependency on `edges` of `ref`. */
 const edgesAnchoredTo = (state, dependent, ref, edges) =>
     EDGE_NAMES.filter((edge) =>
         dependent.planned.some((planned) =>
@@ -99,13 +99,13 @@ const edgesAnchoredTo = (state, dependent, ref, edges) =>
                     !isFixed(limit) &&
                     limit.ref === ref &&
                     edges.has(limit.edge) &&
-                    isUsableGap(limit, state),
+                    isUsableOffset(limit, state),
             ),
         ),
     );
 
 /**
- * The edges that move along with `entry` through `earliest` anchors,
+ * The edges that move along with `entry` through `earliest` dependencies,
  * transitively, by entry id: a task or milestone moves whole, a group only
  * its anchored edges.
  * @returns {Map<string, Set<'start' | 'end'>>}
@@ -138,11 +138,11 @@ function edgesMovingWith(state, entry) {
  * Slack before and slack after, an estimate (drag-stops spec, "Slack for
  * display"), with every distance in the entry's own available time (elapsed
  * time for a milestone). The edges moving with the entry are its own and
- * those its `earliest` anchors push; `latest` anchors held and targeted by
+ * those its `earliest` dependencies push; `latest` dependencies held and targeted by
  * moving edges move along and don't count. `after`: the least distance from
  * a moving edge to its `latest` limits. `before`: the least of the distance
  * from the earliest allowed start and the distances of edges not moving to
- * their `latest` anchors on moving edges. Null per side without either;
+ * their `latest` dependencies on moving edges. Null per side without either;
  * null for groups and unscheduled entries.
  * @returns {{ before: Temporal.Duration | null, after: Temporal.Duration | null } | null}
  */
@@ -190,7 +190,7 @@ export function slackOf(state, entry) {
 
 /**
  * The earliest own end `latest` limit the scheduled end misses, dropped
- * conflict anchors included, resolved against the scheduled edges.
+ * conflict dependencies included, resolved against the scheduled edges.
  * @returns {{ instant: Temporal.Instant, limit: object } | null}
  */
 export function missedLatestOf(state, entry) {

@@ -315,7 +315,7 @@ describe('Planner resize by instants', () => {
     });
 });
 
-describe('Planner kinds and gaps', () => {
+describe('Planner kinds and offsets', () => {
     const at = (iso) => Temporal.Instant.from(iso);
     const parse = (spec) => parseEntry(spec, 'UTC').entry;
     function kindSetup(...specs) {
@@ -444,7 +444,7 @@ describe('Planner kinds and gaps', () => {
         }
     });
 
-    test('outside-slack counts the gap', () => {
+    test('outside-slack counts the offset', () => {
         const { planner } = kindSetup(
             { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' },
             { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' },
@@ -464,7 +464,7 @@ describe('Planner kinds and gaps', () => {
         );
     });
 
-    test('move keeps the fixed limits and the anchors', () => {
+    test('move keeps the fixed limits and the dependencies', () => {
         const { state, planner } = kindSetup(
             { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' },
             {
@@ -583,7 +583,7 @@ describe('Planner kinds and gaps', () => {
         expect(formatEntry(state.entry('L'), 'UTC')).toEqual(before);
     });
 
-    test('remove drops anchors to the entry from all four lists', () => {
+    test('remove drops dependencies to the entry from all four lists', () => {
         const { state, planner } = kindSetup(
             { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' },
             {
@@ -608,7 +608,7 @@ describe('Planner kinds and gaps', () => {
         });
     });
 
-    test('remove drops the anchor with a gap and keeps other limits', () => {
+    test('remove drops the dependency with an offset and keeps other limits', () => {
         const { state, planner } = kindSetup(
             { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' },
             {
@@ -636,7 +636,7 @@ describe('Planner clamp', () => {
     const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '3d' };
     const B = { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' };
     const moveB = { type: 'move', id: 'B', from: at('2026-03-02T00:00Z') };
-    test('leaves a move before the anchor to apply', () => {
+    test('leaves a move before the dependency to apply', () => {
         const { planner } = clampSetup(A, B);
         expect(planner.clamp(moveB)).toEqual({ edit: moveB });
         expect(planner.apply(moveB)).toMatchObject({
@@ -731,7 +731,7 @@ describe('Planner move writes a placement', () => {
     });
     const formatted = (state, id) => formatEntry(state.entry(id), 'UTC');
 
-    test('a move of B by 2d writes +2d and keeps its anchor', () => {
+    test('a move of B by 2d writes +2d and keeps its dependency', () => {
         const { state, planner } = scheduledSetup([A, B]);
         expect(planner.apply(move('B', '07')).granted).toBe(true);
         expect(state.entry('B').placement).toEqual({
@@ -930,7 +930,7 @@ describe('Planner move writes a placement', () => {
         expect(formatted(state, 'A').start).toEqual({ earliest: '2026-03-02' });
     });
 
-    test('an entry whose anchor does not resolve is invalid-edit and keeps its limits', () => {
+    test('an entry whose dependency does not resolve is invalid-edit and keeps its limits', () => {
         const parsed = parseEntry(
             { ...B, start: { earliest: '1d after A.end' } },
             'UTC',
@@ -944,7 +944,7 @@ describe('Planner move writes a placement', () => {
                     start: {
                         ...planned.start,
                         earliest: [
-                            { ...planned.start.earliest[0], gapIn: 'lab' },
+                            { ...planned.start.earliest[0], offsetIn: 'lab' },
                         ],
                     },
                 },
@@ -1027,8 +1027,8 @@ describe('Planner move writes a placement', () => {
         );
     });
 
-    describe("with move_writes 'gap'", () => {
-        const gapSetup = (specs, timeSets, availability) => {
+    describe("with move_writes 'offset'", () => {
+        const offsetSetup = (specs, timeSets, availability) => {
             const state = new State({ now: NOW });
             if (timeSets) state.timeSets = timeSets;
             if (availability) state.availability = availability;
@@ -1037,15 +1037,15 @@ describe('Planner move writes a placement', () => {
             );
             schedule(state);
             const planner = new Planner(state);
-            planner.setMoveWrites('gap');
+            planner.setMoveWrites('offset');
             return { state, planner };
         };
-        const GAPPED = { ...B, start: { earliest: '1d after A.end' } };
+        const WITH_OFFSET = { ...B, start: { earliest: '1d after A.end' } };
 
         test('a 2d move grows 1d after A.end to 3d and keeps the placement', () => {
-            const { state, planner } = gapSetup([
+            const { state, planner } = offsetSetup([
                 A,
-                { ...GAPPED, placement: '+1d' },
+                { ...WITH_OFFSET, placement: '+1d' },
             ]);
             expect(planner.apply(move('B', '09')).granted).toBe(true);
             expect(formatted(state, 'B')).toMatchObject({
@@ -1058,8 +1058,8 @@ describe('Planner move writes a placement', () => {
             );
         });
 
-        test('a move toward A shrinks the gap to zero, then is outside-slack', () => {
-            const { state, planner } = gapSetup([A, GAPPED]);
+        test('a move toward A shrinks the offset to zero, then is outside-slack', () => {
+            const { state, planner } = offsetSetup([A, WITH_OFFSET]);
             expect(planner.apply(move('B', '05')).granted).toBe(true);
             expect(formatted(state, 'B').start).toEqual({ earliest: 'A.end' });
             schedule(state);
@@ -1075,19 +1075,21 @@ describe('Planner move writes a placement', () => {
             });
         });
 
-        test('a move past zero gap names the anchor and where its gap is zero', () => {
-            const { state, planner } = gapSetup([A, GAPPED]);
-            const anchor = state.entry('B').planned[0].start.earliest[0];
+        test('a move past zero offset names the dependency and where its offset is zero', () => {
+            const { state, planner } = offsetSetup([A, WITH_OFFSET]);
+            const dependency = state.entry('B').planned[0].start.earliest[0];
             expect(planner.apply(move('B', '04')).rejection).toMatchObject({
                 code: 'outside-slack',
                 instant: at('2026-03-05T00:00Z'),
-                limit: anchor,
+                limit: dependency,
             });
-            expect(state.entry('B').planned[0].start.earliest[0]).toBe(anchor);
+            expect(state.entry('B').planned[0].start.earliest[0]).toBe(
+                dependency,
+            );
         });
 
-        test('a gap in office grows by the office time moved', () => {
-            const { state, planner } = gapSetup(
+        test('an offset in office grows by the office time moved', () => {
+            const { state, planner } = offsetSetup(
                 [
                     A,
                     {
@@ -1095,7 +1097,7 @@ describe('Planner move writes a placement', () => {
                         start: {
                             earliest: {
                                 after: 'A.end',
-                                gap: { duration: '1d', in: 'office' },
+                                offset: { duration: '1d', in: 'office' },
                             },
                         },
                     },
@@ -1111,7 +1113,7 @@ describe('Planner move writes a placement', () => {
             expect(formatted(state, 'B').start).toEqual({
                 earliest: {
                     after: 'A.end',
-                    gap: { duration: '3d', in: 'office' },
+                    offset: { duration: '3d', in: 'office' },
                 },
             });
             schedule(state);
@@ -1121,7 +1123,7 @@ describe('Planner move writes a placement', () => {
         });
 
         test('an own time setting the earliest allowed start writes the placement', () => {
-            const { state, planner } = gapSetup([
+            const { state, planner } = offsetSetup([
                 A,
                 {
                     ...B,
@@ -1136,7 +1138,7 @@ describe('Planner move writes a placement', () => {
         });
 
         test('an entry scheduled from its end grows 1d before L.start when moved earlier', () => {
-            const { state, planner } = gapSetup([
+            const { state, planner } = offsetSetup([
                 { id: 'L', start: { earliest: '2026-03-20' }, effort: '1d' },
                 {
                     id: 'C',
@@ -1160,7 +1162,7 @@ describe('Planner move writes a placement', () => {
 
         test('an entry scheduled from its end with a placement lands where moved across a weekend', () => {
             // L starts Friday 03-20; C ends at 03-19 with -1d: Tue 03-17.
-            const { state, planner } = gapSetup(
+            const { state, planner } = offsetSetup(
                 [
                     {
                         id: 'L',
@@ -1192,8 +1194,8 @@ describe('Planner move writes a placement', () => {
             );
         });
 
-        test('an anchor on the end lands the move where asked across a weekend', () => {
-            const { state, planner } = gapSetup(
+        test('a dependency on the end lands the move where asked across a weekend', () => {
+            const { state, planner } = offsetSetup(
                 [
                     A,
                     {
@@ -1220,7 +1222,7 @@ describe('Planner move writes a placement', () => {
         });
 
         test('a kept placement lands the move where asked across a weekend', () => {
-            const { state, planner } = gapSetup(
+            const { state, planner } = offsetSetup(
                 [
                     { ...A, effort: '2d' },
                     {
@@ -1249,7 +1251,7 @@ describe('Planner move writes a placement', () => {
         });
 
         test('an unknown mode writes the placement', () => {
-            const { state, planner } = gapSetup([A, GAPPED]);
+            const { state, planner } = offsetSetup([A, WITH_OFFSET]);
             planner.setMoveWrites('bogus');
             planner.apply(move('B', '08'));
             expect(formatted(state, 'B')).toMatchObject({
@@ -1260,7 +1262,7 @@ describe('Planner move writes a placement', () => {
     });
 });
 
-describe('Planner gap edit', () => {
+describe('Planner offset edit', () => {
     const at = (iso) => Temporal.Instant.from(iso);
     const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '3d' };
     const B = { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' };
@@ -1280,20 +1282,20 @@ describe('Planner gap edit', () => {
         schedule(state);
         return { state, planner: new Planner(state) };
     }
-    const gap = (duration, extra) => ({
-        type: 'gap',
+    const offset = (duration, extra) => ({
+        type: 'offset',
         id: 'B',
         edge: 'start',
         list: 'earliest',
         ref: { id: 'A', edge: 'end' },
-        gap: Temporal.Duration.from(duration),
+        offset: Temporal.Duration.from(duration),
         ...extra,
     });
     const startOfB = (state) => formatEntry(state.entry('B'), 'UTC').start;
 
-    test('grows a gap and keeps the placement', () => {
+    test('grows an offset and keeps the placement', () => {
         const { state, planner } = setup([A, { ...B, placement: '+1d' }]);
-        expect(planner.apply(gap('P3D')).granted).toBe(true);
+        expect(planner.apply(offset('P3D')).granted).toBe(true);
         expect(startOfB(state)).toEqual({ earliest: '3d after A.end' });
         expect(formatEntry(state.entry('B'), 'UTC').placement).toBe('+1d');
         schedule(state);
@@ -1302,13 +1304,13 @@ describe('Planner gap edit', () => {
         );
     });
 
-    test('shrinks a gap to zero', () => {
+    test('shrinks an offset to zero', () => {
         const { state, planner } = setup([A, B]);
-        expect(planner.apply(gap('PT0S')).granted).toBe(true);
+        expect(planner.apply(offset('PT0S')).granted).toBe(true);
         expect(startOfB(state)).toEqual({ earliest: 'A.end' });
     });
 
-    test('keeps the time set the gap counts in', () => {
+    test('keeps the time set the offset counts in', () => {
         const { state, planner } = setup(
             [
                 A,
@@ -1317,21 +1319,21 @@ describe('Planner gap edit', () => {
                     start: {
                         earliest: {
                             after: 'A.end',
-                            gap: { duration: '1d', in: 'office' },
+                            offset: { duration: '1d', in: 'office' },
                         },
                     },
                 },
             ],
             new Map([['office', weekdays]]),
         );
-        expect(planner.apply(gap('P2D')).granted).toBe(true);
+        expect(planner.apply(offset('P2D')).granted).toBe(true);
         expect(state.entry('B').planned[0].start.earliest[0]).toMatchObject({
-            gapIn: 'office',
-            gap: Temporal.Duration.from('P2D'),
+            offsetIn: 'office',
+            offset: Temporal.Duration.from('P2D'),
         });
     });
 
-    test('writes the gap of a milestone', () => {
+    test('writes the offset of a milestone', () => {
         const { state, planner } = setup([
             A,
             {
@@ -1340,14 +1342,14 @@ describe('Planner gap edit', () => {
                 end: { earliest: '1d after A.end' },
             },
         ]);
-        const edit = gap('P2D', { id: 'M', edge: 'end' });
+        const edit = offset('P2D', { id: 'M', edge: 'end' });
         expect(planner.apply(edit).granted).toBe(true);
         expect(formatEntry(state.entry('M'), 'UTC').end).toEqual({
             earliest: '2d after A.end',
         });
     });
 
-    test('writes a gap of the latest list', () => {
+    test('writes an offset of the latest list', () => {
         const { state, planner } = setup([
             { id: 'L', start: { earliest: '2026-03-02' }, effort: '1d' },
             {
@@ -1356,7 +1358,7 @@ describe('Planner gap edit', () => {
                 effort: '1d',
             },
         ]);
-        const edit = gap('P2D', {
+        const edit = offset('P2D', {
             id: 'C',
             edge: 'end',
             list: 'latest',
@@ -1368,32 +1370,34 @@ describe('Planner gap edit', () => {
         });
     });
 
-    test('rejects an anchor the edge does not have', () => {
+    test('rejects a dependency the edge does not have', () => {
         const { state, planner } = setup([A, B]);
         const before = state.entry('B');
         for (const edit of [
-            gap('P1D', { edge: 'end' }),
-            gap('P1D', { list: 'latest' }),
-            gap('P1D', { ref: { id: 'A', edge: 'start' } }),
-            gap('P1D', { ref: { id: 'X', edge: 'end' } }),
+            offset('P1D', { edge: 'end' }),
+            offset('P1D', { list: 'latest' }),
+            offset('P1D', { ref: { id: 'A', edge: 'start' } }),
+            offset('P1D', { ref: { id: 'X', edge: 'end' } }),
         ]) {
-            expect(planner.apply(edit).rejection.code).toBe('unknown-anchor');
+            expect(planner.apply(edit).rejection.code).toBe(
+                'unknown-dependency',
+            );
         }
         expect(state.entry('B')).toBe(before);
     });
 
-    test('rejects a gap in months or years', () => {
+    test('rejects an offset in months or years', () => {
         const { planner } = setup([A, B]);
-        expect(planner.apply(gap('P1M')).rejection).toMatchObject({
-            code: 'non-exact-gap',
+        expect(planner.apply(offset('P1M')).rejection).toMatchObject({
+            code: 'non-exact-offset',
             ids: ['B'],
         });
     });
 
-    test('rejects a negative gap naming the anchor and where its gap is zero', () => {
+    test('rejects a negative offset naming the dependency and where its offset is zero', () => {
         const { state, planner } = setup([A, B]);
         const limit = state.entry('B').planned[0].start.earliest[0];
-        expect(planner.apply(gap('-P1D')).rejection).toMatchObject({
+        expect(planner.apply(offset('-P1D')).rejection).toMatchObject({
             code: 'invalid-edit',
             instant: at('2026-03-05T00:00Z'),
             limit,
@@ -1404,10 +1408,10 @@ describe('Planner gap edit', () => {
     test('rejects a malformed edit', () => {
         const { planner } = setup([A, B]);
         for (const edit of [
-            gap('P1D', { gap: '1d' }),
-            gap('P1D', { edge: 'middle' }),
-            gap('P1D', { list: 'both' }),
-            gap('P1D', { ref: 'A.end' }),
+            offset('P1D', { offset: '1d' }),
+            offset('P1D', { edge: 'middle' }),
+            offset('P1D', { list: 'both' }),
+            offset('P1D', { ref: 'A.end' }),
         ]) {
             expect(planner.apply(edit).rejection.code).toBe('invalid-edit');
         }

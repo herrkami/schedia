@@ -121,17 +121,17 @@ function layoutIssues(chartIds) {
                         );
                 }
             const bar = barRect(id);
-            for (const group of wrapper.querySelectorAll('.gap-bar-group')) {
-                const gap = group
-                    .querySelector('.gap-bar')
+            for (const group of wrapper.querySelectorAll('.offset-bar-group')) {
+                const offset = group
+                    .querySelector('.offset-bar')
                     .getBoundingClientRect();
                 const off =
                     group.dataset.side === 'start'
-                        ? gap.right - bar.left
-                        : gap.left - bar.right;
+                        ? offset.right - bar.left
+                        : offset.left - bar.right;
                 if (Math.abs(off) > 1.5)
                     issues.push(
-                        `${where}: ${group.dataset.side} gap bar is ${off.toFixed(1)}px off the bar's edge`,
+                        `${where}: ${group.dataset.side} offset bar is ${off.toFixed(1)}px off the bar's edge`,
                     );
             }
         }
@@ -145,12 +145,12 @@ function layoutIssues(chartIds) {
         const overlaps = (a, b) =>
             Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
             Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
-        for (const gap of chart.querySelectorAll('.gap-bar')) {
-            const rect = gap.getBoundingClientRect();
+        for (const offset of chart.querySelectorAll('.offset-bar')) {
+            const rect = offset.getBoundingClientRect();
             for (const label of outsideLabels)
                 if (overlaps(rect, label.rect))
                     issues.push(
-                        `${chart.id}: a gap bar of ${gap.closest('.bar-wrapper').dataset.id} covers the name of ${label.id}`,
+                        `${chart.id}: an offset bar of ${offset.closest('.bar-wrapper').dataset.id} covers the name of ${label.id}`,
                     );
         }
         for (const path of chart.querySelectorAll('.arrow path')) {

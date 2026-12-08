@@ -63,7 +63,7 @@
                             "design.end",
                             {
                                 "after": "design.end",
-                                "gap": { "duration": "4h", "in": "office" }
+                                "offset": { "duration": "4h", "in": "office" }
                             }
                         ]
                     }
@@ -71,7 +71,7 @@
                 {
                     "effort": "1d 2h",
                     "end": {
-                        "latest": { "before": "delivery.start", "gap": "1d" }
+                        "latest": { "before": "delivery.start", "offset": "1d" }
                     }
                 }
             ]

@@ -394,17 +394,17 @@
         stroke-width: 2;
     }
 
-    & .gap-bar {
+    & .offset-bar {
         fill: var(--g-slack-line-color);
-        opacity: var(--g-gap-opacity);
+        opacity: var(--g-offset-opacity);
     }
 
     /* Only hover text: a press on them starts nothing. */
-    & .bar-wrapper :is(.gap-bar-group, .slack) {
+    & .bar-wrapper :is(.offset-bar-group, .slack) {
         cursor: default;
     }
 
-    & .gap-label {
+    & .offset-label {
         fill: var(--g-text-muted);
         font-size: 10px;
         text-anchor: middle;

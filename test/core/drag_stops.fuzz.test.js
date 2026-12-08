@@ -10,12 +10,12 @@ const NOW = Temporal.Instant.from('2026-01-01T00:00:00Z');
 const DAY0 = Temporal.Instant.from('2026-12-01T00:00:00Z');
 const days = (instant, n) => instant.add({ hours: 24 * n });
 const duration = (days) => Temporal.Duration.from(`P${days}D`);
-const anchor = (ref, edge, gapDays, side = 'after') => ({
+const dependency = (ref, edge, offsetDays, side = 'after') => ({
     ref,
     edge,
     side,
-    gap: duration(gapDays),
-    gapIn: null,
+    offset: duration(offsetDays),
+    offsetIn: null,
 });
 
 /** Mulberry32: a small seeded generator in [0, 1). */
@@ -50,12 +50,12 @@ function chartOf(seed, withGroup) {
         const end = { earliest: [], latest: [] };
         if (i === 0 || random() < 0.4)
             start.earliest.push(days(DAY0, below(12)));
-        const anchors = i === 0 ? 0 : 1 + below(2);
-        for (let j = 0; j < anchors; j++) {
+        const dependencies = i === 0 ? 0 : 1 + below(2);
+        for (let j = 0; j < dependencies; j++) {
             const ref = `E${below(i)}`;
             const list = random() < 0.8 ? start.earliest : end.earliest;
             const edge = random() < 0.7 ? 'end' : 'start';
-            list.push(anchor(ref, edge, below(3)));
+            list.push(dependency(ref, edge, below(3)));
         }
         if (start.earliest.length + end.earliest.length === 0)
             start.earliest.push(DAY0);
@@ -64,9 +64,9 @@ function chartOf(seed, withGroup) {
             if (ref !== i) {
                 const list = random() < 0.7 ? end.latest : start.latest;
                 const edge = random() < 0.5 ? 'end' : 'start';
-                const gap = below(4);
+                const offset = below(4);
                 const side = random() < 0.5 ? 'after' : 'before';
-                list.push(anchor(`E${ref}`, edge, gap, side));
+                list.push(dependency(`E${ref}`, edge, offset, side));
             }
         }
         if (random() < 0.3) end.latest.push(days(DAY0, 10 + below(25)));
@@ -80,13 +80,13 @@ function chartOf(seed, withGroup) {
         const first = `E${below(count)}`;
         const last = `E${below(count)}`;
         const start = {
-            earliest: [anchor(first, 'start', 0)],
-            latest: [anchor(first, 'start', 0)],
+            earliest: [dependency(first, 'start', 0)],
+            latest: [dependency(first, 'start', 0)],
         };
         if (random() < 0.5) start.earliest.push(days(DAY0, below(6) - 3));
         const end = {
-            earliest: [anchor(last, 'end', 0)],
-            latest: [anchor(last, 'end', 0)],
+            earliest: [dependency(last, 'end', 0)],
+            latest: [dependency(last, 'end', 0)],
         };
         entries.push(
             entryOf('G', 'group', Temporal.Duration.from('PT0S'), start, end),
@@ -140,7 +140,7 @@ function failedDrags(seed, withGroup) {
 }
 
 describe('stopped drags make nothing late', () => {
-    // Seeds of the fuzz runs that found the stops' gaps, then a range.
+    // Seeds of the fuzz runs that found the stops' offsets, then a range.
     const seeds = [100278, 100015, 100016, 200079, 100173];
     for (let seed = 300000; seed < 300040; seed++) seeds.push(seed);
 

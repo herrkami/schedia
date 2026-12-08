@@ -34,7 +34,7 @@ export function parseTime(value, timeZone) {
     return null;
 }
 
-const ANCHOR_FORM = /^(\S.*?)\s+(after|before)\s+(\S+)$/;
+const DEPENDENCY_FORM = /^(\S.*?)\s+(after|before)\s+(\S+)$/;
 
 /** `<id>.start|end`; a bare id is `.end` after `after`, `.start` after `before`. */
 function parseAnchorEdge(text, side) {
@@ -47,62 +47,81 @@ function parseAnchorEdge(text, side) {
 }
 
 /** @returns {Temporal.Duration|null} null unless non-negative and exact */
-function parseGap(value) {
-    const gap =
+function parseOffset(value) {
+    const offset =
         value instanceof Temporal.Duration ? value : tryParseDuration(value);
-    if (!gap || gap.sign < 0 || !isExactDuration(gap)) return null;
-    return gap;
+    if (!offset || offset.sign < 0 || !isExactDuration(offset)) return null;
+    return offset;
 }
 
-const ANCHOR_KEYS = ['after', 'before', 'gap'];
-const GAP_KEYS = ['duration', 'in'];
+const DEPENDENCY_KEYS = ['after', 'before', 'offset'];
+const OFFSET_KEYS = ['duration', 'in'];
 const hasOnlyKeys = (object, keys) =>
     Object.keys(object).every((key) => keys.includes(key));
 
 /** Null for a time instead of an entry edge, such as `2026-12-08.end`. */
-function anchor(edgeText, side, gap, gapIn, timeZone) {
-    if (typeof edgeText !== 'string' || edgeText === '' || !gap) return null;
+function dependency(edgeText, side, offset, offsetIn, timeZone) {
+    if (typeof edgeText !== 'string' || edgeText === '' || !offset) return null;
     const edge = parseAnchorEdge(edgeText, side);
     if (parseTime(edgeText, timeZone) || parseTime(edge.ref, timeZone)) {
         return null;
     }
-    return { ...edge, side, gap, gapIn };
+    return { ...edge, side, offset, offsetIn };
 }
 
-function parseAnchorString(text, timeZone) {
-    const match = ANCHOR_FORM.exec(text);
+function parseDependencyString(text, timeZone) {
+    const match = DEPENDENCY_FORM.exec(text);
     if (!match) {
-        return anchor(text, 'after', new Temporal.Duration(), null, timeZone);
+        return dependency(
+            text,
+            'after',
+            new Temporal.Duration(),
+            null,
+            timeZone,
+        );
     }
-    const [, gap, side, edgeText] = match;
-    return anchor(edgeText, side, parseGap(gap), null, timeZone);
+    const [, offset, side, edgeText] = match;
+    return dependency(edgeText, side, parseOffset(offset), null, timeZone);
 }
 
-function parseAnchorObject(value, timeZone) {
-    if (!hasOnlyKeys(value, ANCHOR_KEYS)) return null;
+function parseDependencyObject(value, timeZone) {
+    if (!hasOnlyKeys(value, DEPENDENCY_KEYS)) return null;
     if ('after' in value === 'before' in value) return null;
     const side = 'after' in value ? 'after' : 'before';
-    const { gap = new Temporal.Duration() } = value;
-    if (typeof gap === 'string' || gap instanceof Temporal.Duration) {
-        return anchor(value[side], side, parseGap(gap), null, timeZone);
+    const { offset = new Temporal.Duration() } = value;
+    if (typeof offset === 'string' || offset instanceof Temporal.Duration) {
+        return dependency(
+            value[side],
+            side,
+            parseOffset(offset),
+            null,
+            timeZone,
+        );
     }
-    if (gap === null || typeof gap !== 'object') return null;
-    if (!hasOnlyKeys(gap, GAP_KEYS)) return null;
-    if (typeof gap.in !== 'string' || gap.in === '') return null;
-    return anchor(value[side], side, parseGap(gap.duration), gap.in, timeZone);
+    if (offset === null || typeof offset !== 'object') return null;
+    if (!hasOnlyKeys(offset, OFFSET_KEYS)) return null;
+    if (typeof offset.in !== 'string' || offset.in === '') return null;
+    return dependency(
+        value[side],
+        side,
+        parseOffset(offset.duration),
+        offset.in,
+        timeZone,
+    );
 }
 
 /**
- * A time, or an anchor in string (`1d after design.end`) or object form
- * (`{ after: 'design.end', gap: '1d' }`).
- * @returns {Temporal.Instant|{ref: string, edge: 'start'|'end', side: 'after'|'before', gap: Temporal.Duration, gapIn: string|null}|null}
+ * A time, or a dependency in string (`1d after design.end`) or object form
+ * (`{ after: 'design.end', offset: '1d' }`).
+ * @returns {Temporal.Instant|{ref: string, edge: 'start'|'end', side: 'after'|'before', offset: Temporal.Duration, offsetIn: string|null}|null}
  */
 export function parseLimit(value, timeZone) {
     const time = parseTime(value, timeZone);
     if (time) return time;
-    if (typeof value === 'string') return parseAnchorString(value, timeZone);
+    if (typeof value === 'string')
+        return parseDependencyString(value, timeZone);
     if (value !== null && typeof value === 'object') {
-        return parseAnchorObject(value, timeZone);
+        return parseDependencyObject(value, timeZone);
     }
     return null;
 }
@@ -111,13 +130,13 @@ export function parseLimit(value, timeZone) {
 export function formatLimit(limit, timeZone) {
     if (limit instanceof Temporal.Instant) return formatTime(limit, timeZone);
     const edge = `${limit.ref}.${limit.edge}`;
-    if (limit.gapIn) {
-        const duration = formatEffort(limit.gap) || '0h';
-        const gap = { duration, in: limit.gapIn };
-        return { [limit.side]: edge, gap };
+    if (limit.offsetIn) {
+        const duration = formatEffort(limit.offset) || '0h';
+        const offset = { duration, in: limit.offsetIn };
+        return { [limit.side]: edge, offset };
     }
-    if (limit.gap.sign !== 0) {
-        return `${formatEffort(limit.gap)} ${limit.side} ${edge}`;
+    if (limit.offset.sign !== 0) {
+        return `${formatEffort(limit.offset)} ${limit.side} ${edge}`;
     }
     return limit.side === 'after' ? edge : { before: edge };
 }

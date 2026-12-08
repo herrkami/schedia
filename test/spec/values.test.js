@@ -48,50 +48,59 @@ describe('parseTime', () => {
 });
 
 const duration = (iso) => Temporal.Duration.from(iso);
-const anchor = (ref, edge, side = 'after', gap = 'PT0S', gapIn = null) => ({
+const dependency = (
+    ref,
+    edge,
+    side = 'after',
+    offset = 'PT0S',
+    offsetIn = null,
+) => ({
     ref,
     edge,
     side,
-    gap: duration(gap),
-    gapIn,
+    offset: duration(offset),
+    offsetIn,
 });
 
 describe('parseLimit', () => {
     test.each([
-        ['design.end', anchor('design', 'end')],
-        ['design.start', anchor('design', 'start')],
-        ['design', anchor('design', 'end')],
-        ['v1.2.end', anchor('v1.2', 'end')],
-        ['v1.2', anchor('v1.2', 'end')],
-        ['1d after design.end', anchor('design', 'end', 'after', 'P1D')],
-        ['1d before launch.start', anchor('launch', 'start', 'before', 'P1D')],
-        ['1d after design', anchor('design', 'end', 'after', 'P1D')],
-        ['1d before design', anchor('design', 'start', 'before', 'P1D')],
-        ['1d 2h after A.end', anchor('A', 'end', 'after', 'P1DT2H')],
-        ['0d after A.start', anchor('A', 'start')],
-    ])('reads the anchor string %s', (text, expected) => {
+        ['design.end', dependency('design', 'end')],
+        ['design.start', dependency('design', 'start')],
+        ['design', dependency('design', 'end')],
+        ['v1.2.end', dependency('v1.2', 'end')],
+        ['v1.2', dependency('v1.2', 'end')],
+        ['1d after design.end', dependency('design', 'end', 'after', 'P1D')],
+        [
+            '1d before launch.start',
+            dependency('launch', 'start', 'before', 'P1D'),
+        ],
+        ['1d after design', dependency('design', 'end', 'after', 'P1D')],
+        ['1d before design', dependency('design', 'start', 'before', 'P1D')],
+        ['1d 2h after A.end', dependency('A', 'end', 'after', 'P1DT2H')],
+        ['0d after A.start', dependency('A', 'start')],
+    ])('reads the dependency string %s', (text, expected) => {
         expect(parseLimit(text, 'UTC')).toEqual(expected);
     });
 
-    test('reads anchor objects', () => {
-        expect(parseLimit({ after: 'design.end', gap: '1d' }, 'UTC')).toEqual(
-            anchor('design', 'end', 'after', 'P1D'),
-        );
+    test('reads dependency objects', () => {
+        expect(
+            parseLimit({ after: 'design.end', offset: '1d' }, 'UTC'),
+        ).toEqual(dependency('design', 'end', 'after', 'P1D'));
         expect(parseLimit({ before: 'launch' }, 'UTC')).toEqual(
-            anchor('launch', 'start', 'before'),
+            dependency('launch', 'start', 'before'),
         );
         expect(
-            parseLimit({ after: 'A', gap: duration('PT3H') }, 'UTC'),
-        ).toEqual(anchor('A', 'end', 'after', 'PT3H'));
+            parseLimit({ after: 'A', offset: duration('PT3H') }, 'UTC'),
+        ).toEqual(dependency('A', 'end', 'after', 'PT3H'));
         expect(
             parseLimit(
                 {
                     before: 'launch.start',
-                    gap: { duration: '1d', in: 'office' },
+                    offset: { duration: '1d', in: 'office' },
                 },
                 'UTC',
             ),
-        ).toEqual(anchor('launch', 'start', 'before', 'P1D', 'office'));
+        ).toEqual(dependency('launch', 'start', 'before', 'P1D', 'office'));
     });
 
     test.each([
@@ -104,13 +113,13 @@ describe('parseLimit', () => {
         [null],
         [{}],
         [{ after: 'A.end', before: 'B.start' }],
-        [{ after: 'A.end', gap: '-1d' }],
-        [{ after: 'A.end', gap: '1y' }],
-        [{ after: 'A.end', gap: { duration: '1d' } }],
-        [{ after: 'A.end', gap: 5 }],
+        [{ after: 'A.end', offset: '-1d' }],
+        [{ after: 'A.end', offset: '1y' }],
+        [{ after: 'A.end', offset: { duration: '1d' } }],
+        [{ after: 'A.end', offset: 5 }],
         [{ after: 5 }],
-        [{ after: 'A.end', gapp: '1d' }],
-        [{ after: 'A.end', gap: { duration: '1d', in: 'office', of: 'x' } }],
+        [{ after: 'A.end', offsett: '1d' }],
+        [{ after: 'A.end', offset: { duration: '1d', in: 'office', of: 'x' } }],
         ['1d after 2026-12-08'],
         ['1d before 2026-12-08.start'],
         [{ after: '2026-12-08' }],
@@ -130,17 +139,17 @@ describe('parseLimit', () => {
 
 describe('formatLimit', () => {
     test.each([
-        [anchor('A', 'start'), 'A.start'],
-        [anchor('A', 'end', 'after', 'P2D'), '2d after A.end'],
-        [anchor('A', 'end', 'before', 'P1D'), '1d before A.end'],
-        [anchor('A', 'start', 'before'), { before: 'A.start' }],
+        [dependency('A', 'start'), 'A.start'],
+        [dependency('A', 'end', 'after', 'P2D'), '2d after A.end'],
+        [dependency('A', 'end', 'before', 'P1D'), '1d before A.end'],
+        [dependency('A', 'start', 'before'), { before: 'A.start' }],
         [
-            anchor('A', 'end', 'after', 'P1D', 'office'),
-            { after: 'A.end', gap: { duration: '1d', in: 'office' } },
+            dependency('A', 'end', 'after', 'P1D', 'office'),
+            { after: 'A.end', offset: { duration: '1d', in: 'office' } },
         ],
         [
-            anchor('A', 'end', 'after', 'PT0S', 'office'),
-            { after: 'A.end', gap: { duration: '0h', in: 'office' } },
+            dependency('A', 'end', 'after', 'PT0S', 'office'),
+            { after: 'A.end', offset: { duration: '0h', in: 'office' } },
         ],
     ])('writes %j as %j', (limit, expected) => {
         expect(formatLimit(limit, tz)).toEqual(expected);
@@ -151,7 +160,7 @@ describe('formatLimit', () => {
     });
 });
 
-test('a zero gap in a TimeSet survives a round trip', () => {
-    const spec = { after: 'A.end', gap: { duration: '0h', in: 'office' } };
+test('a zero offset in a TimeSet survives a round trip', () => {
+    const spec = { after: 'A.end', offset: { duration: '0h', in: 'office' } };
     expect(formatLimit(parseLimit(spec, tz), tz)).toEqual(spec);
 });

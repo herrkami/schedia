@@ -258,7 +258,7 @@ const lateProblem = (state, entry, edge, instant, { limit, instant: at }) => ({
 
 /**
  * One `late` problem per own `latest` limit a scheduled PlannedSlot misses,
- * dropped conflict anchors included.
+ * dropped conflict dependencies included.
  * @param {(limit: object) => Temporal.Instant | undefined} resolve
  */
 export function lateProblems(state, entry, resolve) {
@@ -288,7 +288,7 @@ export function lateProblems(state, entry, resolve) {
 
 /**
  * The earliest own end `latest` limit a scheduled PlannedSlot misses, dropped
- * conflict anchors included.
+ * conflict dependencies included.
  * @param {(limit: object) => Temporal.Instant | undefined} resolve
  * @returns {{ instant: Temporal.Instant, limit: object } | null}
  */

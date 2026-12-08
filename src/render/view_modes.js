@@ -234,7 +234,7 @@ const DEFAULT_OPTIONS = {
     highlights: [], // [{ timeSet: id, color, label? }]
     language: 'en',
     lines: 'both',
-    move_writes: 'placement', // 'placement' | 'gap'
+    move_writes: 'placement', // 'placement' | 'offset'
     padding: 18,
     popup: (ctx) => {
         const { entry } = ctx;

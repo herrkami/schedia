@@ -28,14 +28,14 @@ function entry(id, earliest = [], scheduled = []) {
     };
 }
 
-const anchor = (ref, edge) => ({
+const dependency = (ref, edge) => ({
     ref,
     edge,
     side: 'after',
-    gap: new Temporal.Duration(),
-    gapIn: null,
+    offset: new Temporal.Duration(),
+    offsetIn: null,
 });
-const endOf = (ref) => [anchor(ref, 'end')];
+const endOf = (ref) => [dependency(ref, 'end')];
 const ids = (entries) => entries.map((e) => e.id);
 
 function stateOf(...entries) {
@@ -75,45 +75,45 @@ describe('State.order', () => {
         expect(ids(blocked)).toEqual(['C']);
     });
 
-    test('follows anchors in earliest lists only', () => {
+    test('follows dependencies in earliest lists only', () => {
         const a = entry('A');
-        a.planned[0].end.latest = [anchor('B', 'start')];
+        a.planned[0].end.latest = [dependency('B', 'start')];
         const state = stateOf(a, entry('B', endOf('A')));
         const { order, cyclic } = state.order();
         expect(ids(order)).toEqual(['A', 'B']);
         expect(cyclic).toEqual([]);
-        expect(state.anchorPairs()).toEqual([
+        expect(state.dependencyPairs()).toEqual([
             { from: 'B', to: 'A' },
             { from: 'A', to: 'B' },
         ]);
     });
 
-    test('puts the entry a latest anchor points to first where it can', () => {
+    test('puts the entry a latest dependency points to first where it can', () => {
         const a = entry('A');
-        a.planned[0].end.latest = [anchor('B', 'start')];
+        a.planned[0].end.latest = [dependency('B', 'start')];
         const { order } = stateOf(a, entry('B')).order();
         expect(ids(order)).toEqual(['B', 'A']);
     });
 
-    test('ignores anchors to unknown entries', () => {
+    test('ignores dependencies to unknown entries', () => {
         const state = stateOf(entry('A', endOf('X')));
         expect(ids(state.order().order)).toEqual(['A']);
-        expect(state.anchorPairs()).toEqual([]);
+        expect(state.dependencyPairs()).toEqual([]);
     });
 });
 
-describe('State.anchorPairs', () => {
+describe('State.dependencyPairs', () => {
     test('lists each pair once', () => {
         const b = entry('B', endOf('A'));
-        b.planned[0].end.latest = [anchor('A', 'start')];
-        expect(stateOf(entry('A'), b).anchorPairs()).toEqual([
+        b.planned[0].end.latest = [dependency('A', 'start')];
+        expect(stateOf(entry('A'), b).dependencyPairs()).toEqual([
             { from: 'A', to: 'B' },
         ]);
     });
 
-    test('a self-anchor draws no arrow but is a cycle', () => {
+    test('a self-dependency draws no arrow but is a cycle', () => {
         const state = stateOf(entry('A', endOf('A')), entry('B', endOf('A')));
-        expect(state.anchorPairs()).toEqual([{ from: 'A', to: 'B' }]);
+        expect(state.dependencyPairs()).toEqual([{ from: 'A', to: 'B' }]);
         expect(ids(state.order().members)).toEqual(['A']);
     });
 });
@@ -247,17 +247,17 @@ describe('State copy', () => {
     });
 });
 
-describe('State.anchorLimits', () => {
-    test('lists every anchor limit with its PlannedSlot, edge and list', () => {
+describe('State.dependencyLimits', () => {
+    test('lists every dependency limit with its PlannedSlot, edge and list', () => {
         const b = entry('B', endOf('A'));
         b.planned.push({
             id: 'B#1',
             effort: Temporal.Duration.from('P1D'),
             start: { earliest: [], latest: [] },
-            end: { earliest: [], latest: [anchor('A', 'start')] },
+            end: { earliest: [], latest: [dependency('A', 'start')] },
         });
         b.planned[0].end.earliest = [at('2026-03-01T00:00Z')];
-        const limits = stateOf(entry('A'), b).anchorLimits();
+        const limits = stateOf(entry('A'), b).dependencyLimits();
         expect(
             limits.map(({ id, planned, edge, list, limit }) => [
                 id,

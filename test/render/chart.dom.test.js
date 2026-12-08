@@ -141,7 +141,7 @@ describe('option now', () => {
 });
 
 describe('option move_writes', () => {
-    const gapped = {
+    const withOffset = {
         timeZone: 'UTC',
         entries: [
             { id: 'A', start: { earliest: '2026-03-02' }, effort: '3d' },
@@ -157,14 +157,14 @@ describe('option move_writes', () => {
     const startOfB = (gantt) =>
         gantt.getState().entries.find(({ id }) => id === 'B').start;
 
-    test("'gap' lets a move rewrite the gap", () => {
-        const { gantt } = mountGantt(gapped, { move_writes: 'gap' });
+    test("'offset' lets a move rewrite the offset", () => {
+        const { gantt } = mountGantt(withOffset, { move_writes: 'offset' });
         expect(moveB(gantt).granted).toBe(true);
         expect(startOfB(gantt)).toEqual({ earliest: '3d after A.end' });
     });
 
     test("updateOptions back to 'placement' writes the placement", () => {
-        const { gantt } = mountGantt(gapped, { move_writes: 'gap' });
+        const { gantt } = mountGantt(withOffset, { move_writes: 'offset' });
         gantt.updateOptions({ move_writes: 'placement' });
         moveB(gantt);
         expect(startOfB(gantt)).toEqual({ earliest: '1d after A.end' });
@@ -211,7 +211,7 @@ describe('now line and labelled marks', () => {
         );
     });
 
-    test('an entry missing a dropped anchor is late by that limit', () => {
+    test('an entry missing a dropped dependency is late by that limit', () => {
         const conflict = {
             timeZone: 'UTC',
             entries: [
@@ -266,7 +266,7 @@ describe('now line and labelled marks', () => {
         expect(bar.classList.contains('critical')).toBe(true);
     });
 
-    test('a late mark appears and clears when only the anchor target moves', () => {
+    test('a late mark appears and clears when only the dependency target moves', () => {
         const spec = {
             timeZone: 'UTC',
             entries: [
@@ -760,7 +760,7 @@ describe('chart dragFeel', () => {
     });
 });
 
-describe('gap bars', () => {
+describe('offset bars', () => {
     const buffered = {
         timeZone: 'UTC',
         entries: [
@@ -783,25 +783,26 @@ describe('gap bars', () => {
     const barsOf = (wrapper, id) =>
         wrapper.querySelector(`.bar-wrapper[data-id="${id}"]`);
 
-    test('draws the gap beside the limited edge with a label and the hover text', () => {
+    test('draws the offset beside the limited edge with a label and the hover text', () => {
         const { wrapper } = mountGantt(buffered);
-        const gap = barsOf(wrapper, 'C').querySelector('.gap-bar');
+        const offset = barsOf(wrapper, 'C').querySelector('.offset-bar');
         const bar = barsOf(wrapper, 'C').querySelector('.bar');
-        expect(gap.getEndX()).toBeCloseTo(bar.getX());
-        expect(gap.getHeight()).toBeLessThan(bar.getHeight());
+        expect(offset.getEndX()).toBeCloseTo(bar.getX());
+        expect(offset.getHeight()).toBeLessThan(bar.getHeight());
         expect(
-            barsOf(wrapper, 'C').querySelector('.gap-label').textContent,
+            barsOf(wrapper, 'C').querySelector('.offset-label').textContent,
         ).toBe('1d');
         expect(
-            barsOf(wrapper, 'C').querySelector('.gap-bars title').textContent,
+            barsOf(wrapper, 'C').querySelector('.offset-bars title')
+                .textContent,
         ).toBe(
-            'Content starts at least 1d after end of Design. Drag its handle to change the gap.',
+            'Content starts at least 1d after end of Design. Drag its handle to change the offset.',
         );
     });
 
-    test('draws none for an entry without a gap', () => {
+    test('draws none for an entry without an offset', () => {
         const { wrapper } = mountGantt(buffered);
-        expect(barsOf(wrapper, 'D').querySelector('.gap-bar')).toBe(null);
+        expect(barsOf(wrapper, 'D').querySelector('.offset-bar')).toBe(null);
     });
 });
 
@@ -842,7 +843,7 @@ describe('option arrows', () => {
     ];
     const mount = (options) => mountGantt(spec, options);
 
-    test("'edges' is the default and draws one arrow per anchor limit", () => {
+    test("'edges' is the default and draws one arrow per dependency limit", () => {
         const { gantt, wrapper } = mount();
         expect(gantt.chart.options.arrows).toBe('edges');
         const pairs = arrows(wrapper)
@@ -861,7 +862,7 @@ describe('option arrows', () => {
         ]);
     });
 
-    test("'entries' draws one arrow per anchor pair", () => {
+    test("'entries' draws one arrow per dependency pair", () => {
         const { wrapper } = mount({ arrows: 'entries' });
         expect(arrows(wrapper).length).toBe(5);
         expect(arrows(wrapper, '.latest').length).toBe(0);

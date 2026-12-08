@@ -46,15 +46,15 @@ function entry(
 }
 
 const day = (md) => at(`2026-${md}T00:00:00Z`);
-const anchor = (ref, edge, gap = 'PT0S', side = 'after') => ({
+const dependency = (ref, edge, offset = 'PT0S', side = 'after') => ({
     ref,
     edge,
     side,
-    gap: Temporal.Duration.from(gap),
-    gapIn: null,
+    offset: Temporal.Duration.from(offset),
+    offsetIn: null,
 });
-const endOf = (ref, gap, side) => anchor(ref, 'end', gap, side);
-const startOf = (ref, gap, side) => anchor(ref, 'start', gap, side);
+const endOf = (ref, offset, side) => dependency(ref, 'end', offset, side);
+const startOf = (ref, offset, side) => dependency(ref, 'start', offset, side);
 
 function run(entries, timeZone = 'UTC') {
     const state = new State({ now: NOW, timeZone });
@@ -77,7 +77,7 @@ describe('schedule', () => {
         }),
     ];
 
-    test('pushes a dependent behind its anchor', () => {
+    test('pushes a dependent behind its dependency', () => {
         const { state, changed } = run(chain());
         expect(span(state, 'A')).toEqual([
             '2026-03-01T00:00:00Z',
@@ -104,7 +104,7 @@ describe('schedule', () => {
         expect(changed.has('B')).toBe(true);
     });
 
-    test('the latest of several anchors wins', () => {
+    test('the latest of several dependencies wins', () => {
         const { state } = run([
             entry('A', { start: { earliest: [day('03-01')] }, effort: 'P2D' }),
             entry('C', { start: { earliest: [day('03-01')] }, effort: 'P6D' }),
@@ -113,7 +113,7 @@ describe('schedule', () => {
         expect(span(state, 'B')[0]).toBe('2026-03-07T00:00:00Z');
     });
 
-    test('a start anchor uses the start of the anchored entry', () => {
+    test('a start dependency uses the start of the anchored entry', () => {
         const { state } = run([
             entry('A', { start: { earliest: [day('03-04')] }, effort: 'P6D' }),
             entry('B', { start: { earliest: [startOf('A')] } }),
@@ -136,7 +136,7 @@ describe('schedule', () => {
         );
     });
 
-    test('skips an unknown anchor and reports it', () => {
+    test('skips an unknown dependency and reports it', () => {
         const { state, problems } = run([
             entry('B', { start: { earliest: [day('03-05'), endOf('X')] } }),
         ]);
@@ -168,7 +168,7 @@ describe('schedule', () => {
         expect(span(state, 'D')[0]).toBe(span(state, 'A')[1]);
     });
 
-    test('a cyclic entry still follows anchors to scheduled entries', () => {
+    test('a cyclic entry still follows dependencies to scheduled entries', () => {
         const { state } = run([
             entry('P', { start: { earliest: [day('03-10')] } }),
             entry('A', {
@@ -389,7 +389,7 @@ describe('schedule with availability', () => {
             at('2026-12-07T09:00Z'),
         );
     });
-    test('anchors see the last end', () => {
+    test('dependencies see the last end', () => {
         const { state } = scheduled(
             [
                 entry('A', {
@@ -447,7 +447,7 @@ describe('schedule with availability', () => {
             at('2026-03-29T23:00Z'),
         );
     });
-    test('a start anchor resolves to the first ScheduledSlot start', () => {
+    test('a start dependency resolves to the first ScheduledSlot start', () => {
         const { state } = scheduled(
             [
                 entry('A', {
@@ -500,11 +500,11 @@ describe('schedule with availability', () => {
     });
 });
 
-describe('schedule gaps', () => {
+describe('schedule offsets', () => {
     const a = () =>
         entry('A', { start: { earliest: [day('03-01')] }, effort: 'P2D' });
 
-    test('a gap after an edge adds elapsed time', () => {
+    test('an offset after an edge adds elapsed time', () => {
         const { state } = run([
             a(),
             entry('B', { start: { earliest: [endOf('A', 'P2D')] } }),
@@ -512,7 +512,7 @@ describe('schedule gaps', () => {
         expect(span(state, 'B')[0]).toBe('2026-03-05T00:00:00Z');
     });
 
-    test('a gap before an edge subtracts elapsed time', () => {
+    test('an offset before an edge subtracts elapsed time', () => {
         const { state } = run([
             a(),
             entry('B', { start: { earliest: [endOf('A', 'P1D', 'before')] } }),
@@ -520,7 +520,7 @@ describe('schedule gaps', () => {
         expect(span(state, 'B')[0]).toBe('2026-03-02T00:00:00Z');
     });
 
-    test('a day of gap is 24 hours across the spring change', () => {
+    test('a day of offset is 24 hours across the spring change', () => {
         const { state } = run(
             [
                 entry('A', {
@@ -550,9 +550,9 @@ describe('schedule gaps', () => {
             ),
             'UTC',
         );
-        const inOffice = (ref, gap) => ({
-            ...endOf(ref, gap),
-            gapIn: 'office',
+        const inOffice = (ref, offset) => ({
+            ...endOf(ref, offset),
+            offsetIn: 'office',
         });
         function runWithOffice(entries) {
             const state = new State({
@@ -564,7 +564,7 @@ describe('schedule gaps', () => {
             return { state, ...schedule(state) };
         }
 
-        test('a gap counts only the TimeSet time', () => {
+        test('an offset counts only the TimeSet time', () => {
             const { state } = runWithOffice([
                 entry('A', {
                     start: { earliest: [at('2026-03-06T09:00:00Z')] },
@@ -605,7 +605,7 @@ describe('schedule gaps', () => {
                 });
 
             test.each(['2026-03-04T17:00:00Z', '2026-03-04T18:00:00Z'])(
-                'at %s is not late for a task scheduled after the gap',
+                'at %s is not late for a task scheduled after the offset',
                 (limit) => {
                     const { state, problems } = officeState([task(limit)]);
                     expect(span(state, 'T')).toEqual([
@@ -652,7 +652,7 @@ describe('schedule gaps', () => {
                 a(),
                 entry('B', {
                     start: {
-                        earliest: [{ ...endOf('A', 'PT8H'), gapIn: 'lab' }],
+                        earliest: [{ ...endOf('A', 'PT8H'), offsetIn: 'lab' }],
                     },
                 }),
             ]);
@@ -766,7 +766,7 @@ describe('schedule by kind', () => {
         ]);
     });
 
-    test('start and end anchors to a milestone are its instant', () => {
+    test('start and end dependencies to a milestone are its instant', () => {
         const { state } = scheduled([
             entry('M', { kind: 'milestone', end: { latest: [day('12-18')] } }),
             entry('D', { start: { earliest: [endOf('M')] } }),
@@ -859,7 +859,7 @@ describe('schedule by kind', () => {
         ]);
         expect(problems.map((p) => [p.code, p.ids])).toEqual([
             ['unknown-ref', ['C', 'X']],
-            ['non-exact-gap', ['C']],
+            ['non-exact-offset', ['C']],
             ['missing-limit', ['C']],
         ]);
         expect(state.entry('C').scheduled).toEqual([]);
@@ -867,7 +867,7 @@ describe('schedule by kind', () => {
     });
 });
 
-describe('schedule validates anchors in every limit list', () => {
+describe('schedule validates dependencies in every limit list', () => {
     const lists = [
         ['start', 'earliest'],
         ['start', 'latest'],
@@ -894,19 +894,19 @@ describe('schedule validates anchors in every limit list', () => {
             entry('A', { start: { earliest: [day('03-01')] } }),
             holding(edge, list, endOf('A', 'P1M')),
         ]);
-        const nonExactGap = schedule(state).problems;
+        const nonExactOffset = schedule(state).problems;
         state.replaceAll([
             entry('A', { start: { earliest: [day('03-01')] } }),
-            holding(edge, list, { ...endOf('A', 'PT1H'), gapIn: 'lab' }),
+            holding(edge, list, { ...endOf('A', 'PT1H'), offsetIn: 'lab' }),
         ]);
         const unknownTimeSet = schedule(state).problems;
         expect(
-            [unknownRef, nonExactGap, unknownTimeSet].map((problems) =>
+            [unknownRef, nonExactOffset, unknownTimeSet].map((problems) =>
                 problems.map(({ code, ids }) => [code, ids]),
             ),
         ).toEqual([
             [['unknown-ref', ['B', 'X']]],
-            [['non-exact-gap', ['B']]],
+            [['non-exact-offset', ['B']]],
             [['unknown-time-set', ['B']]],
         ]);
     });
@@ -967,7 +967,7 @@ describe('schedule windows and slack', () => {
         expect(slackOf(state, state.entry('A')).before.toString()).toBe('PT0S');
     });
 
-    test('slack before runs from the earliest allowed start, anchors resolved against scheduled edges', () => {
+    test('slack before runs from the earliest allowed start, dependencies resolved against scheduled edges', () => {
         const { state } = run([
             entry('C', { end: { latest: [day('12-10')] } }),
             entry('D', { start: { earliest: [endOf('C'), day('12-01')] } }),
@@ -1082,7 +1082,7 @@ describe('schedule windows and slack', () => {
         ]);
     });
 
-    test('an end anchor limits every PlannedSlot of its target', () => {
+    test('an end dependency limits every PlannedSlot of its target', () => {
         const { state } = run([
             twoPlanned('X', [
                 { effort: 'P1D', start: { earliest: [day('12-02')] } },
@@ -1099,7 +1099,7 @@ describe('schedule windows and slack', () => {
         expect(afterOf(state, 'X')).toBe('P1D');
     });
 
-    test('a start anchor limits only the first PlannedSlot', () => {
+    test('a start dependency limits only the first PlannedSlot', () => {
         const { state } = run([
             twoPlanned('X', [
                 { effort: 'P1D', start: { earliest: [day('12-02')] } },
@@ -1116,7 +1116,7 @@ describe('schedule windows and slack', () => {
         expect(afterOf(state, 'X')).toBe('P3D');
     });
 
-    test('a start anchor with a gap limits through availability', () => {
+    test('a start dependency with an offset limits through availability', () => {
         const { state } = withAvailability(
             [
                 entry('X', {
@@ -1139,7 +1139,7 @@ describe('schedule windows and slack', () => {
         expect(endLatestOf(state, 'X')).toEqual(at('2026-12-08T17:00Z'));
     });
 
-    test('a latest end anchor never moves its target', () => {
+    test('a latest end dependency never moves its target', () => {
         const { state, problems } = run([
             entry('X', { start: { earliest: [day('12-05')] } }),
             entry('D', {
@@ -1166,7 +1166,7 @@ describe('schedule windows and slack', () => {
         ]);
     });
 
-    test('late names an anchor with its gap, once per missed limit', () => {
+    test('late names a dependency with its offset, once per missed limit', () => {
         const { problems } = run([
             entry('A', { start: { earliest: [day('12-01')] } }),
             entry('B', {
@@ -1241,7 +1241,7 @@ describe('schedule windows and slack', () => {
         expect(afterOf(state, 'M')).toBe('PT0S');
     });
 
-    describe("a group passes its dependents' limits to its end anchors", () => {
+    describe("a group passes its dependents' limits to its end dependencies", () => {
         const entries = (dependentLatestEnd) => [
             entry('A', { start: { earliest: [day('12-01')] } }),
             entry('C', { start: { earliest: [day('12-02')] }, effort: 'P2D' }),
@@ -1272,7 +1272,7 @@ describe('schedule windows and slack', () => {
         });
     });
 
-    test('a group passes its fixed latest end to its end.latest anchors', () => {
+    test('a group passes its fixed latest end to its end.latest dependencies', () => {
         const { state } = run([
             entry('C', { start: { earliest: [day('12-02')] }, effort: 'P2D' }),
             entry('P', {
@@ -1395,7 +1395,7 @@ describe('schedule windows and slack', () => {
         expect(afterOf(state, 'A')).toBe('P5D');
     });
 
-    test('a gap in months is a problem and the limit is unusable', () => {
+    test('an offset in months is a problem and the limit is unusable', () => {
         const { state, problems } = run([
             entry('A', { start: { earliest: [day('12-01')] } }),
             entry('B', {
@@ -1405,8 +1405,8 @@ describe('schedule windows and slack', () => {
         ]);
         expect(problems).toEqual([
             {
-                code: 'non-exact-gap',
-                message: 'B has a gap in months or years to A',
+                code: 'non-exact-offset',
+                message: 'B has an offset in months or years to A',
                 ids: ['B'],
             },
         ]);
@@ -1839,7 +1839,7 @@ describe('window causes', () => {
         expect(endLatestCauseOf(state, 'A')).toEqual({ id: 'G', edge: 'end' });
     });
 
-    test('an own end.latest anchor is named by its limit', () => {
+    test('an own end.latest dependency is named by its limit', () => {
         const limit = startOf('C', 'P1D');
         const { state } = run([
             entry('C', {
@@ -1866,7 +1866,7 @@ describe('window causes', () => {
     });
 });
 
-describe('anchors in latest lists', () => {
+describe('dependencies in latest lists', () => {
     // A ends before B starts, B starts after A ends.
     const pair = (bEarliest = []) => [
         entry('A', {
@@ -1905,7 +1905,7 @@ describe('anchors in latest lists', () => {
     });
 
     describe('the plan data example', () => {
-        const plan = (launchGap) => [
+        const plan = (launchOffset) => [
             entry('design', { start: { earliest: [day('12-01')] } }),
             entry('content', {
                 effort: 'P2D',
@@ -1916,7 +1916,7 @@ describe('anchors in latest lists', () => {
             }),
             entry('launch', {
                 kind: 'milestone',
-                start: { earliest: [endOf('content', launchGap)] },
+                start: { earliest: [endOf('content', launchOffset)] },
             }),
         ];
 
@@ -1938,7 +1938,7 @@ describe('anchors in latest lists', () => {
         });
     });
 
-    test('wait for their anchor entry where earliest anchors allow', () => {
+    test('wait for their dependency entry where earliest dependencies allow', () => {
         const { state, problems } = run([
             entry('A', { end: { latest: [startOf('B')] } }),
             entry('B', {
@@ -2018,7 +2018,7 @@ describe('a group end', () => {
 });
 
 describe('problems are reported once', () => {
-    test('an unusable anchor in a lock', () => {
+    test('an unusable dependency in a lock', () => {
         const lock = endOf('X');
         const { problems } = run([
             entry('A', {
@@ -2028,7 +2028,7 @@ describe('problems are reported once', () => {
         expect(problems.map(({ code }) => code)).toEqual(['unknown-ref']);
     });
 
-    test('a missed dropped conflict anchor is late once', () => {
+    test('a missed dropped conflict dependency is late once', () => {
         const { problems } = run([
             entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' }),
             entry('D', {
@@ -2065,7 +2065,7 @@ describe('missedLatestOf', () => {
     const draft = () =>
         entry('A', { start: { earliest: [day('03-02')] }, effort: 'P2D' });
 
-    test('is the dropped conflict anchor the scheduled end exceeds', () => {
+    test('is the dropped conflict dependency the scheduled end exceeds', () => {
         const limit = endOf('A', 'P2D');
         const result = missed(
             [
@@ -2122,7 +2122,7 @@ describe('a conflict between limits', () => {
             effort: 'P3D',
         });
 
-    test('leaves the anchor entry as without it and makes the holder late', () => {
+    test('leaves the dependency entry as without it and makes the holder late', () => {
         const alone = run([draft()]).state.entry('A');
         const { state, problems } = run([draft(), translate()]);
         expect(state.entry('A').scheduled).toEqual(alone.scheduled);
@@ -2136,7 +2136,7 @@ describe('a conflict between limits', () => {
         ]);
     });
 
-    test('an end.latest anchor to an entry the target pushes does not limit it', () => {
+    test('an end.latest dependency to an entry the target pushes does not limit it', () => {
         const { state } = run([
             draft(),
             entry('B', { start: { earliest: [endOf('A')] }, effort: 'P1D' }),
@@ -2227,7 +2227,7 @@ describe('placement', () => {
         expect(startOfB(state)).toEqual(day('12-08'));
     });
 
-    test('moves with its anchor', () => {
+    test('moves with its dependency', () => {
         const { state } = run(chain(day('12-14')));
         expect(startOfB(state)).toEqual(day('12-16'));
     });

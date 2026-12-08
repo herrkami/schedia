@@ -19,21 +19,21 @@ const officeOptions = {
     availability: office,
     timeSets: new Map([['office', office]]),
 };
-const inOffice = (limit, gap) => ({
+const inOffice = (limit, offset) => ({
     ...limit,
-    gap: Temporal.Duration.from(gap),
-    gapIn: 'office',
+    offset: Temporal.Duration.from(offset),
+    offsetIn: 'office',
 });
 
-const anchor = (ref, edge, gap = 'PT0S', side = 'after') => ({
+const dependency = (ref, edge, offset = 'PT0S', side = 'after') => ({
     ref,
     edge,
     side,
-    gap: Temporal.Duration.from(gap),
-    gapIn: null,
+    offset: Temporal.Duration.from(offset),
+    offsetIn: null,
 });
-const endOf = (ref, gap, side) => anchor(ref, 'end', gap, side);
-const startOf = (ref, gap, side) => anchor(ref, 'start', gap, side);
+const endOf = (ref, offset, side) => dependency(ref, 'end', offset, side);
+const startOf = (ref, offset, side) => dependency(ref, 'start', offset, side);
 
 // Edge lists default to empty.
 const edges = ({ start = {}, end = {} }) => ({
@@ -110,7 +110,7 @@ describe('computeWindows', () => {
         expect(windows.get('B#0').end.latestCause).toEqual({ limit: endB });
     });
 
-    test('adds the gap of an after anchor in earliest', () => {
+    test('adds the offset of an after dependency in earliest', () => {
         const { windows } = windowsOf([
             entry('A', { start: { earliest: [day('03-02')] } }),
             entry('B', { start: { earliest: [endOf('A', 'P1D')] } }),
@@ -118,7 +118,7 @@ describe('computeWindows', () => {
         expect(windows.get('B#0').start.earliest).toEqual(day('03-04'));
     });
 
-    test('subtracts the gap of a before anchor in earliest', () => {
+    test('subtracts the offset of a before dependency in earliest', () => {
         const { windows } = windowsOf([
             entry('A', { start: { earliest: [day('03-02')] } }),
             entry('B', {
@@ -128,7 +128,7 @@ describe('computeWindows', () => {
         expect(windows.get('B#0').start.earliest).toEqual(day('03-02'));
     });
 
-    describe('an anchor in latest', () => {
+    describe('a dependency in latest', () => {
         const dependent = entry('B', {
             start: {
                 earliest: [day('03-02')],
@@ -182,7 +182,7 @@ describe('computeWindows', () => {
                 effort: 'P3D',
             });
 
-        test('is reported once and its latest anchor dropped', () => {
+        test('is reported once and its latest dependency dropped', () => {
             const { problems, droppedLimits } = windowsOf([
                 draft(),
                 translate(),
@@ -196,7 +196,7 @@ describe('computeWindows', () => {
             expect([...droppedLimits]).toEqual([translateLatest]);
         });
 
-        test('leaves the anchor entry as without the conflict', () => {
+        test('leaves the dependency entry as without the conflict', () => {
             const alone = windowsOf([draft()]).windows.get('A#0');
             const { windows } = windowsOf([draft(), translate()]);
             expect(windows.get('A#0')).toEqual(alone);
@@ -205,7 +205,7 @@ describe('computeWindows', () => {
         });
     });
 
-    test('a before anchor in latest subtracts its gap', () => {
+    test('a before dependency in latest subtracts its offset', () => {
         const { windows } = windowsOf([
             entry('A', {
                 start: { earliest: [day('03-02')] },
@@ -221,7 +221,7 @@ describe('computeWindows', () => {
         expect(windows.get('B#0').start.latest).toEqual(day('03-02'));
     });
 
-    test('a before anchor in earliest pulls its anchor edge by the gap', () => {
+    test('a before dependency in earliest pulls its dependency edge by the offset', () => {
         const { windows } = windowsOf([
             entry('A', { start: { earliest: [day('03-02')] } }),
             entry('B', {
@@ -232,7 +232,7 @@ describe('computeWindows', () => {
         expect(windows.get('A#0').end.latest).toEqual(day('03-05'));
     });
 
-    test('measures a gap in its TimeSet in both passes', () => {
+    test('measures an offset in its TimeSet in both passes', () => {
         const { windows } = windowsOf(
             [
                 entry('A', {

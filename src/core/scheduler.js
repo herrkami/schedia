@@ -7,7 +7,12 @@ import {
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { missedLatestOf, overdueEffortOf } from './derived.js';
-import { anchorsOf, isFixed, scheduledInstant, shiftByGap } from './limits.js';
+import {
+    dependenciesOf,
+    isFixed,
+    scheduledInstant,
+    shiftByOffset,
+} from './limits.js';
 import { earliestResolved, latestResolved } from './propagators.js';
 import { lateProblems, scheduleEntry } from './schedule_entry.js';
 import { computeWindows } from './windows.js';
@@ -37,31 +42,31 @@ const sameScheduled = (a, b) =>
             scheduled.end.equals(b[i].end),
     );
 
-/** The problem that makes an anchor unusable, if any. */
-function anchorProblem(state, entry, anchor) {
-    if (!state.entry(anchor.ref))
+/** The problem that makes a dependency unusable, if any. */
+function dependencyProblem(state, entry, dependency) {
+    if (!state.entry(dependency.ref))
         return {
             code: 'unknown-ref',
-            message: `${entry.id} is anchored to unknown entry ${anchor.ref}`,
-            ids: [entry.id, anchor.ref],
+            message: `${entry.id} is anchored to unknown entry ${dependency.ref}`,
+            ids: [entry.id, dependency.ref],
         };
-    if (!isExactDuration(anchor.gap))
+    if (!isExactDuration(dependency.offset))
         return {
-            code: 'non-exact-gap',
-            message: `${entry.id} has a gap in months or years to ${anchor.ref}`,
+            code: 'non-exact-offset',
+            message: `${entry.id} has an offset in months or years to ${dependency.ref}`,
             ids: [entry.id],
         };
-    if (anchor.gapIn && !state.timeSets.has(anchor.gapIn))
+    if (dependency.offsetIn && !state.timeSets.has(dependency.offsetIn))
         return {
             code: 'unknown-time-set',
-            message: `${entry.id} has a gap in unknown time set ${anchor.gapIn}`,
+            message: `${entry.id} has an offset in unknown time set ${dependency.offsetIn}`,
             ids: [entry.id],
         };
     return undefined;
 }
 
-/** One problem per unusable anchor; a lock holds the same anchor twice. */
-function anchorProblems(state) {
+/** One problem per unusable dependency; a lock holds the same dependency twice. */
+function dependencyProblems(state) {
     const problems = [];
     for (const entry of state.entries) {
         const messages = new Set();
@@ -69,7 +74,7 @@ function anchorProblems(state) {
             for (const { earliest, latest } of [planned.start, planned.end])
                 for (const limit of [...earliest, ...latest]) {
                     if (isFixed(limit)) continue;
-                    const problem = anchorProblem(state, entry, limit);
+                    const problem = dependencyProblem(state, entry, limit);
                     if (!problem || messages.has(problem.message)) continue;
                     messages.add(problem.message);
                     problems.push(problem);
@@ -85,19 +90,19 @@ function entryWindow(entry, windows) {
     return first && last ? { start: first.start, end: last.end } : null;
 }
 
-/** The instant of an anchor against the window's latest of its entry's edge. */
+/** The instant of a dependency against the window's latest of its entry's edge. */
 function windowLatestInstant(state, limit) {
     const latest = state.entry(limit.ref)?.window?.[limit.edge].latest;
     return (
         latest &&
-        shiftByGap(latest, limit, state, limit.side === 'after' ? 1 : -1)
+        shiftByOffset(latest, limit, state, limit.side === 'after' ? 1 : -1)
     );
 }
 
 /**
- * Schedules every entry in anchor order (anchors in `earliest` lists). An
- * anchor resolves against the scheduled edge of an entry scheduled before; an
- * anchor in `latest` to one not scheduled yet against its window's latest.
+ * Schedules every entry in dependency order (dependencies in `earliest` lists). A
+ * dependency resolves against the scheduled edge of an entry scheduled before; a
+ * dependency in `latest` to one not scheduled yet against its window's latest.
  * Cycle members see only entries scheduled before them, since they join
  * `scheduledSoFar` together. `late` is checked once all are scheduled.
  */
@@ -203,7 +208,7 @@ function wholeMinutes(duration) {
 /**
  * The entries whose `slackOf` may read the scheduled edges of `ids`: those,
  * the entries anchored to them or by them, and every entry that pushes one
- * of these through `earliest` anchors, transitively.
+ * of these through `earliest` dependencies, transitively.
  * @returns {Set<string>}
  */
 function slackReadersOf(state, ids) {
@@ -216,11 +221,11 @@ function slackReadersOf(state, ids) {
     };
     for (const id of ids) {
         add(id);
-        for (const { ref } of anchorsOf(state.entry(id))) add(ref);
+        for (const { ref } of dependenciesOf(state.entry(id))) add(ref);
         for (const dependent of state.dependents(id)) add(dependent.id);
     }
     while (pending.length > 0)
-        for (const { ref } of anchorsOf(state.entry(pending.pop()), [
+        for (const { ref } of dependenciesOf(state.entry(pending.pop()), [
             'earliest',
         ]))
             add(ref);
@@ -247,12 +252,12 @@ export function schedule(state, now = state.now ?? Temporal.Now.instant()) {
     }));
     state.scheduledAt = now;
     const sequence = state.order();
-    const problems = anchorProblems(state);
+    const problems = dependencyProblems(state);
     const { members } = sequence;
     if (members.length > 0) {
         problems.push({
             code: 'cycle',
-            message: `circular anchors among ${members.map((e) => e.id).join(', ')}`,
+            message: `circular dependencies among ${members.map((e) => e.id).join(', ')}`,
             ids: members.map((e) => e.id),
         });
     }

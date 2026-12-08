@@ -1,32 +1,32 @@
 import {
     describeLimit,
-    outerAnchors,
+    outerDependencies,
     scheduledEnd,
     scheduledStart,
-    shiftByGap,
+    shiftByOffset,
 } from '../core/index.js';
 import { shortDuration } from './slack.js';
 
 /**
- * The gap bars of an entry: an `after` anchor in the first start's
- * `earliest` spans `[start - gap, start]`, a `before` anchor in the last
- * end's `latest` spans `[end, end + gap]`, a gap in a TimeSet the calendar
- * span it covers; a zero gap spans nothing at its edge. None for an
- * unusable gap, other anchors, or groups.
+ * The offset bars of an entry: an `after` dependency in the first start's
+ * `earliest` spans `[start - offset, start]`, a `before` dependency in the last
+ * end's `latest` spans `[end, end + offset]`, an offset in a TimeSet the calendar
+ * span it covers; a zero offset spans nothing at its edge. None for an
+ * unusable offset, other dependencies, or groups.
  * @param {(instant: Temporal.Instant) => number} toX
  * @returns {{ side: 'start' | 'end', list: 'earliest' | 'latest', limit: object, x1: number, x2: number }[]}
  */
-export function gapBars(entry, state, toX) {
+export function offsetBars(entry, state, toX) {
     if (entry.kind === 'group') return [];
     const edges = { start: scheduledStart(entry), end: scheduledEnd(entry) };
     const bars = [];
-    for (const { edge, list, limit } of outerAnchors(entry)) {
+    for (const { edge, list, limit } of outerDependencies(entry)) {
         const isOutside =
             edge === 'start'
                 ? list === 'earliest' && limit.side === 'after'
                 : list === 'latest' && limit.side === 'before';
         if (!isOutside || !edges[edge]) continue;
-        const other = shiftByGap(
+        const other = shiftByOffset(
             edges[edge],
             limit,
             state,
@@ -40,9 +40,9 @@ export function gapBars(entry, state, toX) {
 }
 
 /**
- * The part of a gap bar outside the shape `box` (`{ x, width }`), so it
- * leaves the shape's click surface free: a start gap ends at the shape's
- * left, an end gap starts at its right.
+ * The part of an offset bar outside the shape `box` (`{ x, width }`), so it
+ * leaves the shape's click surface free: a start offset ends at the shape's
+ * left, an end offset starts at its right.
  */
 export function outsideShape({ side, x1, x2 }, box) {
     if (side === 'start') {
@@ -54,12 +54,12 @@ export function outsideShape({ side, x1, x2 }, box) {
 }
 
 /**
- * The outer x of the gap bars on each side of the bar, null for a side
+ * The outer x of the offset bars on each side of the bar, null for a side
  * without one.
  * @param {{ side: 'start' | 'end', x1: number, x2: number }[]} bars
  * @returns {{ start: number | null, end: number | null }}
  */
-export function gapEnds(bars) {
+export function offsetEnds(bars) {
     const starts = bars.filter(({ side }) => side === 'start');
     const ends = bars.filter(({ side }) => side === 'end');
     return {
@@ -68,13 +68,13 @@ export function gapEnds(bars) {
     };
 }
 
-/** `1d`, the gap bar's label. */
-export const gapLabel = ({ gap }) => shortDuration(gap);
+/** `1d`, the offset bar's label. */
+export const offsetLabel = ({ offset }) => shortDuration(offset);
 
 /**
  * What the limit in the `list` of the entry's `side` demands of it, by
  * entry names, as a sentence (also the hover text of the limit's arrow): an
- * `earliest` limit or a `before` anchor is `at least` so far from the anchored
+ * `earliest` limit or a `before` dependency is `at least` so far from the anchored
  * edge, a `latest` limit after it `at most`.
  * @param {'start' | 'end'} side
  * @param {'earliest' | 'latest'} list
@@ -88,5 +88,5 @@ export function limitHint(entry, side, list, limit, timeZone, nameOf) {
     return `${name} ${verb} ${bound} ${describeLimit(limit, timeZone, nameOf)}.`;
 }
 
-export const gapHint = (...args) =>
-    `${limitHint(...args)} Drag its handle to change the gap.`;
+export const offsetHint = (...args) =>
+    `${limitHint(...args)} Drag its handle to change the offset.`;

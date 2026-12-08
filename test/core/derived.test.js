@@ -92,7 +92,7 @@ describe('slackOf', () => {
         expect(slack(state, 'A').after).toBe(null);
     });
 
-    test('an unusable anchor pushes nothing', () => {
+    test('an unusable dependency pushes nothing', () => {
         const state = run([
             { id: 'A', start: { earliest: '2026-12-01' }, effort: '1d' },
             {
@@ -102,13 +102,13 @@ describe('slackOf', () => {
                 effort: '1d',
             },
         ]);
-        state.entry('B').planned[0].start.earliest[1].gap =
+        state.entry('B').planned[0].start.earliest[1].offset =
             Temporal.Duration.from('P1M');
         schedule(state);
         expect(slack(state, 'A').after).toBe(null);
     });
 
-    test('slack before is the least of the earliest allowed start and latest anchors on the entry', () => {
+    test('slack before is the least of the earliest allowed start and latest dependencies on the entry', () => {
         const specs = (xStart) => [
             {
                 id: 'B',
@@ -131,7 +131,7 @@ describe('slackOf', () => {
         );
     });
 
-    test('a group end moving along leaves its latest anchor out of slack before', () => {
+    test('a group end moving along leaves its latest dependency out of slack before', () => {
         const state = run([
             {
                 id: 'C',
@@ -150,7 +150,7 @@ describe('slackOf', () => {
         expect(durationText(slack(state, 'C').before)).toBe('P2D');
     });
 
-    test('a follower moving along leaves its latest anchor out of slack before', () => {
+    test('a follower moving along leaves its latest dependency out of slack before', () => {
         const state = run([
             {
                 id: 'B',

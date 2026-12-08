@@ -78,29 +78,32 @@ describe('parseState entries', () => {
     });
 });
 
-describe('parseState gaps', () => {
+describe('parseState offsets', () => {
     const office = { weekly: { mon: [['09:00', '17:00']] } };
-    const gapIn = (timeSet) => ({
+    const offsetIn = (timeSet) => ({
         id: 'G',
         effort: '1d',
         start: {
-            earliest: { after: 'A.end', gap: { duration: '2h', in: timeSet } },
+            earliest: {
+                after: 'A.end',
+                offset: { duration: '2h', in: timeSet },
+            },
         },
     });
 
-    test('a gap in a known TimeSet is kept', () => {
+    test('an offset in a known TimeSet is kept', () => {
         const { entries, problems } = parseState({
             timeSets: { office },
-            entries: [a, gapIn('office')],
+            entries: [a, offsetIn('office')],
         });
         expect(problems).toEqual([]);
-        expect(entries[1].planned[0].start.earliest[0].gapIn).toBe('office');
+        expect(entries[1].planned[0].start.earliest[0].offsetIn).toBe('office');
     });
 
-    test('a gap in an unknown TimeSet skips the entry', () => {
+    test('an offset in an unknown TimeSet skips the entry', () => {
         const { entries, problems } = parseState({
             timeSets: { office },
-            entries: [a, gapIn('lab')],
+            entries: [a, offsetIn('lab')],
         });
         expect(entries.map((e) => e.id)).toEqual(['A']);
         expect(problems).toEqual([

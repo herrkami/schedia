@@ -23,7 +23,7 @@ import { DEFAULT_OPTIONS, DEFAULT_VIEW_MODES } from './render/view_modes';
 import './styles/gantt.css';
 
 const PLANNED_SLOT_KEYS = ['effort', 'start', 'end'];
-// Edits that can change rows or anchors, so the whole chart is rebuilt.
+// Edits that can change rows or dependencies, so the whole chart is rebuilt.
 const STRUCTURAL_EDITS = ['add', 'remove', 'update'];
 
 const invalidSpec = (message, ids) => ({
@@ -69,14 +69,15 @@ function parseEntryEdit(edit, state) {
 
 const REF_FORM = /^(.+)\.(start|end)$/;
 
-/** Parses `gap` (a duration) and `ref` (`<id>.<start|end>`) into `parsed`. */
-function parseGapEdit(edit, parsed, ids) {
-    const gap =
-        edit.gap instanceof Temporal.Duration
-            ? edit.gap
-            : tryParseDuration(edit.gap);
-    if (!gap) return invalidSpec(`gap: invalid value ${edit.gap}`, ids);
-    parsed.gap = gap;
+/** Parses `offset` (a duration) and `ref` (`<id>.<start|end>`) into `parsed`. */
+function parseOffsetEdit(edit, parsed, ids) {
+    const offset =
+        edit.offset instanceof Temporal.Duration
+            ? edit.offset
+            : tryParseDuration(edit.offset);
+    if (!offset)
+        return invalidSpec(`offset: invalid value ${edit.offset}`, ids);
+    parsed.offset = offset;
     if (typeof edit.ref !== 'string') return undefined;
     const match = REF_FORM.exec(edit.ref);
     if (!match) return invalidSpec(`ref: invalid value ${edit.ref}`, ids);
@@ -99,8 +100,8 @@ function parseEditValues(edit, timeZone) {
             return invalidSpec(`end: invalid value ${edit.end}`, ids);
         }
     }
-    if (edit?.type === 'gap') {
-        const failed = parseGapEdit(edit, parsed, ids);
+    if (edit?.type === 'offset') {
+        const failed = parseOffsetEdit(edit, parsed, ids);
         if (failed) return failed;
     }
     if (edit?.progress !== undefined && !Number.isFinite(edit.progress)) {

@@ -43,13 +43,13 @@ function randomState(random) {
     const randomLimit = () => {
         if (random() < 0.3) return BASE.add({ minutes: minutes(10 * 24 * 60) });
         const ref = random() < 0.1 ? 'missing' : pick(ids);
-        const gap = random() < 0.6 ? minutes(3 * 24 * 60) : 0;
+        const offset = random() < 0.6 ? minutes(3 * 24 * 60) : 0;
         return {
             ref,
             edge: pick(['start', 'end']),
-            side: gap < 0 ? 'before' : 'after',
-            gap: Temporal.Duration.from({ minutes: Math.abs(gap) }),
-            gapIn: null,
+            side: offset < 0 ? 'before' : 'after',
+            offset: Temporal.Duration.from({ minutes: Math.abs(offset) }),
+            offsetIn: null,
         };
     };
     const limits = () =>

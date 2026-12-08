@@ -32,15 +32,15 @@ const entry = (
     display: {},
 });
 
-const anchor = (ref, edge, gap = 'PT0S', side = 'after') => ({
+const dependency = (ref, edge, offset = 'PT0S', side = 'after') => ({
     ref,
     edge,
     side,
-    gap: Temporal.Duration.from(gap),
-    gapIn: null,
+    offset: Temporal.Duration.from(offset),
+    offsetIn: null,
 });
-const endOf = (ref, gap, side) => anchor(ref, 'end', gap, side);
-const startOf = (ref, gap, side) => anchor(ref, 'start', gap, side);
+const endOf = (ref, offset, side) => dependency(ref, 'end', offset, side);
+const startOf = (ref, offset, side) => dependency(ref, 'start', offset, side);
 
 const lateOrConflict = (problems) =>
     problems
@@ -237,8 +237,8 @@ describe('drag stops', () => {
 
     test('a group locked to an entry the drag pulls along does not stop it', () => {
         const locked = (edge) => ({
-            earliest: [anchor('T', edge)],
-            latest: [anchor('T', edge)],
+            earliest: [dependency('T', edge)],
+            latest: [dependency('T', edge)],
         });
         const { position, cause, problems } = drag(
             [

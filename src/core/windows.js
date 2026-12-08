@@ -7,7 +7,7 @@ import {
     isExactDuration,
 } from '../time/temporal_utils.js';
 import { takeAfter, takeBefore } from './availability.js';
-import { describeLimit, isFixed, shiftByGap } from './limits.js';
+import { describeLimit, isFixed, shiftByOffset } from './limits.js';
 import { SEARCH_LIMIT_YEARS, latestOf } from './propagators.js';
 
 const isSchedulableEffort = (effort) =>
@@ -27,8 +27,8 @@ function effortStart(state, end, effort) {
     return taken && (taken[0]?.start ?? end);
 }
 
-/** The `direction` of `shiftByGap` that applies an anchor's gap. */
-const gapDirection = (limit) => (limit.side === 'after' ? 1 : -1);
+/** The `direction` of `shiftByOffset` that applies a dependency's offset. */
+const offsetDirection = (limit) => (limit.side === 'after' ? 1 : -1);
 
 const carriedCause = (source) => source.latestCause;
 
@@ -40,7 +40,7 @@ const MAX_CYCLE_STEPS = 10_000;
 /**
  * One edge of a PlannedSlot with its window sides. `latestRules` pull its
  * latest: own limits in list order, then the rule within the entry, then the
- * earliest anchors of other edges.
+ * earliest dependencies of other edges.
  */
 const edgeNode = (entry, planned, name) => ({
     entry,
@@ -51,10 +51,10 @@ const edgeNode = (entry, planned, name) => ({
     latestRules: [],
 });
 
-const gapTimeSet = (state, limit) =>
-    limit.gapIn ? (state.timeSets.get(limit.gapIn) ?? null) : null;
+const offsetTimeSet = (state, limit) =>
+    limit.offsetIn ? (state.timeSets.get(limit.offsetIn) ?? null) : null;
 
-/** The edge nodes of the ordered entries, in anchor order, start before end. */
+/** The edge nodes of the ordered entries, in dependency order, start before end. */
 function edgeGraph(state, order) {
     const nodes = [];
     const entryEdges = new Map();
@@ -86,11 +86,16 @@ function edgeGraph(state, order) {
                 limit,
                 holder: node,
                 list: 'latest',
-                timeSet: isFixed(limit) ? null : gapTimeSet(state, limit),
+                timeSet: isFixed(limit) ? null : offsetTimeSet(state, limit),
                 resolve: isFixed(limit)
                     ? () => limit
                     : (latest) =>
-                          shiftByGap(latest, limit, state, gapDirection(limit)),
+                          shiftByOffset(
+                              latest,
+                              limit,
+                              state,
+                              offsetDirection(limit),
+                          ),
                 cause: () => ({ limit }),
             });
         }
@@ -134,9 +139,14 @@ function edgeGraph(state, order) {
                 limit,
                 holder: node,
                 list: 'earliest',
-                timeSet: gapTimeSet(state, limit),
+                timeSet: offsetTimeSet(state, limit),
                 resolve: (latest) =>
-                    shiftByGap(latest, limit, state, -gapDirection(limit)),
+                    shiftByOffset(
+                        latest,
+                        limit,
+                        state,
+                        -offsetDirection(limit),
+                    ),
                 cause: () => ({ id: node.entry.id, edge: node.name }),
             });
         }
@@ -155,7 +165,7 @@ const raise = (node, value, cause) => {
 };
 
 /**
- * Applies the pushing rules in anchor order, which makes one sweep enough.
+ * Applies the pushing rules in dependency order, which makes one sweep enough.
  * The first strictly latest candidate wins: own limits in list order, then
  * the previous PlannedSlot's end or the effort. A task's or milestone's end
  * then raises its start by the effort; a group's end does not follow its
@@ -168,7 +178,7 @@ function earliestPass(state, { nodes, anchorEdge }) {
             const anchored = anchorEdge(limit)?.earliest;
             const value =
                 anchored &&
-                shiftByGap(anchored, limit, state, gapDirection(limit));
+                shiftByOffset(anchored, limit, state, offsetDirection(limit));
             return { value, cause: { limit } };
         });
         const inner = node.name === 'start' ? node.previousEnd : node.start;
@@ -361,7 +371,7 @@ const sideOf = (node) => {
  * `sequence` from `state.order()`; cycle members and blocked entries get
  * none. An earliest pass with the pushing rules, then latest
  * passes with the pulling rules until no conflict cycle remains. Conflict
- * policy A: the `latest` anchors of a conflict cycle are dropped.
+ * policy A: the `latest` dependencies of a conflict cycle are dropped.
  * @returns {{ windows: Map<string, { start: object, end: object }>, droppedLimits: Set<object>, problems: object[] }}
  */
 export function computeWindows(state, sequence) {

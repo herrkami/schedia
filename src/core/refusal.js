@@ -10,12 +10,12 @@ const sameSet = (a, b) =>
     a.length === b.length && a.every((item) => b.includes(item));
 
 /**
- * A limit's identity across edits: an anchor by what it anchors to, since a
- * gap edit replaces the anchor object; any other limit by itself.
+ * A limit's identity across edits: a dependency by its anchor, since an
+ * offset edit replaces the dependency object; any other limit by itself.
  */
 const limitKey = (limit) =>
     limit?.ref
-        ? `${limit.ref}.${limit.edge} ${limit.side} ${limit.gapIn ?? ''}`
+        ? `${limit.ref}.${limit.edge} ${limit.side} ${limit.offsetIn ?? ''}`
         : limit;
 
 /**

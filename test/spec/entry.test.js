@@ -6,12 +6,18 @@ const tz = 'UTC';
 const at = (iso) => Temporal.Instant.from(iso);
 const parse = (spec, zone = tz) => parseEntry(spec, zone).entry;
 const roundTrip = (spec) => formatEntry(parse(spec), tz);
-const anchor = (ref, edge, side = 'after', gap = 'PT0S', gapIn = null) => ({
+const dependency = (
+    ref,
+    edge,
+    side = 'after',
+    offset = 'PT0S',
+    offsetIn = null,
+) => ({
     ref,
     edge,
     side,
-    gap: Temporal.Duration.from(gap),
-    gapIn,
+    offset: Temporal.Duration.from(offset),
+    offsetIn,
 });
 
 describe('parseEntry', () => {
@@ -37,7 +43,7 @@ describe('parseEntry', () => {
         expect(
             planned.start.earliest[0].equals(at('2026-03-05T00:00:00Z')),
         ).toBe(true);
-        expect(planned.start.earliest[1]).toEqual(anchor('A', 'end'));
+        expect(planned.start.earliest[1]).toEqual(dependency('A', 'end'));
         expect(planned.end.latest).toEqual([]);
     });
 
@@ -198,12 +204,12 @@ describe('parseEntry problems', () => {
         ['id with dot', { id: 'a.b', ...ok }, 'id'],
         ['id with plus', { id: 'a+b', ...ok }, 'id'],
         [
-            'anchor id with space',
+            'dependency id with space',
             { id: 'A', start: { earliest: 'x y.end' }, effort: '1d' },
             'start.earliest',
         ],
         [
-            'anchor with glued gap',
+            'dependency with glued offset',
             { id: 'A', start: { earliest: 'B.start+2d' }, effort: '1d' },
             'start.earliest',
         ],
@@ -247,7 +253,7 @@ describe('parseEntry problems', () => {
             'planned',
         ],
         [
-            'gap in months',
+            'offset in months',
             { id: 'A', start: { earliest: '1mo after B.end' }, effort: '1d' },
             'start.earliest',
         ],
@@ -373,7 +379,7 @@ describe('formatEntry', () => {
         expect(roundTrip(spec).effort).toBe('120h');
     });
 
-    test('shows a changed start and keeps anchors', () => {
+    test('shows a changed start and keeps dependencies', () => {
         const entry = parse({
             id: 'B',
             start: { earliest: ['2026-03-05', 'A.end'] },
@@ -396,7 +402,7 @@ describe('formatEntry', () => {
     });
 });
 
-describe('ids, gaps and kinds', () => {
+describe('ids, offsets and kinds', () => {
     test.each(['task-0', 'uuid_1-2', 'A9'])('id %s is accepted', (id) => {
         expect(
             parse({ id, start: { earliest: '2026-03-05' }, effort: '1d' }).id,
@@ -410,7 +416,7 @@ describe('ids, gaps and kinds', () => {
             end: { latest: 'M.start' },
         });
         expect(entry.planned[0].start.earliest).toEqual([]);
-        expect(entry.planned[0].end.latest).toEqual([anchor('M', 'start')]);
+        expect(entry.planned[0].end.latest).toEqual([dependency('M', 'start')]);
     });
 
     test('a milestone has zero effort', () => {
@@ -450,7 +456,7 @@ describe('ids, gaps and kinds', () => {
         expect(roundTrip(milestone)).toEqual(milestone);
     });
 
-    test('gaps survive a round trip', () => {
+    test('offsets survive a round trip', () => {
         const spec = {
             id: 'B',
             effort: '8h',
@@ -459,7 +465,7 @@ describe('ids, gaps and kinds', () => {
         };
         expect(roundTrip(spec)).toEqual(spec);
         expect(parse(spec).planned[0].start.earliest[0]).toEqual(
-            anchor('A', 'end', 'before', 'P1D'),
+            dependency('A', 'end', 'before', 'P1D'),
         );
     });
 });
@@ -475,35 +481,43 @@ describe('edge specs', () => {
             end: { at: ['launch.end', '2026-12-18'] },
         }).planned;
         expect(planned.start).toEqual({
-            earliest: [anchor('design', 'start')],
-            latest: [anchor('design', 'start')],
+            earliest: [dependency('design', 'start')],
+            latest: [dependency('design', 'start')],
         });
         expect(planned.end.earliest).toEqual(planned.end.latest);
         expect(planned.end.latest).toHaveLength(2);
     });
 
-    test('a gap in a TimeSet parses with gapIn', () => {
+    test('an offset in a TimeSet parses with offsetIn', () => {
         const [planned] = parse({
             id: 'B',
             effort: '1d',
             start: {
                 earliest: {
                     after: 'A.end',
-                    gap: { duration: '1d', in: 'office' },
+                    offset: { duration: '1d', in: 'office' },
                 },
             },
         }).planned;
         expect(planned.start.earliest).toEqual([
-            anchor('A', 'end', 'after', 'P1D', 'office'),
+            dependency('A', 'end', 'after', 'P1D', 'office'),
         ]);
     });
 
     test.each([
-        ['a negative gap', { earliest: '-1d after A.end' }, 'start.earliest'],
-        ['a gap in months', { earliest: { after: 'A', gap: '1mo' } }, 'start'],
+        [
+            'a negative offset',
+            { earliest: '-1d after A.end' },
+            'start.earliest',
+        ],
+        [
+            'an offset in months',
+            { earliest: { after: 'A', offset: '1mo' } },
+            'start',
+        ],
         ['at with earliest', { at: 'A.end', earliest: 'A.end' }, 'at'],
-        ['a time as anchor', { earliest: '1d after 2026-12-08' }, 'start'],
-        ['the retired gap syntax', { earliest: '2026-12-08 + 1d' }, 'start'],
+        ['a time as dependency', { earliest: '1d after 2026-12-08' }, 'start'],
+        ['the retired offset syntax', { earliest: '2026-12-08 + 1d' }, 'start'],
         ['at with latest', { at: 'A.end', latest: 'A.end' }, 'at'],
         ['an unknown field', { earliset: 'A.end' }, 'earliset'],
         ['a bare limit', 'A.end', 'start'],
@@ -536,7 +550,7 @@ describe('edge specs', () => {
             {
                 earliest: {
                     after: 'A.end',
-                    gap: { duration: '1d', in: 'office' },
+                    offset: { duration: '1d', in: 'office' },
                 },
             },
         ],

@@ -54,7 +54,7 @@ const entryWith = ({ endLatest = null, latestCause = null } = {}) => ({
 
 describe('slackLines', () => {
     const entry = entryWith();
-    const noGaps = { start: null, end: null };
+    const noOffsets = { start: null, end: null };
     const startX = toX(at('2026-03-02T00:00Z'));
     const endX = toX(at('2026-03-03T04:00Z'));
 
@@ -63,7 +63,7 @@ describe('slackLines', () => {
             slackLines(
                 entry,
                 { before: hours(2), after: hours(6) },
-                noGaps,
+                noOffsets,
                 toX,
             ),
         ).toEqual({
@@ -72,13 +72,13 @@ describe('slackLines', () => {
         });
     });
 
-    test('starts beyond the outer gap end on each side', () => {
-        const gapEnds = { start: startX - 5, end: endX + 3 };
+    test('starts beyond the outer offset end on each side', () => {
+        const offsetEnds = { start: startX - 5, end: endX + 3 };
         expect(
             slackLines(
                 entry,
                 { before: hours(2), after: hours(6) },
-                gapEnds,
+                offsetEnds,
                 toX,
             ),
         ).toEqual({
@@ -94,7 +94,7 @@ describe('slackLines', () => {
             slackLines(
                 entry,
                 { before: hours(1), after: hours(3) },
-                noGaps,
+                noOffsets,
                 toX,
                 shift,
             ),
@@ -109,19 +109,24 @@ describe('slackLines', () => {
             slackLines(
                 entry,
                 { before: hours(0), after: hours(-2) },
-                noGaps,
+                noOffsets,
                 toX,
             ),
         ).toEqual({});
         expect(
-            slackLines(entry, { before: null, after: hours(1) }, noGaps, toX),
+            slackLines(
+                entry,
+                { before: null, after: hours(1) },
+                noOffsets,
+                toX,
+            ),
         ).toEqual({ after: { x1: endX, x2: endX + 1 } });
-        expect(slackLines(entry, null, noGaps, toX)).toEqual({});
+        expect(slackLines(entry, null, noOffsets, toX)).toEqual({});
         expect(
             slackLines(
                 { ...entry, scheduled: [] },
                 { before: hours(1), after: hours(1) },
-                noGaps,
+                noOffsets,
                 toX,
             ),
         ).toEqual({});
@@ -203,8 +208,8 @@ const startOfM = {
     ref: 'M',
     edge: 'start',
     side: 'after',
-    gap: new Temporal.Duration(),
-    gapIn: null,
+    offset: new Temporal.Duration(),
+    offsetIn: null,
 };
 
 describe('late limit label', () => {
@@ -212,7 +217,7 @@ describe('late limit label', () => {
         const limit = {
             ...startOfM,
             side: 'before',
-            gap: Temporal.Duration.from('P1D'),
+            offset: Temporal.Duration.from('P1D'),
         };
         expect(lateLimitLabel({ limit }, 'UTC', nameOf)).toBe(
             'by 1d before start of Delivery',

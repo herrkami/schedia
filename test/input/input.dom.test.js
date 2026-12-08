@@ -6,7 +6,7 @@ import { Temporal } from '../../src/time/temporal_utils.js';
 import { progressEnd } from '../../src/render/progress.js';
 import {
     PROGRESS_HANDLE_INSET,
-    ZERO_GAP_HANDLE_DISTANCE,
+    ZERO_OFFSET_HANDLE_DISTANCE,
 } from '../../src/render/bar.js';
 
 const stateSpec = {
@@ -514,9 +514,9 @@ describe('drag feel', () => {
         });
     });
 
-    describe('gap handles', () => {
+    describe('offset handles', () => {
         // A ends 03-05; B starts 1d after it, on 03-06.
-        const gapped = {
+        const withOffset = {
             timeZone: 'UTC',
             entries: [
                 chain.entries[0],
@@ -540,7 +540,7 @@ describe('drag feel', () => {
                     end: { latest: '1d before L.start' },
                     effort: '2d',
                 },
-                // Scheduled forward to 03-03; the deadline gap ends at 03-04.
+                // Scheduled forward to 03-03; the deadline offset ends at 03-04.
                 {
                     id: 'F',
                     name: 'F',
@@ -548,7 +548,7 @@ describe('drag feel', () => {
                     end: { latest: '1d before L.start' },
                     effort: '1d',
                 },
-                // The fixed 03-10 sets the start, not the gap after A.
+                // The fixed 03-10 sets the start, not the offset after A.
                 {
                     id: 'S',
                     name: 'S',
@@ -566,36 +566,45 @@ describe('drag feel', () => {
         const instant = (iso) => Temporal.Instant.from(`${iso}T00:00Z`);
         const days = (n) => Temporal.Duration.from({ days: n });
 
-        function mountGaps(options = { drag_snap: 'step', glide: false }) {
-            const chart = mountChain(options, gapped);
+        function mountOffsets(options = { drag_snap: 'step', glide: false }) {
+            const chart = mountChain(options, withOffset);
             const { gantt, wrapper } = chart;
             const requests = vi.spyOn(gantt.core, 'request');
-            const gapHandle = (id) =>
+            const offsetHandle = (id) =>
                 wrapper.querySelector(
-                    `.bar-wrapper[data-id="${id}"] .handle.gap`,
+                    `.bar-wrapper[data-id="${id}"] .handle.offset`,
                 );
-            const gapBar = (id) =>
-                wrapper.querySelector(`.bar-wrapper[data-id="${id}"] .gap-bar`);
+            const offsetBar = (id) =>
+                wrapper.querySelector(
+                    `.bar-wrapper[data-id="${id}"] .offset-bar`,
+                );
             const startOf = (id) =>
                 gantt.core.state.entry(id).scheduled[0].start;
             const endOf = (id) =>
                 gantt.core.state.entry(id).scheduled.at(-1).end;
-            return { ...chart, requests, gapHandle, gapBar, startOf, endOf };
+            return {
+                ...chart,
+                requests,
+                offsetHandle,
+                offsetBar,
+                startOf,
+                endOf,
+            };
         }
 
-        test('each gap bar has a handle naming its anchor', () => {
-            const { gapHandle } = mountGaps();
+        test('each offset bar has a handle naming its dependency', () => {
+            const { offsetHandle } = mountOffsets();
             const attributes = (id) =>
                 ['data-side', 'data-list', 'data-ref'].map((name) =>
-                    gapHandle(id).getAttribute(name),
+                    offsetHandle(id).getAttribute(name),
                 );
             expect(attributes('B')).toEqual(['start', 'earliest', 'A.end']);
             expect(attributes('E')).toEqual(['end', 'latest', 'L.start']);
-            expect(gapHandle('A')).toBe(null);
+            expect(offsetHandle('A')).toBe(null);
         });
 
-        test("a milestone's gap bars and handles stay off its diamond", () => {
-            const { bar, gapHandle, gapBar } = mountGaps();
+        test("a milestone's offset bars and handles stay off its diamond", () => {
+            const { bar, offsetHandle, offsetBar } = mountOffsets();
             for (const id of ['M', 'N']) {
                 const diamond = bar(id);
                 const center = middle(diamond);
@@ -603,104 +612,111 @@ describe('drag feel', () => {
                 const [left, rightTip] = [center - tip, center + tip];
                 const outside = (x1, x2) =>
                     x2 <= left + 1e-6 || x1 >= rightTip - 1e-6;
-                const gap = gapBar(id);
-                expect(outside(+gap.getAttribute('x'), right(gap))).toBe(true);
-                const handle = gapHandle(id);
+                const offset = offsetBar(id);
+                expect(outside(+offset.getAttribute('x'), right(offset))).toBe(
+                    true,
+                );
+                const handle = offsetHandle(id);
                 expect(outside(+handle.getAttribute('x'), right(handle))).toBe(
                     true,
                 );
             }
         });
 
-        test('a gap dragged to zero keeps its handle, which grows it again', () => {
-            const chart = mountGaps();
-            const { wrapper, bar, gapHandle, gapBar, day, requests } = chart;
+        test('an offset dragged to zero keeps its handle, which grows it again', () => {
+            const chart = mountOffsets();
+            const { wrapper, bar, offsetHandle, offsetBar, day, requests } =
+                chart;
             const b = bar('B').getX();
-            chart.press(gapHandle('B'), b);
+            chart.press(offsetHandle('B'), b);
             chart.moveTo(b - 2 * day);
             chart.release(b - 2 * day);
-            expect(requests.mock.calls[0][0].gap.sign).toBe(0);
-            expect(gapBar('B')).toBe(null);
-            const zeroGap = gapHandle('B');
-            const x = middle(zeroGap);
-            expect(x).toBeCloseTo(bar('B').getX() - ZERO_GAP_HANDLE_DISTANCE);
+            expect(requests.mock.calls[0][0].offset.sign).toBe(0);
+            expect(offsetBar('B')).toBe(null);
+            const zeroOffset = offsetHandle('B');
+            const x = middle(zeroOffset);
+            expect(x).toBeCloseTo(
+                bar('B').getX() - ZERO_OFFSET_HANDLE_DISTANCE,
+            );
 
             requests.mockClear();
-            chart.press(zeroGap, x);
+            chart.press(zeroOffset, x);
             chart.moveTo(x + 2 * day);
             chart.release(x + 2 * day);
             expect(requests).toHaveBeenCalledTimes(1);
-            expect(requests.mock.calls[0][0].gap).toEqual(days(2));
+            expect(requests.mock.calls[0][0].offset).toEqual(days(2));
             expect(
-                wrapper.querySelector('.bar-wrapper[data-id="B"] .gap-bar'),
+                wrapper.querySelector('.bar-wrapper[data-id="B"] .offset-bar'),
             ).not.toBe(null);
         });
 
-        test('no gap handles on a read-only chart', () => {
-            const { gapHandle } = mountGaps({ readonly_dates: true });
-            expect(gapHandle('B')).toBe(null);
+        test('no offset handles on a read-only chart', () => {
+            const { offsetHandle } = mountOffsets({ readonly_dates: true });
+            expect(offsetHandle('B')).toBe(null);
         });
 
-        test('dragging the handle 2 columns away moves the bar and sends one gap request', () => {
-            const chart = mountGaps();
-            const { bar, gapHandle, gapBar, xOf, day, requests } = chart;
+        test('dragging the handle 2 columns away moves the bar and sends one offset request', () => {
+            const chart = mountOffsets();
+            const { bar, offsetHandle, offsetBar, xOf, day, requests } = chart;
             const b = bar('B').getX();
-            chart.press(gapHandle('B'), b);
+            chart.press(offsetHandle('B'), b);
             chart.moveTo(b + 2 * day);
             expect(bar('B').getX()).toBeCloseTo(b + 2 * day);
-            // The gap's outer end stays at A's end.
-            expect(gapBar('B').getX()).toBeCloseTo(xOf(instant('2026-03-05')));
+            // The offset's outer end stays at A's end.
+            expect(offsetBar('B').getX()).toBeCloseTo(
+                xOf(instant('2026-03-05')),
+            );
             chart.release(b + 2 * day);
             expect(requests).toHaveBeenCalledTimes(1);
             expect(requests.mock.calls[0][0]).toEqual({
-                type: 'gap',
+                type: 'offset',
                 id: 'B',
                 edge: 'start',
                 list: 'earliest',
                 ref: { id: 'A', edge: 'end' },
-                gap: days(3),
+                offset: days(3),
             });
             expect(chart.startOf('B')).toEqual(instant('2026-03-08'));
         });
 
-        test('toward the anchor the drag stops at gap zero with the cause line', () => {
-            const chart = mountGaps();
-            const { wrapper, bar, gapHandle, xOf, day, requests } = chart;
+        test('toward the dependency the drag stops at offset zero with the cause line', () => {
+            const chart = mountOffsets();
+            const { wrapper, bar, offsetHandle, xOf, day, requests } = chart;
             const b = bar('B').getX();
-            chart.press(gapHandle('B'), b);
+            chart.press(offsetHandle('B'), b);
             chart.moveTo(b - 3 * day);
-            const anchorX = xOf(instant('2026-03-05'));
-            expect(bar('B').getX()).toBeCloseTo(anchorX);
+            const anchoredX = xOf(instant('2026-03-05'));
+            expect(bar('B').getX()).toBeCloseTo(anchoredX);
             const limit = wrapper.querySelector('.drag-limit');
-            expect(+limit.getAttribute('x1')).toBeCloseTo(anchorX);
+            expect(+limit.getAttribute('x1')).toBeCloseTo(anchoredX);
 
             chart.release(b - 3 * day);
             expect(requests).toHaveBeenCalledTimes(1);
-            expect(requests.mock.calls[0][0].gap.sign).toBe(0);
+            expect(requests.mock.calls[0][0].offset.sign).toBe(0);
             expect(chart.startOf('B')).toEqual(instant('2026-03-05'));
         });
 
-        test('a milestone gap handle drags the milestone', () => {
-            const chart = mountGaps();
-            const { gapHandle, xOf, day, requests } = chart;
+        test('a milestone offset handle drags the milestone', () => {
+            const chart = mountOffsets();
+            const { offsetHandle, xOf, day, requests } = chart;
             const m = xOf(chart.startOf('M'));
-            chart.press(gapHandle('M'), m);
+            chart.press(offsetHandle('M'), m);
             chart.moveTo(m + day);
             chart.release(m + day);
             expect(requests.mock.calls[0][0]).toMatchObject({
                 id: 'M',
-                gap: days(2),
+                offset: days(2),
             });
             expect(chart.startOf('M')).toEqual(instant('2026-03-07'));
         });
 
-        test('an entry scheduled from its end drags its end gap', () => {
-            const chart = mountGaps();
-            const { gapHandle, xOf, day, requests } = chart;
+        test('an entry scheduled from its end drags its end offset', () => {
+            const chart = mountOffsets();
+            const { offsetHandle, xOf, day, requests } = chart;
             // E ends 1d before L starts on 03-12.
             const e = xOf(chart.endOf('E'));
             expect(chart.endOf('E')).toEqual(instant('2026-03-11'));
-            chart.press(gapHandle('E'), e);
+            chart.press(offsetHandle('E'), e);
             chart.moveTo(e - 2 * day);
             chart.release(e - 2 * day);
             expect(requests.mock.calls[0][0]).toMatchObject({
@@ -708,61 +724,62 @@ describe('drag feel', () => {
                 edge: 'end',
                 list: 'latest',
                 ref: { id: 'L', edge: 'start' },
-                gap: days(3),
+                offset: days(3),
             });
             expect(chart.endOf('E')).toEqual(instant('2026-03-09'));
 
             requests.mockClear();
             const moved = xOf(chart.endOf('E'));
-            chart.press(gapHandle('E'), moved);
+            chart.press(offsetHandle('E'), moved);
             chart.moveTo(moved + 5 * day);
             chart.release(moved + 5 * day);
-            expect(requests.mock.calls[0][0].gap.sign).toBe(0);
+            expect(requests.mock.calls[0][0].offset.sign).toBe(0);
             expect(chart.endOf('E')).toEqual(instant('2026-03-12'));
         });
 
-        describe('while the gap does not move the edge, the bar stays and the gap bar grows the way the pointer goes', () => {
+        describe('while the offset does not move the edge, the bar stays and the offset bar grows the way the pointer goes', () => {
             const width = (element) => +element.getAttribute('width');
 
-            test('a deadline gap of an entry scheduled forward', () => {
-                const chart = mountGaps({});
-                const { bar, gapHandle, gapBar, xOf, day, requests } = chart;
+            test('a deadline offset of an entry scheduled forward', () => {
+                const chart = mountOffsets({});
+                const { bar, offsetHandle, offsetBar, xOf, day, requests } =
+                    chart;
                 const x = bar('F').getX();
                 const end = xOf(chart.endOf('F'));
-                chart.press(gapHandle('F'), end);
+                chart.press(offsetHandle('F'), end);
                 chart.moveTo(end + 2 * day);
                 runFrames();
                 expect(bar('F').getX()).toBeCloseTo(x);
-                expect(width(gapBar('F'))).toBeCloseTo(3 * day);
+                expect(width(offsetBar('F'))).toBeCloseTo(3 * day);
 
                 chart.release(end + 2 * day);
                 runFrames();
-                expect(requests.mock.calls[0][0].gap).toEqual(days(3));
+                expect(requests.mock.calls[0][0].offset).toEqual(days(3));
                 expect(bar('F').getX()).toBeCloseTo(x);
             });
 
-            test('an after gap while another limit sets the start', () => {
-                const chart = mountGaps({});
-                const { bar, gapHandle, gapBar, day } = chart;
+            test('an after offset while another limit sets the start', () => {
+                const chart = mountOffsets({});
+                const { bar, offsetHandle, offsetBar, day } = chart;
                 const s = bar('S').getX();
-                chart.press(gapHandle('S'), s);
+                chart.press(offsetHandle('S'), s);
                 chart.moveTo(s - 2 * day);
                 runFrames();
                 expect(bar('S').getX()).toBeCloseTo(s);
-                expect(width(gapBar('S'))).toBeCloseTo(3 * day);
+                expect(width(offsetBar('S'))).toBeCloseTo(3 * day);
             });
         });
 
-        test('a press on the gap bar body is inert', () => {
-            const chart = mountGaps();
-            const { gantt, bar, gapBar, day, requests } = chart;
+        test('a press on the offset bar body is inert', () => {
+            const chart = mountOffsets();
+            const { gantt, bar, offsetBar, day, requests } = chart;
             const clicks = [];
             gantt.on('click', (payload) => clicks.push(payload));
             const b = bar('B').getX();
-            chart.press(gapBar('B'), b - day / 2);
+            chart.press(offsetBar('B'), b - day / 2);
             chart.moveTo(b + day);
             chart.release(b + day);
-            gapBar('B').dispatchEvent(mouse('click'));
+            offsetBar('B').dispatchEvent(mouse('click'));
             expect(requests).not.toHaveBeenCalled();
             expect(bar('B').getX()).toBeCloseTo(b);
             expect(clicks).toEqual([]);

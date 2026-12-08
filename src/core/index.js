@@ -5,7 +5,7 @@ export {
     overdueEffortOf,
     slackOf,
 } from './derived.js';
-export { describeLimit, outerAnchors, shiftByGap } from './limits.js';
+export { describeLimit, outerDependencies, shiftByOffset } from './limits.js';
 export { shiftInAvailableTime } from './availability.js';
 export { schedule } from './scheduler.js';
 export { snap } from './snap.js';

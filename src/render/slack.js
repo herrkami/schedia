@@ -8,29 +8,29 @@ const elapsed = (instant, duration, direction) =>
 
 /**
  * The slack lines of an entry, as x ranges: before the bar leftwards, after
- * it rightwards, each from the outer end of the gap bar on that side (`gapEnds`
+ * it rightwards, each from the outer end of the offset bar on that side (`offsetEnds`
  * in x, null for none) or the bar edge, by the length the slack covers from
  * that edge. A side without positive slack has no line.
  * @param {{ before: Temporal.Duration | null, after: Temporal.Duration | null } | null} slack
- * @param {{ start: number | null, end: number | null }} gapEnds
+ * @param {{ start: number | null, end: number | null }} offsetEnds
  * @param shift moves an instant by a Duration in the direction ±1, as
  *   `shiftInAvailableTime` does; elapsed time by default
  * @returns {{ before?: { x1: number, x2: number }, after?: { x1: number, x2: number } }}
  */
-export function slackLines(entry, slack, gapEnds, toX, shift = elapsed) {
+export function slackLines(entry, slack, offsetEnds, toX, shift = elapsed) {
     const lines = {};
     const sides = [
-        ['before', scheduledStart(entry), gapEnds.start, -1],
-        ['after', scheduledEnd(entry), gapEnds.end, 1],
+        ['before', scheduledStart(entry), offsetEnds.start, -1],
+        ['after', scheduledEnd(entry), offsetEnds.end, 1],
     ];
-    for (const [side, edge, gapEnd, direction] of sides) {
+    for (const [side, edge, offsetEnd, direction] of sides) {
         const duration = slack?.[side];
         if (!edge || !duration || duration.sign <= 0) continue;
         const length = Math.abs(
             toX(shift(edge, duration, direction)) - toX(edge),
         );
         if (length <= 0) continue;
-        const from = gapEnd ?? toX(edge);
+        const from = offsetEnd ?? toX(edge);
         lines[side] =
             direction > 0
                 ? { x1: from, x2: from + length }
@@ -99,7 +99,7 @@ export function lateLimitLabel(cause, timeZone, nameOf) {
 
 /**
  * The entry edge that sets the late mark, for a link to it: the anchored
- * edge of an own anchor, the edge of another entry; null for a fixed limit
+ * edge of an own dependency, the edge of another entry; null for a fixed limit
  * or none.
  * @returns {{ id: string, edge: 'start' | 'end' } | null}
  */

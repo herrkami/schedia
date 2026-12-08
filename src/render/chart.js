@@ -337,7 +337,6 @@ export default class Chart {
         this.viewport.initBuffer(this.$container);
         const { startDate, endDate } = this.viewport.getBufferDateRange();
 
-
         this.grid.renderRange(startDate, endDate);
 
         // Depends on buffered date labels for highlight
@@ -492,7 +491,6 @@ export default class Chart {
         // Remove elements outside the new buffer
         const newStartDate = viewport.xToDate(newRange.startPx);
         const newEndDate = viewport.xToDate(newRange.endPx);
-
 
         this.grid.removeElementsOutsideDates(newStartDate, newEndDate);
 

@@ -642,6 +642,13 @@ An anchor has a non-negative `gap`, in calendar time or in a named TimeSet (`gap
 - Why: a sign on an offset made `+2d` in an `until` mean the opposite of in a `from`; a word and a non-negative gap read the same everywhere. A gap in a TimeSet is the one way to count working time between two entries.
 - Rejected: signed offsets (the confusion above); preference offsets (a soft gap; belongs to project 3 with `prefer`); gaps in months or years (no fixed length: `non-exact-gap`).
 
+### Dependency and offset, not anchor and gap
+
+A limit relative to another entry's edge is a **dependency** (spec `{ after | before: 'A.end', offset }`), its duration an **offset**; **anchor** means only the edge a dependency hangs from, **gap** only a break between ScheduledSlots (user, 2026-12-08). The sections above keep the old words as history.
+
+- Why: "anchor" had drifted from the point to the connection and meant both. An inward gap is a confusing name for what is an offset of a dependency. "Dependency" is the common name in Gantt charts and reads right for `latest … before` too ("A's end depends on B's start"). Signed offsets stay rejected ("Gaps instead of offsets"); only the name changes.
+- Rejected: keeping both names; "relation" (reads as a related topic, not as something that sets the timing); "link" (taken by the cause link).
+
 ### The window is a computed layer; the entry stores only `scheduled` and `window`
 
 Planned (user), window (computed: earliest and latest of every edge, with causes) and scheduled (a position inside the window) are three layers. The Scheduler writes `scheduled` and `window` and nothing else; slack, critical, late and overdue effort derive from them (`derived.js`).

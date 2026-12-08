@@ -69,7 +69,7 @@
                 {
                     id: 'entries',
                     title: 'Entries and kinds',
-                    text: 'A task has an effort, a milestone sits at one point in time, and a group is locked to edges of other entries, here from the start of the first task to the milestone. Arrows follow the anchors between entries.',
+                    text: 'A task has an effort, a milestone sits at one point in time, and a group is locked to edges of other entries, here from the start of the first task to the milestone. Arrows follow the dependencies between entries.',
                     stateSpec: {
                         entries: [
                             {
@@ -145,7 +145,7 @@
                 {
                     id: 'slack',
                     title: 'Limits, slack and late',
-                    text: 'A limit is a time or an anchor to the edge of another entry, with a gap. A gap is drawn as a faint bar at the edge it limits (Review ends at least 1d before Delivery); drag its handle to change it. Slack is drawn as a dotted line on each side of a bar, the shade is the part after its latest end (late), and an entry without slack after is outlined as critical. Arrows run from the anchored edge to the limited edge; latest limits enter from the right.',
+                    text: 'A limit is a time or a dependency on the edge of another entry, with an offset. An offset is drawn as a faint bar at the edge it limits (Review ends at least 1d before Delivery); drag its handle to change it. Slack is drawn as a dotted line on each side of a bar, the shade is the part after its latest end (late), and an entry without slack after is outlined as critical. Arrows run from the anchored edge to the limited edge; latest limits enter from the right.',
                     stateSpec: {
                         entries: [
                             {
@@ -293,7 +293,7 @@
                 {
                     id: 'feel',
                     title: 'Drag feel',
-                    text: 'Drag a bar near a snap point and past its limit, release, and move a task that others depend on. Switch the feel off or on below; dragging near the left or right side scrolls. With arrows checked, arrows run from edge to edge, else one per dependent entry. With move_writes checked, moving Build rewrites its gap to Plan instead of writing a placement.',
+                    text: 'Drag a bar near a snap point and past its limit, release, and move a task that others depend on. Switch the feel off or on below; dragging near the left or right side scrolls. With arrows checked, arrows run from edge to edge, else one per dependent entry. With move_writes checked, moving Build rewrites its offset to Plan instead of writing a placement.',
                     stateSpec: {
                         entries: [
                             {
@@ -357,7 +357,7 @@
                     const controls = document.createElement('p');
                     const checks = {
                         arrows: (on) => (on ? 'edges' : 'entries'),
-                        move_writes: (on) => (on ? 'gap' : 'placement'),
+                        move_writes: (on) => (on ? 'offset' : 'placement'),
                         drag_snap: (on) => (on ? 'magnetic' : 'step'),
                         drag_rubber: Boolean,
                         glide: Boolean,

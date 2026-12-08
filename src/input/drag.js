@@ -43,11 +43,11 @@ const DRAGGED_EDGE = {
 };
 
 /** Presses on these only show their hover text. */
-export const HOVER_ONLY = '.slack, .gap-bar-group';
+export const HOVER_ONLY = '.slack, .offset-bar-group';
 
 /** The offsets that show the part a drag of `type` moves `px` away. */
 function edgeOffsets(type, edge, px) {
-    if (type === 'move' || type === 'gap') return { start: px, end: px };
+    if (type === 'move' || type === 'offset') return { start: px, end: px };
     return { [edge]: px };
 }
 
@@ -64,19 +64,20 @@ function percentPx(viewport, scheduled) {
 /** Groups follow their children; milestones have no duration or progress to drag. */
 export function canDrag(type, entry) {
     if (entry.kind === 'group') return false;
-    return entry.kind !== 'milestone' || type === 'move' || type === 'gap';
+    return entry.kind !== 'milestone' || type === 'move' || type === 'offset';
 }
 
 /**
  * The request for a drag to `position`, or null for a drag the entry does not
- * allow. `position` is the progress for `progress`, the gap of `anchorKey`
- * (a `gap` edit without its gap) for `gap`, the snapped new end for
+ * allow. `position` is the progress for `progress`, the offset of `dependencyKey`
+ * (an `offset` edit without its offset) for `offset`, the snapped new end for
  * `resize-right` and the snapped new start otherwise.
  */
-export function dragEdit(type, entry, position, anchorKey) {
+export function dragEdit(type, entry, position, dependencyKey) {
     if (!canDrag(type, entry)) return null;
     const { id } = entry;
-    if (type === 'gap') return { type, ...anchorKey, id, gap: position };
+    if (type === 'offset')
+        return { type, ...dependencyKey, id, offset: position };
     if (type === 'progress') return { type, id, progress: position };
     if (type === 'move') return { type: 'move', id, from: position };
     if (type === 'resize-left') return { type: 'resize', id, from: position };
@@ -111,15 +112,15 @@ const CAUSELESS = { cause: { instant: null, limit: null } };
  * The stepping of a drag of `type` on `entry` from the snapped `start`:
  * `accepted` is the last step checked fine, with its edit and preview (none
  * at the start), `target` the pointer's snapped position, `refusal` that of
- * the step past `accepted`, while it stands. A gap drag steps the edge that
- * the anchor of `anchorKey` (a `gap` edit without its gap) limits.
+ * the step past `accepted`, while it stands. An offset drag steps the edge that
+ * the dependency of `dependencyKey` (an `offset` edit without its offset) limits.
  */
-export function dragSteps(type, entry, start, anchorKey = null) {
+export function dragSteps(type, entry, start, dependencyKey = null) {
     return {
         type,
         entry,
         start,
-        anchorKey,
+        dependencyKey,
         accepted: { position: start, edit: null, preview: null },
         target: start,
         refusal: null,
@@ -134,21 +135,26 @@ export function aim(steps, target) {
 }
 
 /** One `core.step` from `from` toward `target`, not past it. */
-function nextStep(core, from, target, anchorKey) {
+function nextStep(core, from, target, dependencyKey) {
     const direction = Temporal.Instant.compare(target, from);
-    const next = core.step(from, direction, anchorKey);
+    const next = core.step(from, direction, dependencyKey);
     return Temporal.Instant.compare(next, target) === direction ? target : next;
 }
 
-/** The edit of a step to `position`; a gap drag asks the core for the gap there. */
-function stepEdit({ type, entry, anchorKey }, core, position) {
-    if (type !== 'gap') return dragEdit(type, entry, position);
-    return dragEdit(type, entry, core.gapAt(anchorKey, position), anchorKey);
+/** The edit of a step to `position`; an offset drag asks the core for the offset there. */
+function stepEdit({ type, entry, dependencyKey }, core, position) {
+    if (type !== 'offset') return dragEdit(type, entry, position);
+    return dragEdit(
+        type,
+        entry,
+        core.offsetAt(dependencyKey, position),
+        dependencyKey,
+    );
 }
 
 /**
  * Whether the accepted step's preview puts the dragged edge where the step
- * asked; a gap edit is not refused when it leaves the edge elsewhere.
+ * asked; an offset edit is not refused when it leaves the edge elsewhere.
  */
 function edgeLanded({ id, edge, accepted }) {
     if (!accepted.preview) return true;
@@ -195,7 +201,7 @@ export function stepToward(
             core,
             steps.accepted.position,
             steps.target,
-            steps.anchorKey,
+            steps.dependencyKey,
         );
         const { step, refusal } = checkStep(steps, core, position);
         if (refusal) steps.refusal = refusal;
@@ -204,8 +210,8 @@ export function stepToward(
     return false;
 }
 
-/** The anchor key of a gap handle: a `gap` edit without its gap. */
-function gapAnchorKey(id, handle) {
+/** The dependency key of an offset handle: an `offset` edit without its offset. */
+function offsetDependencyKey(id, handle) {
     const ref = handle.getAttribute('data-ref');
     const dot = ref.lastIndexOf('.');
     return {
@@ -218,7 +224,7 @@ function gapAnchorKey(id, handle) {
 
 /** The drag type a press on `element` starts. */
 function dragType(element) {
-    if (element.classList.contains('gap')) return 'gap';
+    if (element.classList.contains('offset')) return 'offset';
     if (element.classList.contains('left')) return 'resize-left';
     if (element.classList.contains('right')) return 'resize-right';
     if (element.classList.contains('progress')) return 'progress';
@@ -281,15 +287,16 @@ export default class Drag {
         if (type === 'move' && (options.readonly || options.readonly_dates))
             return;
         if (!canDrag(type, bar.entry)) return;
-        if (type.startsWith('resize') || type === 'gap')
+        if (type.startsWith('resize') || type === 'offset')
             element.classList.add('visible');
 
         this.chart.hidePopup();
 
         const { scheduled } = bar.entry;
-        const anchorKey = type === 'gap' ? gapAnchorKey(id, element) : null;
-        // A gap drag moves the edge the anchor limits.
-        const edge = anchorKey?.edge ?? DRAGGED_EDGE[type];
+        const dependencyKey =
+            type === 'offset' ? offsetDependencyKey(id, element) : null;
+        // An offset drag moves the edge the dependency limits.
+        const edge = dependencyKey?.edge ?? DRAGGED_EDGE[type];
         const feel = this.chart.dragFeel();
         // Grabbed mid-motion, the drag goes on from where the bar is shown.
         const startX = bars.shownEdges(id)[edge];
@@ -300,7 +307,7 @@ export default class Drag {
         const start = this._positionAt({ type, scheduled }, startX);
         document.addEventListener('mousemove', this._onMove);
         this._state = {
-            ...dragSteps(type, bar.entry, start, anchorKey),
+            ...dragSteps(type, bar.entry, start, dependencyKey),
             id,
             edge,
             scheduled,
@@ -399,8 +406,8 @@ export default class Drag {
 
     /**
      * Shows the dragged part at the magnetic map of `x`, off where the
-     * snapped preview draws it; a gap drag's bar stays where the preview
-     * draws it while the gap does not set its edge.
+     * snapped preview draws it; an offset drag's bar stays where the preview
+     * draws it while the offset does not set its edge.
      * @private
      */
     _showDragged(state) {
@@ -408,7 +415,7 @@ export default class Drag {
         const { x } = state;
         const rest = bars.restEdges(state.id);
         if (state.feel.snap !== 'magnetic' || !rest) return;
-        if (state.type === 'gap' && !edgeLanded(state)) {
+        if (state.type === 'offset' && !edgeLanded(state)) {
             bars.setDragOffset(state.id, {});
             return;
         }
@@ -426,7 +433,7 @@ export default class Drag {
 
     /**
      * The magnetic map of `x` around the nearest snap point. The progress
-     * step is measured in available time, so a gap does not stretch it.
+     * step is measured in available time, so an offset does not stretch it.
      * @private
      */
     _magneticX(state, x) {

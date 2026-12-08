@@ -314,7 +314,7 @@ function formatPlannedSlot(planned, kind, timeZone) {
 }
 
 /**
- * The first problem with a gap `in` a TimeSet that `timeSets` lacks.
+ * The first problem with an offset `in` a TimeSet that `timeSets` lacks.
  * @returns {object|null}
  */
 export function unknownTimeSetProblem(entry, timeSets) {
@@ -324,10 +324,10 @@ export function unknownTimeSetProblem(entry, timeSets) {
                 ...planned[edge].earliest,
                 ...planned[edge].latest,
             ]) {
-                if (limit.gapIn && !timeSets.has(limit.gapIn)) {
+                if (limit.offsetIn && !timeSets.has(limit.offsetIn)) {
                     return problem(
                         'unknown-time-set',
-                        `${entry.id}: unknown time set ${limit.gapIn}`,
+                        `${entry.id}: unknown time set ${limit.offsetIn}`,
                         [entry.id],
                     );
                 }

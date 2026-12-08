@@ -56,7 +56,7 @@ describe('Core requests', () => {
         expect(events.map(([name]) => name)).toEqual(['change']);
     });
 
-    test('move before an anchor is rejected and leaves the state intact', () => {
+    test('move before a dependency is rejected and leaves the state intact', () => {
         const { core, events } = setup();
         const before = formatState(core.state);
         const result = core.request({
@@ -129,7 +129,7 @@ describe('Core requests', () => {
         expect(result.rejection.code).toBe('unknown-entry');
     });
 
-    test('add: duplicate id and unknown anchor', () => {
+    test('add: duplicate id and unknown dependency', () => {
         const { core } = setup();
         expect(
             core.request({ type: 'add', entry: entry(A) }).rejection.code,
@@ -175,7 +175,7 @@ describe('Core requests', () => {
         expect(startOf(core, 'A')).toBe('2026-03-02T00:00:00Z');
     });
 
-    test('remove drops anchors in dependents', () => {
+    test('remove drops dependencies in dependents', () => {
         const { core } = setup([
             A,
             {
@@ -323,7 +323,7 @@ describe('Core edge cases', () => {
         expect([...result.rejection.ids].sort()).toEqual(['B', 'C']);
     });
 
-    test('move of an entry with an anchor to an unknown entry does not throw', () => {
+    test('move of an entry with a dependency to an unknown entry does not throw', () => {
         const { core } = setup([
             {
                 id: 'B',
@@ -633,12 +633,12 @@ describe('Core now', () => {
 describe('Core preview', () => {
     const at = (iso) => Temporal.Instant.from(iso);
 
-    test("move_writes 'gap' reaches the preview, which stops where the gap is zero", () => {
+    test("move_writes 'offset' reaches the preview, which stops where the offset is zero", () => {
         const { core } = setup([
             A,
             { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' },
         ]);
-        core.setMoveWrites('gap');
+        core.setMoveWrites('offset');
         const move = (iso) => ({ type: 'move', id: 'B', from: at(iso) });
         const toZero = core.preview(move('2026-03-04T00:00Z'));
         expect(toZero.granted).toBe(true);
@@ -676,7 +676,7 @@ describe('Core preview', () => {
         expect(events).toEqual([]);
     });
 
-    test('a preview before the anchor is outside-slack', () => {
+    test('a preview before the dependency is outside-slack', () => {
         const { core } = setup();
         const preview = core.preview({
             type: 'move',
@@ -770,7 +770,7 @@ describe('Core preview', () => {
     });
 });
 
-describe('Core late marks follow the anchor target', () => {
+describe('Core late marks follow the dependency target', () => {
     const at = (iso) => Temporal.Instant.from(iso);
     // x is late only once y starts before 12-08.
     const xBeforeY = [
@@ -1000,7 +1000,7 @@ describe('Core preview refusal', () => {
         });
     });
 
-    test('a move before the earliest allowed start is refused with that anchor', () => {
+    test('a move before the earliest allowed start is refused with that dependency', () => {
         const { core } = setup();
         const preview = core.preview(move('B', '2026-03-01T00:00Z'));
         expect(preview.granted).toBe(false);
@@ -1050,7 +1050,7 @@ describe('Core preview refusal', () => {
     });
 });
 
-describe('Core gap drags', () => {
+describe('Core offset drags', () => {
     const at = (iso) => Temporal.Instant.from(iso);
     const days = (n) => Temporal.Duration.from({ days: n });
     const weekdays = TimeSet.weekly(
@@ -1067,7 +1067,7 @@ describe('Core gap drags', () => {
         list: 'earliest',
         ref: { id: 'A', edge: 'end' },
     };
-    const gapped = (startEarliest, more = {}) => ({
+    const withOffset = (startEarliest, more = {}) => ({
         id: 'G',
         start: { earliest: startEarliest },
         effort: '1d',
@@ -1078,18 +1078,18 @@ describe('Core gap drags', () => {
         core.load({ timeSets, entries: specs.map(entry) });
         return core;
     };
-    const gapAt = (core, anchorKey, iso) =>
-        core.gapAt({ id: 'G', ...anchorKey }, at(iso));
+    const offsetAt = (core, dependencyKey, iso) =>
+        core.offsetAt({ id: 'G', ...dependencyKey }, at(iso));
 
-    test('gapAt is the gap that puts the limited edge there, negative past the anchor', () => {
+    test('offsetAt is the offset that puts the limited edge there, negative past the dependency', () => {
         // A ends 03-04; G starts 03-05.
-        const core = load([A, gapped('1d after A.end')]);
-        expect(gapAt(core, afterA, '2026-03-07T00:00Z')).toEqual(days(3));
-        expect(gapAt(core, afterA, '2026-03-04T00:00Z').sign).toBe(0);
-        expect(gapAt(core, afterA, '2026-03-03T00:00Z')).toEqual(days(-1));
+        const core = load([A, withOffset('1d after A.end')]);
+        expect(offsetAt(core, afterA, '2026-03-07T00:00Z')).toEqual(days(3));
+        expect(offsetAt(core, afterA, '2026-03-04T00:00Z').sign).toBe(0);
+        expect(offsetAt(core, afterA, '2026-03-03T00:00Z')).toEqual(days(-1));
     });
 
-    test('a gap edit of an anchor already late is not refused for that lateness', () => {
+    test('an offset edit of a dependency already late is not refused for that lateness', () => {
         // A ends 03-04; G ends 03-06, 3d after its latest end 03-03.
         const core = load([
             A,
@@ -1102,25 +1102,28 @@ describe('Core gap drags', () => {
         ]);
         expect(core.problems.map(({ code }) => code)).toContain('late');
         const preview = core.preview({
-            type: 'gap',
+            type: 'offset',
             id: 'G',
             edge: 'end',
             list: 'latest',
             ref: { id: 'A', edge: 'end' },
-            gap: days(0),
+            offset: days(0),
         });
         expect(preview.granted).toBe(true);
         expect(preview.refusal).toBeNull();
     });
 
-    test('gapAt keeps the outer end of the gap with a placement', () => {
-        const core = load([A, gapped('1d after A.end', { placement: '+1d' })]);
+    test('offsetAt keeps the outer end of the offset with a placement', () => {
+        const core = load([
+            A,
+            withOffset('1d after A.end', { placement: '+1d' }),
+        ]);
         expect(startOf(core, 'G')).toBe('2026-03-06T00:00:00Z');
-        expect(gapAt(core, afterA, '2026-03-06T00:00Z')).toEqual(days(1));
-        expect(gapAt(core, afterA, '2026-03-07T00:00Z')).toEqual(days(2));
+        expect(offsetAt(core, afterA, '2026-03-06T00:00Z')).toEqual(days(1));
+        expect(offsetAt(core, afterA, '2026-03-07T00:00Z')).toEqual(days(2));
     });
 
-    test('gapAt of a before anchor in end.latest counts toward the anchor', () => {
+    test('offsetAt of a before dependency in end.latest counts toward the dependency', () => {
         const core = load([
             { id: 'L', start: { earliest: '2026-03-10' }, effort: '1d' },
             { id: 'G', end: { latest: '1d before L.start' }, effort: '1d' },
@@ -1130,11 +1133,11 @@ describe('Core gap drags', () => {
             list: 'latest',
             ref: { id: 'L', edge: 'start' },
         };
-        expect(gapAt(core, beforeL, '2026-03-07T00:00Z')).toEqual(days(3));
-        expect(gapAt(core, beforeL, '2026-03-11T00:00Z')).toEqual(days(-1));
+        expect(offsetAt(core, beforeL, '2026-03-07T00:00Z')).toEqual(days(3));
+        expect(offsetAt(core, beforeL, '2026-03-11T00:00Z')).toEqual(days(-1));
     });
 
-    test('gapAt moves the outer end with the pointer while the gap does not move the edge', () => {
+    test('offsetAt moves the outer end with the pointer while the offset does not move the edge', () => {
         const core = load([
             { id: 'L', start: { earliest: '2026-03-10' }, effort: '1d' },
             {
@@ -1149,33 +1152,33 @@ describe('Core gap drags', () => {
             list: 'latest',
             ref: { id: 'L', edge: 'start' },
         };
-        // G ends 03-02; its gap bar spans 03-02 to 03-03.
-        expect(gapAt(core, beforeL, '2026-03-02T00:00Z')).toEqual(days(1));
-        expect(gapAt(core, beforeL, '2026-03-03T00:00Z')).toEqual(days(2));
-        expect(gapAt(core, beforeL, '2026-03-01T00:00Z')).toEqual(days(0));
+        // G ends 03-02; its offset bar spans 03-02 to 03-03.
+        expect(offsetAt(core, beforeL, '2026-03-02T00:00Z')).toEqual(days(1));
+        expect(offsetAt(core, beforeL, '2026-03-03T00:00Z')).toEqual(days(2));
+        expect(offsetAt(core, beforeL, '2026-03-01T00:00Z')).toEqual(days(0));
     });
 
-    test('a gap in a TimeSet is measured and stepped in it', () => {
+    test('an offset in a TimeSet is measured and stepped in it', () => {
         // A ends Wed 03-04; G starts Thu 03-05.
         const core = load(
             [
                 A,
-                gapped({
+                withOffset({
                     after: 'A.end',
-                    gap: { duration: '1d', in: 'weekdays' },
+                    offset: { duration: '1d', in: 'weekdays' },
                 }),
             ],
             new Map([['weekdays', weekdays]]),
         );
-        const anchorKey = { id: 'G', ...afterA };
-        expect(gapAt(core, afterA, '2026-03-09T00:00Z')).toEqual(days(3));
-        expect(core.step(at('2026-03-06T00:00Z'), 1, anchorKey)).toEqual(
+        const dependencyKey = { id: 'G', ...afterA };
+        expect(offsetAt(core, afterA, '2026-03-09T00:00Z')).toEqual(days(3));
+        expect(core.step(at('2026-03-06T00:00Z'), 1, dependencyKey)).toEqual(
             at('2026-03-07T00:00Z'),
         );
-        expect(core.step(at('2026-03-07T00:00Z'), 1, anchorKey)).toEqual(
+        expect(core.step(at('2026-03-07T00:00Z'), 1, dependencyKey)).toEqual(
             at('2026-03-10T00:00Z'),
         );
-        expect(core.step(at('2026-03-10T00:00Z'), -1, anchorKey)).toEqual(
+        expect(core.step(at('2026-03-10T00:00Z'), -1, dependencyKey)).toEqual(
             at('2026-03-09T00:00Z'),
         );
         expect(core.step(at('2026-03-07T00:00Z'), 1)).toEqual(
@@ -1183,15 +1186,15 @@ describe('Core gap drags', () => {
         );
     });
 
-    test('the preview of a gap edit carries the new planned', () => {
-        const core = load([A, gapped('1d after A.end')]);
+    test('the preview of an offset edit carries the new planned', () => {
+        const core = load([A, withOffset('1d after A.end')]);
         const preview = core.preview({
-            type: 'gap',
+            type: 'offset',
             id: 'G',
             ...afterA,
-            gap: days(3),
+            offset: days(3),
         });
         const [limit] = preview.entries.get('G').planned[0].start.earliest;
-        expect(limit.gap).toEqual(days(3));
+        expect(limit.offset).toEqual(days(3));
     });
 });

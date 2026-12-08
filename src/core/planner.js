@@ -12,12 +12,12 @@ import { TimeSet } from '../time/time_set.js';
 import { shiftInAvailableTime } from './availability.js';
 import { allowedEdgesOf, timeBetween } from './derived.js';
 import {
-    anchorsOf,
+    dependenciesOf,
     describeLimit,
-    findAnchor,
+    findDependency,
     isFixed,
-    resolveAnchor,
-    shiftByGap,
+    resolveDependency,
+    shiftByOffset,
 } from './limits.js';
 import { snap } from './snap.js';
 import {
@@ -77,19 +77,19 @@ function malformation(edit) {
             if (edit.end !== undefined && !isFixed(edit.end))
                 return 'resize end must be an Instant';
             return null;
-        case 'gap':
+        case 'offset':
             if (!['start', 'end'].includes(edit.edge))
-                return 'gap edge must be start or end';
+                return 'offset edge must be start or end';
             if (!['earliest', 'latest'].includes(edit.list))
-                return 'gap list must be earliest or latest';
+                return 'offset list must be earliest or latest';
             if (
                 !isId(edit.ref?.id) ||
                 !['start', 'end'].includes(edit.ref.edge)
             )
-                return 'gap ref must be { id, edge }';
-            return edit.gap instanceof Temporal.Duration
+                return 'offset ref must be { id, edge }';
+            return edit.offset instanceof Temporal.Duration
                 ? null
-                : 'gap must be a Duration';
+                : 'offset must be a Duration';
         default:
             return `unknown edit type ${edit.type}`;
     }
@@ -102,7 +102,7 @@ const hasLimits = (entry) =>
         ),
     );
 
-const withoutAnchorsTo = (edge, id) => {
+const withoutDependenciesTo = (edge, id) => {
     const kept = (limits) =>
         limits.filter((limit) => isFixed(limit) || limit.ref !== id);
     return { earliest: kept(edge.earliest), latest: kept(edge.latest) };
@@ -165,7 +165,7 @@ function limitedEdgeAt(state, entry, limit, allowedEdge, forward) {
 /** The only writer of `planned` and `progress`; grants or rejects edits. */
 export class Planner {
     snapDuration = Temporal.Duration.from('P1D');
-    /** What a move writes: `'placement'` or `'gap'`. */
+    /** What a move writes: `'placement'` or `'offset'`. */
     moveWrites = 'placement';
 
     constructor(state) {
@@ -178,9 +178,9 @@ export class Planner {
         this.snapDuration = duration;
     }
 
-    /** Any mode but `'gap'` is `'placement'`. */
+    /** Any mode but `'offset'` is `'placement'`. */
     setMoveWrites(mode) {
-        this.moveWrites = mode === 'gap' ? 'gap' : 'placement';
+        this.moveWrites = mode === 'offset' ? 'offset' : 'placement';
     }
 
     snap(instant) {
@@ -209,8 +209,8 @@ export class Planner {
                 return this.#move(known, this.snap(edit.from));
             case 'resize':
                 return this.#resize(known, edit);
-            case 'gap':
-                return this.#setGap(known, edit);
+            case 'offset':
+                return this.#setOffset(known, edit);
         }
     }
 
@@ -246,17 +246,18 @@ export class Planner {
     }
 
     /**
-     * One snap step later (direction 1) or earlier (-1); for an `anchorKey`
-     * (a `gap` edit without its gap) whose anchor has a gap in a TimeSet, one
+     * One snap step later (direction 1) or earlier (-1); for a `dependencyKey`
+     * (an `offset` edit without its offset) whose dependency has an offset in a TimeSet, one
      * snap step of that TimeSet's time, snapped.
      */
-    step(instant, direction, anchorKey) {
-        const gapIn = anchorKey && this.#anchorOf(anchorKey)?.limit.gapIn;
+    step(instant, direction, dependencyKey) {
+        const offsetIn =
+            dependencyKey && this.#dependencyOf(dependencyKey)?.limit.offsetIn;
         const shifted =
-            gapIn &&
-            shiftByGap(
+            offsetIn &&
+            shiftByOffset(
                 instant,
-                { gap: this.snapDuration, gapIn },
+                { offset: this.snapDuration, offsetIn },
                 this.state,
                 direction,
             );
@@ -267,31 +268,31 @@ export class Planner {
     }
 
     /**
-     * The gap of the anchor of `anchorKey` (a `gap` edit without its gap) for
-     * a gap drag whose pointer, read as the limited edge, is at `instant`, in
-     * the gap's TimeSet or calendar time. When the gap moves the edge, the
-     * edge follows the pointer and the gap bar's outer end stays; otherwise
-     * the edge stays and the outer end follows the pointer, so the gap bar
+     * The offset of the dependency of `dependencyKey` (an `offset` edit without its offset) for
+     * an offset drag whose pointer, read as the limited edge, is at `instant`, in
+     * the offset's TimeSet or calendar time. When the offset moves the edge, the
+     * edge follows the pointer and the offset bar's outer end stays; otherwise
+     * the edge stays and the outer end follows the pointer, so the offset bar
      * always grows the way the pointer goes. Negative past the edge;
-     * undefined when the anchor or the edge does not resolve.
+     * undefined when the dependency or the edge does not resolve.
      */
-    gapAt(anchorKey, instant) {
+    offsetAt(dependencyKey, instant) {
         const { state } = this;
-        const { entry, limit } = this.#anchorOf(anchorKey) ?? {};
+        const { entry, limit } = this.#dependencyOf(dependencyKey) ?? {};
         const edge =
             limit &&
-            (anchorKey.edge === 'start'
+            (dependencyKey.edge === 'start'
                 ? scheduledStart(entry)
                 : scheduledEnd(entry));
         const direction = limit?.side === 'after' ? -1 : 1;
-        const outer = edge && shiftByGap(edge, limit, state, direction);
+        const outer = edge && shiftByOffset(edge, limit, state, direction);
         if (!outer) return undefined;
-        const setsEdge = this.#movesEdge(entry, anchorKey.edge, limit);
+        const setsEdge = this.#movesEdge(entry, dependencyKey.edge, limit);
         const [inner, far] = setsEdge
             ? [instant, outer]
             : [edge, addNanoseconds(outer, nanosecondsBetween(edge, instant))];
-        const timeSet = limit.gapIn
-            ? state.timeSets.get(limit.gapIn)
+        const timeSet = limit.offsetIn
+            ? state.timeSets.get(limit.offsetIn)
             : TimeSet.always;
         return nanosecondsToDuration(
             direction < 0
@@ -301,11 +302,11 @@ export class Planner {
     }
 
     /**
-     * Whether a gap change of anchor `limit` moves the entry's `edge`: the
-     * anchor sets that edge, or the edge the placement counts from.
+     * Whether an offset change of dependency `limit` moves the entry's `edge`: the
+     * dependency sets that edge, or the edge the placement counts from.
      */
     #movesEdge(entry, edge, limit) {
-        const anchorAt = resolveAnchor(limit, this.state);
+        const anchorAt = resolveDependency(limit, this.state);
         if (!anchorAt) return false;
         const scheduled =
             edge === 'start' ? scheduledStart(entry) : scheduledEnd(entry);
@@ -319,10 +320,10 @@ export class Planner {
         return Boolean(countedFrom?.instant.equals(anchorAt));
     }
 
-    /** The entry of `anchorKey` and the anchor it names, undefined for none. */
-    #anchorOf(anchorKey) {
-        const entry = this.state.entry(anchorKey.id);
-        const limit = entry && findAnchor(entry, anchorKey);
+    /** The entry of `dependencyKey` and the dependency it names, undefined for none. */
+    #dependencyOf(dependencyKey) {
+        const entry = this.state.entry(dependencyKey.id);
+        const limit = entry && findDependency(entry, dependencyKey);
         return limit && { entry, limit };
     }
 
@@ -433,7 +434,7 @@ export class Planner {
     // `previous` is the entry being replaced, null for an addition.
     #write(entry, previous) {
         const { state } = this;
-        for (const { ref } of anchorsOf(entry)) {
+        for (const { ref } of dependenciesOf(entry)) {
             if (ref !== entry.id && !state.entry(ref)) {
                 return reject(
                     'unknown-ref',
@@ -456,7 +457,7 @@ export class Planner {
         if (created.length > 0) {
             return reject(
                 'cycle',
-                `anchors would form a cycle among ${created.join(', ')}`,
+                `dependencies would form a cycle among ${created.join(', ')}`,
                 created,
             );
         }
@@ -515,8 +516,8 @@ export class Planner {
                 ...other,
                 planned: other.planned.map((planned) => ({
                     ...planned,
-                    start: withoutAnchorsTo(planned.start, entry.id),
-                    end: withoutAnchorsTo(planned.end, entry.id),
+                    start: withoutDependenciesTo(planned.start, entry.id),
+                    end: withoutDependenciesTo(planned.end, entry.id),
                 })),
             });
         }
@@ -525,7 +526,7 @@ export class Planner {
     }
 
     // `start` is snapped. A group follows its children. The move writes the
-    // placement or the gap, keeping the available time from start to end.
+    // placement or the offset, keeping the available time from start to end.
     #move(entry, start) {
         const { id } = entry;
         if (entry.kind === 'group') {
@@ -550,8 +551,8 @@ export class Planner {
                 [id],
             );
         }
-        if (this.moveWrites === 'gap') {
-            const written = this.#writeGap(entry, start, end);
+        if (this.moveWrites === 'offset') {
+            const written = this.#writeOffset(entry, start, end);
             if (written) return written;
         }
         return this.#writePlacement(
@@ -562,12 +563,12 @@ export class Planner {
     }
 
     /**
-     * Writes the gap of the own anchor that sets the earliest allowed start
+     * Writes the offset of the own dependency that sets the earliest allowed start
      * (latest allowed end for an entry scheduled from its end) so that the
-     * kept placement puts the entry at `start` (`end`); rejects a gap below
-     * zero. Undefined when no own anchor sets it.
+     * kept placement puts the entry at `start` (`end`); rejects an offset below
+     * zero. Undefined when no own dependency sets it.
      */
-    #writeGap(entry, start, end) {
+    #writeOffset(entry, start, end) {
         const { state } = this;
         const allowed = allowedEdgesOf(state, entry);
         const forward = isScheduledForward(entry);
@@ -586,62 +587,65 @@ export class Planner {
             allowedEdge,
             forward,
         );
-        const timeSet = limit.gapIn
-            ? state.timeSets.get(limit.gapIn)
+        const timeSet = limit.offsetIn
+            ? state.timeSets.get(limit.offsetIn)
             : TimeSet.always;
-        const anchored = resolveAnchor(
-            { ...limit, gap: new Temporal.Duration() },
+        const anchored = resolveDependency(
+            { ...limit, offset: new Temporal.Duration() },
             state,
         );
-        const gap =
+        const offset =
             limit.side === 'after'
                 ? measureBetween(timeSet, anchored, limited)
                 : measureBetween(timeSet, limited, anchored);
-        if (gap < 0n)
+        if (offset < 0n)
             return this.#outsideSlack(entry.id, { instant: anchored, limit });
-        const regapped = { ...limit, gap: nanosecondsToDuration(gap) };
+        const withNewOffset = {
+            ...limit,
+            offset: nanosecondsToDuration(offset),
+        };
         return this.#replace(
-            withLimitReplaced(entry, limit, regapped),
+            withLimitReplaced(entry, limit, withNewOffset),
             entry.placement ?? null,
         );
     }
 
     /**
-     * Writes `gap` into the anchor to `ref` ({ id, edge }) in the `list` of
+     * Writes `offset` into the dependency to `ref` ({ id, edge }) in the `list` of
      * the first start / last end (`edge`), keeping its time set and the
-     * placement. A negative gap carries the anchor as `limit` and the instant
-     * where its gap is zero as `instant`.
+     * placement. A negative offset carries the dependency as `limit` and the instant
+     * where its offset is zero as `instant`.
      */
-    #setGap(entry, { id, edge, list, ref, gap }) {
-        const limit = findAnchor(entry, { edge, list, ref });
+    #setOffset(entry, { id, edge, list, ref, offset }) {
+        const limit = findDependency(entry, { edge, list, ref });
         if (!limit) {
             return reject(
-                'unknown-anchor',
-                `${id} has no anchor to ${ref.id}.${ref.edge} in ${edge}.${list}`,
+                'unknown-dependency',
+                `${id} has no dependency to ${ref.id}.${ref.edge} in ${edge}.${list}`,
                 [id],
             );
         }
-        if (!isExactDuration(gap)) {
+        if (!isExactDuration(offset)) {
             return reject(
-                'non-exact-gap',
-                `${id} cannot have a gap in months or years`,
+                'non-exact-offset',
+                `${id} cannot have an offset in months or years`,
                 [id],
             );
         }
-        if (gap.sign < 0) {
-            const instant = resolveAnchor(
-                { ...limit, gap: new Temporal.Duration() },
+        if (offset.sign < 0) {
+            const instant = resolveDependency(
+                { ...limit, offset: new Temporal.Duration() },
                 this.state,
             );
             return reject(
                 'invalid-edit',
-                `invalid edit: ${id} cannot have a negative gap`,
+                `invalid edit: ${id} cannot have a negative offset`,
                 [id],
                 { instant: instant ?? null, limit },
             );
         }
         return this.#replace(
-            withLimitReplaced(entry, limit, { ...limit, gap }),
+            withLimitReplaced(entry, limit, { ...limit, offset }),
             entry.placement ?? null,
         );
     }

@@ -6,9 +6,9 @@ import { schedule } from './scheduler.js';
 import { TimeSet } from '../time/time_set.js';
 import { State, nowOf } from './state.js';
 
-/** `changed` and the entry of a `gap` edit, whose gap bar changes though its schedule may not. */
-const withGapEdited = (changed, edit) =>
-    edit.type === 'gap' ? new Set([...changed, edit.id]) : changed;
+/** `changed` and the entry of an `offset` edit, whose offset bar changes though its schedule may not. */
+const withOffsetEdited = (changed, edit) =>
+    edit.type === 'offset' ? new Set([...changed, edit.id]) : changed;
 
 export class Core {
     #events = new Emitter();
@@ -68,7 +68,7 @@ export class Core {
 
     /**
      * The edit clamped by `Planner#clamp`, the entries it would reschedule
-     * (and a `gap` edit's entry) with their new `planned`, `scheduled`, `window` and `missedLatest`
+     * (and an `offset` edit's entry) with their new `planned`, `scheduled`, `window` and `missedLatest`
      * (`missedLatestOf` on the preview), and its `refusal` (see `refusalOf`;
      * a rejected edit is refused with the rejection's instant and limit).
      * Changes nothing and emits no event.
@@ -88,7 +88,7 @@ export class Core {
         // The real State's now, so entries differ only by the edit.
         const { changed, problems } = schedule(copy, this.now());
         const entries = new Map(
-            [...withGapEdited(changed, clamped.edit)].map((id) => {
+            [...withOffsetEdited(changed, clamped.edit)].map((id) => {
                 const entry = copy.entry(id);
                 const { planned, scheduled, window } = entry;
                 const missedLatest = missedLatestOf(copy, entry);
@@ -121,31 +121,31 @@ export class Core {
         return this.#planner.snap(instant);
     }
 
-    /** As `Planner#step`: with `anchorKey`, in its anchor's gap's TimeSet. */
-    step(instant, direction, anchorKey) {
-        return this.#planner.step(instant, direction, anchorKey);
+    /** As `Planner#step`: with `dependencyKey`, in its dependency's offset's TimeSet. */
+    step(instant, direction, dependencyKey) {
+        return this.#planner.step(instant, direction, dependencyKey);
     }
 
-    /** As `Planner#gapAt`. */
-    gapAt(anchorKey, instant) {
-        return this.#planner.gapAt(anchorKey, instant);
+    /** As `Planner#offsetAt`. */
+    offsetAt(dependencyKey, instant) {
+        return this.#planner.offsetAt(dependencyKey, instant);
     }
 
     setSnap(duration) {
         this.#planner.setSnap(duration);
     }
 
-    /** What a move writes: `'placement'` (default) or `'gap'`. */
+    /** What a move writes: `'placement'` (default) or `'offset'`. */
     setMoveWrites(mode) {
         this.#planner.setMoveWrites(mode);
     }
 
-    anchorPairs() {
-        return this.state.anchorPairs();
+    dependencyPairs() {
+        return this.state.dependencyPairs();
     }
 
-    anchorLimits() {
-        return this.state.anchorLimits();
+    dependencyLimits() {
+        return this.state.dependencyLimits();
     }
 
     extent() {

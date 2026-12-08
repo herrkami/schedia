@@ -66,15 +66,15 @@ describe('parseEdit', () => {
         expect(rejection.ids).toEqual(['B']);
     });
 
-    test('a gap in an unknown TimeSet is rejected', () => {
-        const gap = { duration: '1h', in: 'office' };
+    test('an offset in an unknown TimeSet is rejected', () => {
+        const offset = { duration: '1h', in: 'office' };
         const { rejection } = parseEdit(
             {
                 type: 'add',
                 entry: {
                     id: 'B',
                     effort: '1d',
-                    start: { earliest: { after: 'A.end', gap } },
+                    start: { earliest: { after: 'A.end', offset } },
                 },
             },
             stateWith(A),
@@ -219,18 +219,18 @@ describe('parseEdit resize end', () => {
     });
 });
 
-describe('parseEdit gap', () => {
+describe('parseEdit offset', () => {
     const entries = [
         A,
         { id: 'B', start: { earliest: '1d after A.end' }, effort: '1d' },
     ];
-    const gapEdit = (extra) => ({
-        type: 'gap',
+    const offsetEdit = (extra) => ({
+        type: 'offset',
         id: 'B',
         edge: 'start',
         list: 'earliest',
         ref: 'A.end',
-        gap: '2d',
+        offset: '2d',
         ...extra,
     });
 
@@ -240,8 +240,8 @@ describe('parseEdit gap', () => {
             timeZone: tz,
             entries: entries.map((spec) => parseEntry(spec, tz).entry),
         });
-        const { edit } = parseEdit(gapEdit(), core.state);
-        expect(edit.gap.toString()).toBe('P2D');
+        const { edit } = parseEdit(offsetEdit(), core.state);
+        expect(edit.offset.toString()).toBe('P2D');
         expect(edit.ref).toEqual({ id: 'A', edge: 'end' });
         expect(core.request(edit).granted).toBe(true);
         expect(formatEntry(core.state.entry('B'), tz).start).toEqual({
@@ -249,10 +249,10 @@ describe('parseEdit gap', () => {
         });
     });
 
-    test('an unparseable gap or ref is invalid-spec', () => {
+    test('an unparseable offset or ref is invalid-spec', () => {
         const state = stateWith(...entries);
-        for (const extra of [{ gap: 'soon' }, { ref: 'A' }]) {
-            expect(parseEdit(gapEdit(extra), state).rejection.code).toBe(
+        for (const extra of [{ offset: 'soon' }, { ref: 'A' }]) {
+            expect(parseEdit(offsetEdit(extra), state).rejection.code).toBe(
                 'invalid-spec',
             );
         }
