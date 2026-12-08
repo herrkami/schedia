@@ -145,7 +145,7 @@
                 {
                     id: 'slack',
                     title: 'Limits, slack and late',
-                    text: 'A limit is a time or a dependency on the edge of another entry, with an offset (the faint bar). Dotted lines show slack, the shade shows lateness, and an entry without slack after is critical. Shift-drag a handle to write a time limit there; effort_fit decides whether the effort follows.',
+                    text: 'A limit is a time or a dependency on the edge of another entry, with an offset (the faint bar). Dotted lines show slack, the shade shows lateness, and an entry without slack after is critical. Shift-drag a handle to write a time limit there; effort_fit decides whether the effort follows. Proof cannot both follow Draft and end by its own time: by default the dependency wins and Proof is late; with conflicts checked its own time wins and the dependency gives way.',
                     stateSpec: {
                         entries: [
                             {
@@ -176,6 +176,13 @@
                                 effort: '4d',
                             },
                             {
+                                id: 'P',
+                                name: 'Proof',
+                                start: { earliest: 'A.end' },
+                                end: { latest: day(4) },
+                                effort: '2d',
+                            },
+                            {
                                 id: 'M',
                                 name: 'Delivery',
                                 kind: 'milestone',
@@ -184,7 +191,7 @@
                         ],
                     },
                     options: {},
-                    switches: ['effort_fit'],
+                    switches: ['effort_fit', 'conflicts'],
                 },
                 {
                     id: 'progress',
@@ -356,29 +363,24 @@
                 showProblems(gantt.setState(stateSpec).problems);
                 if (switches) {
                     const controls = document.createElement('p');
-                    const checks = {
-                        arrows: (on) => (on ? 'edges' : 'entries'),
-                        drag_snap: (on) => (on ? 'magnetic' : 'step'),
-                        drag_rubber: Boolean,
-                        glide: Boolean,
-                        effort_fit: (on) => (on ? 'fit' : 'flag'),
+                    // Each switch's option value [off, on].
+                    const values = {
+                        arrows: ['entries', 'edges'],
+                        drag_snap: ['step', 'magnetic'],
+                        drag_rubber: [false, true],
+                        glide: [false, true],
+                        effort_fit: ['flag', 'fit'],
+                        conflicts: ['resolve', 'flag'],
                     };
                     for (const name of switches) {
-                        const toOption = checks[name];
+                        const [off, on] = values[name];
                         const label = document.createElement('label');
                         const box = document.createElement('input');
                         box.type = 'checkbox';
-                        const value = gantt.options[name];
-                        box.checked = ![
-                            false,
-                            'step',
-                            'entries',
-                            'placement',
-                            'flag',
-                        ].includes(value);
+                        box.checked = gantt.options[name] !== off;
                         box.addEventListener('change', () =>
                             gantt.updateOptions({
-                                [name]: toOption(box.checked),
+                                [name]: box.checked ? on : off,
                             }),
                         );
                         label.append(box, ` ${name} `);

@@ -18,26 +18,32 @@ const limitKey = (limit) =>
         ? `${limit.ref}.${limit.edge} ${limit.side} ${limit.offsetIn ?? ''}`
         : limit;
 
+const REFUSING = new Set(['late', 'conflict', 'dropped-dependency']);
+const BY_LIMIT = new Set(['late', 'dropped-dependency']);
+
 /**
- * The `late` and `conflict` problems of a schedule, indexed to tell new ones
- * from these: `late` by its limit's key.
+ * The problems that refuse a drag step (`late`, `conflict`,
+ * `dropped-dependency`) of a schedule, indexed to tell new ones from these:
+ * `late` and `dropped-dependency` by their code and limit's key.
  */
 export function keptProblems(problems) {
-    const lateByLimit = new Map();
+    const byLimit = new Map();
     for (const problem of problems) {
-        if (problem.code !== 'late') continue;
-        const key = limitKey(problem.limit);
-        const same = lateByLimit.get(key) ?? [];
+        if (!BY_LIMIT.has(problem.code)) continue;
+        const key = `${problem.code} ${limitKey(problem.limit)}`;
+        const same = byLimit.get(key) ?? [];
         same.push(problem);
-        lateByLimit.set(key, same);
+        byLimit.set(key, same);
     }
     const conflicts = problems.filter(({ code }) => code === 'conflict');
-    return { lateByLimit, conflicts };
+    return { byLimit, conflicts };
 }
 
 function isKept(problem, kept) {
-    if (problem.code === 'late')
-        return (kept.lateByLimit.get(limitKey(problem.limit)) ?? []).some(
+    if (BY_LIMIT.has(problem.code))
+        return (
+            kept.byLimit.get(`${problem.code} ${limitKey(problem.limit)}`) ?? []
+        ).some(
             (late) =>
                 late.edge === problem.edge && sameSet(late.ids, problem.ids),
         );
@@ -61,7 +67,7 @@ const isLimitOf = (entry, limit) =>
 
 /** The limit of a new problem that refuses the edit of `entry`. */
 function newProblemLimit(problem, entry) {
-    if (problem.code === 'late') return problem.limit;
+    if (BY_LIMIT.has(problem.code)) return problem.limit;
     return (
         problem.limits.find((limit) => entry && isLimitOf(entry, limit)) ??
         problem.limits[0]
@@ -129,7 +135,7 @@ export const rejectionRefusal = ({ rejection }) =>
 
 /**
  * The refusal of a granted edit, previewed in `state` with `problems`: a new
- * `late` or `conflict` (not among `kept`, from `keptProblems`), else the
+ * `late`, `conflict` or `dropped-dependency` (not among `kept`, from `keptProblems`), else the
  * dragged edge landing elsewhere than asked; null for none. A `time` edit
  * asks for the edges it writes, but not for the end of a task scheduled
  * forward under `effortFit` `'flag'`, whose bar stays; under `'flag'` its
@@ -141,7 +147,7 @@ export function refusalOf(state, edit, problems, kept, effortFit = 'flag') {
     const flagsOwnLateness = edit.type === 'time' && effortFit === 'flag';
     const added = problems.find(
         (problem) =>
-            (problem.code === 'late' || problem.code === 'conflict') &&
+            REFUSING.has(problem.code) &&
             !isKept(problem, kept) &&
             !(
                 flagsOwnLateness &&

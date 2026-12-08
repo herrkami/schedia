@@ -190,11 +190,14 @@ export function slackOf(state, entry) {
 
 /**
  * The earliest own end `latest` limit the scheduled end misses, dropped
- * conflict dependencies included, resolved against the scheduled edges.
+ * conflict dependencies included and dependencies that gave way under
+ * `conflicts` `'flag'` left out, resolved against the scheduled edges.
  * @returns {{ instant: Temporal.Instant, limit: object } | null}
  */
 export function missedLatestOf(state, entry) {
-    return missedEndLatest(entry, (limit) => scheduledInstant(limit, state));
+    return missedEndLatest(entry, (limit) =>
+        state.givenWay?.has(limit) ? undefined : scheduledInstant(limit, state),
+    );
 }
 
 /**

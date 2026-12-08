@@ -251,6 +251,7 @@ export default class Gantt {
         }
         this.options = { ...DEFAULT_OPTIONS, ...options };
         this.core.setEffortFit(this.options.effort_fit);
+        this.#setConflicts(this.options.conflicts);
 
         this.config = { step: {} };
     }
@@ -262,6 +263,20 @@ export default class Gantt {
         if (options?.now !== undefined) this.#setNow(options.now);
         this.changeViewMode(undefined, true);
         this.#emitPendingChange();
+    }
+
+    // Reschedules only for a new mode; holds the change like `#setNow`.
+    #setConflicts(mode) {
+        if (
+            (mode === 'flag' ? 'flag' : 'resolve') === this.core.state.conflicts
+        )
+            return;
+        this.#rebuilding = true;
+        try {
+            this.core.setConflicts(mode);
+        } finally {
+            this.#rebuilding = false;
+        }
     }
 
     // Holds the change for the full render that follows.

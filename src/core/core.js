@@ -124,6 +124,15 @@ export class Core {
         return { changed };
     }
 
+    /** What gives way when limits leave a window empty: `'resolve'` (default; any other value) or `'flag'`; reschedules. */
+    setConflicts(mode) {
+        this.state.conflicts = mode === 'flag' ? 'flag' : 'resolve';
+        const { changed, problems } = schedule(this.state);
+        this.#keep(problems);
+        this.#events.emit('change', { changed, problems });
+        return { changed };
+    }
+
     /** The set now, else the now of the last schedule run, else the clock. */
     now() {
         return nowOf(this.state);

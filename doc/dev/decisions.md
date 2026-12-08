@@ -669,6 +669,17 @@ Limits that leave a window empty are a `conflict`. Policy A decides it: an ancho
 
 - Why: a latest limit of a dependent should not move the work it depends on; the user sees the miss on the entry that cannot make it.
 - Rejected for now: flagging all limits equally (no bar is placed predictably); a strength per limit (needs `prefer` and precedence, project 3, where the policy becomes configurable).
+- Project 3 made it the default of the option `conflicts` (`'resolve'`); see "Conflict policy flag".
+
+### Conflict policy flag: own times win, dependencies give way
+
+Option `conflicts: 'resolve' | 'flag'` (user, 2026-12-08; State field `conflicts`, `Core#setConflicts`, facade option). Under `'flag'`, a dependency that contradicts the entry's own times gives way. Resolves the issue "configurable conflict policies".
+
+- Own times: the window each entry's fixed limits and efforts leave on their own (`ownWindowsOf`), so an end time also bounds the start through the effort. An entry without own times is unaffected and still follows its dependencies, under policy A.
+- Gives way, not dropped: the dependency counts only up to the own bound (an `earliest` one pushes to at most the own latest, a `latest` one pulls to at most the own earliest), so the entry keeps its scheduling direction. Rejected: dropping it (an entry whose only `earliest` gave way lost its direction and became `missing-limit`).
+- Decided twice, with the instants each stage has: the earliest pass against the anchor's window (so the dependency pulls nothing on its anchor and slack stays honest), and scheduling against the anchor's scheduled edge (which a placement may put later). Both feed `givenWay` (`state.givenWay`); a dependency in it is never `late` (`lateProblems`, `missedLatestOf`) and is reported once as `dropped-dependency { ids: [holder, anchor], limit, edge }`.
+- A new `dropped-dependency` refuses a drag step like a new `late` (`refusalOf`), kept ones by limit like `late`. A move of the anchor already stops earlier: the dependency's pull on the anchor's latest ends its slack at the own time.
+- A global switch with no memory of which limit was edited (spec, my call). Rejected: a strength per limit (would change the spec format).
 
 ### Now is not a limit yet
 

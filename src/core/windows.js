@@ -171,7 +171,7 @@ const raise = (node, value, cause) => {
  * then raises its start by the effort; a group's end does not follow its
  * start.
  */
-function earliestPass(state, { nodes, anchorEdge }) {
+function earliestPass(state, { nodes, anchorEdge }, givesWay = () => null) {
     for (const node of nodes) {
         const candidates = node.planned[node.name].earliest.map((limit) => {
             if (isFixed(limit)) return { value: limit, cause: { limit } };
@@ -179,7 +179,12 @@ function earliestPass(state, { nodes, anchorEdge }) {
             const value =
                 anchored &&
                 shiftByOffset(anchored, limit, state, offsetDirection(limit));
-            return { value, cause: { limit } };
+            return (
+                (value && givesWay(node, limit, value)) ?? {
+                    value,
+                    cause: { limit },
+                }
+            );
         });
         const inner = node.name === 'start' ? node.previousEnd : node.start;
         if (inner?.earliest) {
@@ -221,7 +226,7 @@ function resolved(rule, input) {
 function bestLatest(node, droppedLimits) {
     let best;
     for (const rule of node.latestRules) {
-        if (rule.list === 'latest' && droppedLimits.has(rule.limit)) continue;
+        if (droppedLimits.has(rule.limit)) continue;
         if (rule.applies && !rule.applies()) continue;
         const value = resolved(rule, rule.source?.latest);
         if (value && (!best || Temporal.Instant.compare(value, best.value) < 0))
@@ -367,18 +372,64 @@ const sideOf = (node) => {
 };
 
 /**
+ * The windows of `entries` from their own times and efforts alone, by
+ * PlannedSlot id; only for entries with own times and dependencies.
+ * @returns {Map<string, { start: object, end: object }>}
+ */
+export function ownWindowsOf(state, entries) {
+    const ownOnly = (edge) => ({
+        earliest: edge.earliest.filter(isFixed),
+        latest: edge.latest.filter(isFixed),
+    });
+    const owners = entries
+        .filter((entry) => {
+            const limits = entry.planned.flatMap(({ start, end }) => [
+                ...start.earliest,
+                ...start.latest,
+                ...end.earliest,
+                ...end.latest,
+            ]);
+            return limits.some(isFixed) && !limits.every(isFixed);
+        })
+        .map((entry) => ({
+            ...entry,
+            planned: entry.planned.map((planned) => ({
+                ...planned,
+                start: ownOnly(planned.start),
+                end: ownOnly(planned.end),
+            })),
+        }));
+    return computeWindows(state, { order: owners }, 'resolve').windows;
+}
+
+/**
  * The window of every PlannedSlot of the entries in `sequence.order`, with
  * `sequence` from `state.order()`; cycle members and blocked entries get
  * none. An earliest pass with the pushing rules, then latest
  * passes with the pulling rules until no conflict cycle remains. Conflict
  * policy A: the `latest` dependencies of a conflict cycle are dropped.
- * @returns {{ windows: Map<string, { start: object, end: object }>, droppedLimits: Set<object>, problems: object[] }}
+ * Under `conflicts` `'flag'` an `earliest` dependency that would push an
+ * edge past its own window (`ownWindows`) gives way first: it pushes only
+ * up to the own latest, pulls nothing, and joins `givenWay` and
+ * `droppedLimits`.
+ * @returns {{ windows: Map<string, { start: object, end: object }>, droppedLimits: Set<object>, givenWay: Set<object>, ownWindows: Map<string, { start: object, end: object }> | null, problems: object[] }}
  */
-export function computeWindows(state, sequence) {
+export function computeWindows(state, sequence, conflicts = state.conflicts) {
     const graph = edgeGraph(state, sequence.order);
     const { nodes } = graph;
-    earliestPass(state, graph);
-    const droppedLimits = new Set();
+    const flag = conflicts === 'flag';
+    const ownWindows = flag ? ownWindowsOf(state, sequence.order) : null;
+    const givenWay = new Set();
+    // The own latest and its cause, for a dependency pushing past it.
+    const givesWay = (node, limit, value) => {
+        const own = ownWindows.get(node.planned.id)?.[node.name];
+        if (!own?.latest || Temporal.Instant.compare(value, own.latest) <= 0)
+            return null;
+        givenWay.add(limit);
+        return { value: own.latest, cause: own.latestCause };
+    };
+    earliestPass(state, graph, flag ? givesWay : undefined);
+    const droppedLimits = new Set(givenWay);
     const problems = [];
     const horizon = horizonOf(state, nodes);
     while (horizon) {
@@ -397,5 +448,5 @@ export function computeWindows(state, sequence) {
             end: sideOf(end),
         });
     }
-    return { windows, droppedLimits, problems };
+    return { windows, droppedLimits, givenWay, ownWindows, problems };
 }

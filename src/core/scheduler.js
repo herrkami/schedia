@@ -9,6 +9,8 @@ import {
 import { missedLatestOf, overdueEffortOf } from './derived.js';
 import {
     dependenciesOf,
+    dependencyLimitsOf,
+    describeLimit,
     isFixed,
     scheduledInstant,
     shiftByOffset,
@@ -99,6 +101,19 @@ function windowLatestInstant(state, limit) {
     );
 }
 
+/** A `dropped-dependency` problem per dependency of `entry` in `givenWay`. */
+function givenWayProblems(state, entry, givenWay) {
+    return dependencyLimitsOf(entry)
+        .filter(({ limit }) => givenWay.has(limit))
+        .map(({ edge, list, limit }) => ({
+            code: 'dropped-dependency',
+            message: `${entry.id}.${edge}.${list} ${describeLimit(limit, state.timeZone)} gives way to the own times of ${entry.id}`,
+            ids: [entry.id, limit.ref],
+            limit,
+            edge,
+        }));
+}
+
 /**
  * Schedules every entry in dependency order (dependencies in `earliest` lists). A
  * dependency resolves against the scheduled edge of an entry scheduled before; a
@@ -106,7 +121,12 @@ function windowLatestInstant(state, limit) {
  * Cycle members see only entries scheduled before them, since they join
  * `scheduledSoFar` together. `late` is checked once all are scheduled.
  */
-function scheduleEntries(state, sequence, { windows, droppedLimits }, now) {
+function scheduleEntries(
+    state,
+    sequence,
+    { windows, droppedLimits, givenWay, ownWindows },
+    now,
+) {
     const scheduledSoFar = new Set();
     const problems = [];
     const resolveEarliest = (limit) =>
@@ -121,17 +141,38 @@ function scheduleEntries(state, sequence, { windows, droppedLimits }, now) {
         limit,
     });
 
+    // Under `conflicts` `'flag'` a dependency resolved past its edge's own
+    // window gives way: it counts only up to the own bound.
+    const givingWay = (planned, edge, list) => {
+        const own = ownWindows?.get(planned.id)?.[edge];
+        const bound = list === 'earliest' ? own?.latest : own?.earliest;
+        const sign = list === 'earliest' ? 1 : -1;
+        return (resolved) => {
+            const { instant, limit } = resolved;
+            if (!bound || !instant || isFixed(limit)) return resolved;
+            if (sign * Temporal.Instant.compare(instant, bound) <= 0)
+                return resolved;
+            givenWay.add(limit);
+            const cause =
+                list === 'earliest' ? own.latestCause : own.earliestCause;
+            return { instant: bound, limit: cause?.limit ?? null };
+        };
+    };
+    const kept = (planned, edge, list, resolve) =>
+        planned[edge][list]
+            .filter((limit) => !droppedLimits.has(limit) || givenWay.has(limit))
+            .map(resolvedBy(resolve))
+            .map(givingWay(planned, edge, list));
+
     // `setBy`: the limit behind each instant, for `allowedEdgesOf`.
     const limitsOf = (entry, planned) => {
-        const ownEndLatest = planned.end.latest
-            .filter((limit) => !droppedLimits.has(limit))
-            .map(resolvedBy(resolveLatest));
+        const ownEndLatest = kept(planned, 'end', 'latest', resolveLatest);
         const windowEnd = windows.get(planned.id)?.end;
         const earliestStart = latestResolved(
-            planned.start.earliest.map(resolvedBy(resolveEarliest)),
+            kept(planned, 'start', 'earliest', resolveEarliest),
         );
         const earliestEnd = latestResolved(
-            planned.end.earliest.map(resolvedBy(resolveEarliest)),
+            kept(planned, 'end', 'earliest', resolveEarliest),
         );
         const endLatest = earliestResolved(
             entry.kind === 'group'
@@ -189,12 +230,22 @@ function scheduleEntries(state, sequence, { windows, droppedLimits }, now) {
         scheduleAndStore(entry);
         scheduledSoFar.add(entry);
     }
-    for (const entry of [...order, ...members, ...blocked])
+    const all = [...order, ...members, ...blocked];
+    if (ownWindows) {
+        for (const entry of all)
+            for (const planned of entry.planned)
+                kept(planned, 'start', 'latest', resolveLatest);
+    }
+    for (const entry of all)
         problems.push(
             ...lateProblems(state, entry, (limit) =>
-                scheduledInstant(limit, state),
+                givenWay.has(limit)
+                    ? undefined
+                    : scheduledInstant(limit, state),
             ),
         );
+    for (const entry of all)
+        problems.push(...givenWayProblems(state, entry, givenWay));
     return problems;
 }
 
@@ -262,6 +313,7 @@ export function schedule(state, now = state.now ?? Temporal.Now.instant()) {
         });
     }
     const windowed = computeWindows(state, sequence);
+    state.givenWay = windowed.givenWay;
     problems.push(...windowed.problems);
     for (const entry of state.entries)
         entry.window = entryWindow(entry, windowed.windows);

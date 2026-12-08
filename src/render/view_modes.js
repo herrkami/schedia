@@ -235,6 +235,7 @@ const DEFAULT_OPTIONS = {
     language: 'en',
     lines: 'both',
     effort_fit: 'flag', // 'flag' | 'fit'
+    conflicts: 'resolve', // 'resolve' | 'flag'
     padding: 18,
     popup: (ctx) => {
         const { entry } = ctx;

@@ -15,8 +15,11 @@ export class State {
         timeSets = new Map(),
         availability = TimeSet.always,
         now = null,
+        conflicts = 'resolve',
     } = {}) {
         this.timeZone = timeZone;
+        /** What gives way when limits leave a window empty: `'resolve'` (policy A) or `'flag'` (dependencies against own times). */
+        this.conflicts = conflicts;
         /** @type {Temporal.Instant | null} null: the clock at each schedule run */
         this.now = now;
         /** @type {Temporal.Instant | null} the now of the last schedule run */
