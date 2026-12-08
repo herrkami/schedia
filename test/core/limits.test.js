@@ -4,6 +4,7 @@ import { TimeSet } from '../../src/time/time_set.js';
 import { State } from '../../src/core/state.js';
 import {
     dependenciesOf,
+    dependencyTypeFor,
     describeLimit,
     isFixed,
     outerDependencies,
@@ -279,4 +280,34 @@ describe('shiftByOffset', () => {
             shiftByOffset(saturday, monthly, officeState, 1),
         ).toBeUndefined();
     });
+});
+
+describe('dependencyTypeFor', () => {
+    const edgeAt = (edge, iso) => ({ edge, instant: at(iso) });
+    const early = '2026-03-02T00:00Z';
+    const late = '2026-03-05T00:00Z';
+
+    test('end to start is earliest after, start to end latest before', () => {
+        expect(
+            dependencyTypeFor(edgeAt('end', late), edgeAt('start', early)),
+        ).toEqual({ list: 'earliest', side: 'after' });
+        expect(
+            dependencyTypeFor(edgeAt('start', early), edgeAt('end', late)),
+        ).toEqual({ list: 'latest', side: 'before' });
+    });
+
+    test.each(['start', 'end'])(
+        '%s to the same edge goes by position, a head at the tail counting as later',
+        (edge) => {
+            expect(
+                dependencyTypeFor(edgeAt(edge, early), edgeAt(edge, late)),
+            ).toEqual({ list: 'earliest', side: 'after' });
+            expect(
+                dependencyTypeFor(edgeAt(edge, late), edgeAt(edge, early)),
+            ).toEqual({ list: 'latest', side: 'before' });
+            expect(
+                dependencyTypeFor(edgeAt(edge, early), edgeAt(edge, early)),
+            ).toEqual({ list: 'earliest', side: 'after' });
+        },
+    );
 });

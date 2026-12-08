@@ -24,7 +24,14 @@ import './styles/gantt.css';
 
 const PLANNED_SLOT_KEYS = ['effort', 'start', 'end'];
 // Edits that can change rows or dependencies, so the whole chart is rebuilt.
-const STRUCTURAL_EDITS = ['add', 'remove', 'update'];
+const STRUCTURAL_EDITS = [
+    'add',
+    'remove',
+    'update',
+    'depend',
+    'undepend',
+    'rewire',
+];
 
 const invalidSpec = (message, ids) => ({
     rejection: { code: 'invalid-spec', message, ids },
@@ -68,20 +75,39 @@ function parseEntryEdit(edit, state) {
 }
 
 const REF_FORM = /^(.+)\.(start|end)$/;
+const DEPENDENCY_EDITS = ['offset', 'depend', 'undepend', 'rewire'];
 
-/** Parses `offset` (a duration) and `ref` (`<id>.<start|end>`) into `parsed`. */
-function parseOffsetEdit(edit, parsed, ids) {
-    const offset =
-        edit.offset instanceof Temporal.Duration
-            ? edit.offset
-            : tryParseDuration(edit.offset);
-    if (!offset)
-        return invalidSpec(`offset: invalid value ${edit.offset}`, ids);
-    parsed.offset = offset;
-    if (typeof edit.ref !== 'string') return undefined;
-    const match = REF_FORM.exec(edit.ref);
-    if (!match) return invalidSpec(`ref: invalid value ${edit.ref}`, ids);
-    parsed.ref = { id: match[1], edge: match[2] };
+/** `<id>.<start|end>` as `{ id, edge }`; other values as they are, null for a malformed string. */
+function parseEdgeRef(value) {
+    if (typeof value !== 'string') return value;
+    const match = REF_FORM.exec(value);
+    return match && { id: match[1], edge: match[2] };
+}
+
+/** Parses `ref` and `to` (edges as `<id>.<start|end>`) and an offset edit's duration into `parsed`. */
+function parseDependencyEdit(edit, parsed, ids) {
+    if (edit.type === 'offset') {
+        const offset =
+            edit.offset instanceof Temporal.Duration
+                ? edit.offset
+                : tryParseDuration(edit.offset);
+        if (!offset)
+            return invalidSpec(`offset: invalid value ${edit.offset}`, ids);
+        parsed.offset = offset;
+    }
+    const ref = parseEdgeRef(edit.ref);
+    if (!ref) return invalidSpec(`ref: invalid value ${edit.ref}`, ids);
+    parsed.ref = ref;
+    if (edit.type !== 'rewire' || !edit.to) return undefined;
+    const head = parseEdgeRef(edit.to.head);
+    const tail = parseEdgeRef(edit.to.tail);
+    if (!head || !tail) {
+        return invalidSpec(
+            `to: invalid value ${edit.to.head} ← ${edit.to.tail}`,
+            ids,
+        );
+    }
+    parsed.to = { head, tail };
     return undefined;
 }
 
@@ -106,8 +132,8 @@ function parseEditValues(edit, timeZone) {
             return invalidSpec(`instant: invalid value ${edit.instant}`, ids);
         }
     }
-    if (edit?.type === 'offset') {
-        const failed = parseOffsetEdit(edit, parsed, ids);
+    if (DEPENDENCY_EDITS.includes(edit?.type)) {
+        const failed = parseDependencyEdit(edit, parsed, ids);
         if (failed) return failed;
     }
     if (edit?.progress !== undefined && !Number.isFinite(edit.progress)) {

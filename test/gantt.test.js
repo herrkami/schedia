@@ -260,6 +260,44 @@ describe('parseEdit offset', () => {
     });
 });
 
+describe('parseEdit wiring', () => {
+    test('ref and to strings are parsed into { id, edge }', () => {
+        const state = stateWith(A);
+        const { edit } = parseEdit(
+            {
+                type: 'rewire',
+                id: 'B',
+                edge: 'start',
+                list: 'earliest',
+                ref: 'A.end',
+                side: 'after',
+                to: { head: 'C.start', tail: 'A.start' },
+            },
+            state,
+        );
+        expect(edit.ref).toEqual({ id: 'A', edge: 'end' });
+        expect(edit.to).toEqual({
+            head: { id: 'C', edge: 'start' },
+            tail: { id: 'A', edge: 'start' },
+        });
+    });
+
+    test('an unparseable ref or to is invalid-spec', () => {
+        const state = stateWith(A);
+        for (const edit of [
+            { type: 'depend', id: 'B', edge: 'start', ref: 'A' },
+            {
+                type: 'rewire',
+                id: 'B',
+                ref: 'A.end',
+                to: { head: 'C', tail: 'A.end' },
+            },
+        ]) {
+            expect(parseEdit(edit, state).rejection.code).toBe('invalid-spec');
+        }
+    });
+});
+
 describe('parseEdit time', () => {
     test('a time string is parsed into the instant', () => {
         const state = stateWith(A);

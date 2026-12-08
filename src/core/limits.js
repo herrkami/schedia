@@ -83,6 +83,25 @@ export function findDependency(entry, { edge, list, ref, side }) {
     );
 }
 
+/**
+ * The list and side of a new dependency from the `tail` edge (the anchor) to
+ * the `head` edge (the one it limits), each `{ edge, instant }`: end to start
+ * is `earliest … after`, start to end `latest … before`, and between equal
+ * edges a head at or after the tail is `earliest … after`, else
+ * `latest … before`. An edge without an instant counts as following.
+ */
+export function dependencyTypeFor(tail, head) {
+    const follows =
+        tail.edge !== head.edge
+            ? tail.edge === 'end'
+            : !head.instant ||
+              !tail.instant ||
+              Temporal.Instant.compare(head.instant, tail.instant) >= 0;
+    return follows
+        ? { list: 'earliest', side: 'after' }
+        : { list: 'latest', side: 'before' };
+}
+
 /** A dependency whose offset `shiftByOffset` can apply in `state`. */
 export const isUsableOffset = ({ offset, offsetIn }, state) =>
     isExactDuration(offset) && (!offsetIn || state.timeSets.has(offsetIn));

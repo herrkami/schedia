@@ -845,6 +845,16 @@ The `offset` edit (was `gap`) names its dependency by `{ id, edge, list, ref, si
 - A flip onto the other side's existing dependency to the same edge is `invalid-edit`. Rejected: merging the two (one gesture would delete a dependency).
 - `offsetAt` was already signed; it stays measured against the dependency the drag started with, since previews run on copies and the key does not change until the release.
 
+### Wiring edits
+
+Planner edits `depend { id, edge, ref }`, `undepend { …key }` and `rewire { …key, to: { head, tail } }` create, delete and retarget one dependency, for the terminal drags of phase 4 (project 3, phase 3).
+
+- The type comes from the pair of edges (`dependencyTypeFor`): end → start `earliest … after`, start → end `latest … before`, equal edges by their scheduled instants, a head at or after its tail `earliest … after`. Why: the spec's rules; the Planner reads the instants from the State, so the edit needs no position. An unscheduled edge counts as following.
+- `depend` writes offset 0 and nothing else; `rewire` keeps the offset and `offsetIn` and derives list and side again (my call in the spec).
+- A dependency already there (same ref, edge, list and side) is `invalid-edit`, as for a flip onto one. Why: the key would name two dependencies.
+- `rewire` removes, then adds through `depend` and `#write` (cycle, unknown ref), and puts the old entry back when refused. Rejected: a tentative copy of the State (two entries change; the Planner writes in place everywhere else).
+- The facade re-renders after a wiring edit like after `add`, and the preview carries the entries a dependency edit writes. Why: arrows and order change though the schedule may not.
+
 ### The `time` edit
 
 Planner edit `{ type: 'time', id, edge: 'start' | 'end' | 'both', instant }` writes a time limit, for Shift-drags on bar handles (project 3, phase 2). `start` writes into the first start's `earliest`, `end` into the last end's `latest`; the instant is snapped like a move.

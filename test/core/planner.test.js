@@ -1238,6 +1238,171 @@ describe('Planner offset edit', () => {
     });
 });
 
+describe('Planner wiring edits', () => {
+    const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '3d' };
+    const C = { id: 'C', start: { earliest: '2026-03-01' }, effort: '1d' };
+    const L = { id: 'L', start: { earliest: '2026-03-10' }, effort: '1d' };
+    const office = TimeSet.weekly(
+        Object.fromEntries(
+            ['mon', 'tue', 'wed', 'thu', 'fri'].map((day) => [
+                day,
+                [['00:00', '24:00']],
+            ]),
+        ),
+        'UTC',
+    );
+    function setup(specs) {
+        const state = new State({ now: NOW });
+        state.timeSets = new Map([['office', office]]);
+        state.replaceAll(specs.map((spec) => parseEntry(spec, 'UTC').entry));
+        schedule(state);
+        return { state, planner: new Planner(state) };
+    }
+    const spec = (state, id) => formatEntry(state.entry(id), 'UTC');
+    const depend = (id, edge, ref) => ({ type: 'depend', id, edge, ref });
+    const key = (id, edge, list, ref, side) => ({ id, edge, list, ref, side });
+    const aEnd = { id: 'A', edge: 'end' };
+
+    test('depend end to start writes earliest after with offset zero', () => {
+        const { state, planner } = setup([A, C]);
+        expect(planner.apply(depend('C', 'start', aEnd)).granted).toBe(true);
+        expect(state.entry('C').planned[0].start.earliest[1]).toMatchObject({
+            ref: 'A',
+            edge: 'end',
+            side: 'after',
+            offset: Temporal.Duration.from('PT0S'),
+        });
+    });
+
+    test('depend start to end writes latest before', () => {
+        const { state, planner } = setup([A, L]);
+        const edit = depend('A', 'end', { id: 'L', edge: 'start' });
+        expect(planner.apply(edit).granted).toBe(true);
+        expect(spec(state, 'A').end).toEqual({ latest: { before: 'L.start' } });
+    });
+
+    test('depend start to start goes by the scheduled position', () => {
+        // C starts 03-01, before A on 03-02.
+        const { state, planner } = setup([A, C]);
+        const edit = depend('C', 'start', { id: 'A', edge: 'start' });
+        expect(planner.apply(edit).granted).toBe(true);
+        expect(spec(state, 'C').start.latest).toEqual({ before: 'A.start' });
+    });
+
+    test('depend refuses a cycle, a self-dependency, an unknown ref and a duplicate', () => {
+        const B = { id: 'B', start: { earliest: 'A.end' }, effort: '1d' };
+        const { state, planner } = setup([A, B]);
+        const before = state.entries;
+        const code = (edit) => planner.apply(edit).rejection.code;
+        expect(code(depend('A', 'start', { id: 'B', edge: 'end' }))).toBe(
+            'cycle',
+        );
+        expect(code(depend('A', 'start', aEnd))).toBe('invalid-edit');
+        expect(code(depend('B', 'start', { id: 'X', edge: 'end' }))).toBe(
+            'unknown-ref',
+        );
+        expect(code(depend('B', 'start', aEnd))).toBe('invalid-edit');
+        expect(state.entries).toEqual(before);
+    });
+
+    test('undepend removes only the dependency on the named side', () => {
+        const { state, planner } = setup([
+            A,
+            {
+                ...C,
+                start: { earliest: ['1d after A.end', '1d before A.end'] },
+            },
+        ]);
+        const edit = {
+            type: 'undepend',
+            ...key('C', 'start', 'earliest', aEnd, 'before'),
+        };
+        expect(planner.apply(edit).granted).toBe(true);
+        expect(spec(state, 'C').start).toEqual({ earliest: '1d after A.end' });
+        expect(planner.apply(edit).rejection.code).toBe('unknown-dependency');
+    });
+
+    const rewire = (from, head, tail) => ({
+        type: 'rewire',
+        ...from,
+        to: { head, tail },
+    });
+
+    test('rewire to another head moves the dependency and keeps its offset', () => {
+        const { state, planner } = setup([
+            A,
+            {
+                id: 'B',
+                start: {
+                    earliest: {
+                        after: 'A.end',
+                        offset: { duration: '1d', in: 'office' },
+                    },
+                },
+                effort: '1d',
+            },
+            C,
+        ]);
+        const edit = rewire(
+            key('B', 'start', 'earliest', aEnd, 'after'),
+            { id: 'C', edge: 'start' },
+            aEnd,
+        );
+        expect(planner.apply(edit).granted).toBe(true);
+        expect(spec(state, 'B').start).toBeUndefined();
+        expect(spec(state, 'C').start.earliest).toEqual([
+            '2026-03-01',
+            { after: 'A.end', offset: { duration: '1d', in: 'office' } },
+        ]);
+    });
+
+    test('rewire derives the type again: start to start toward a later tail is latest before', () => {
+        // B starts 03-03, before L on 03-10.
+        const { state, planner } = setup([
+            A,
+            { id: 'B', start: { earliest: '1d after A.start' }, effort: '1d' },
+            L,
+        ]);
+        const edit = rewire(
+            key('B', 'start', 'earliest', { id: 'A', edge: 'start' }, 'after'),
+            { id: 'B', edge: 'start' },
+            { id: 'L', edge: 'start' },
+        );
+        expect(planner.apply(edit).granted).toBe(true);
+        expect(spec(state, 'B').start).toEqual({ latest: '1d before L.start' });
+    });
+
+    test('a refused rewire changes nothing', () => {
+        const { state, planner } = setup([
+            A,
+            { id: 'B', start: { earliest: 'A.end' }, effort: '1d' },
+            { id: 'D', start: { earliest: 'B.end' }, effort: '1d' },
+        ]);
+        const before = state.entries;
+        const edit = rewire(
+            key('D', 'start', 'earliest', { id: 'B', edge: 'end' }, 'after'),
+            { id: 'A', edge: 'start' },
+            { id: 'B', edge: 'end' },
+        );
+        expect(planner.apply(edit).rejection.code).toBe('cycle');
+        expect(state.entries).toEqual(before);
+    });
+
+    test('rejects malformed wiring edits', () => {
+        const { planner } = setup([A, C]);
+        const good = key('C', 'start', 'earliest', aEnd, 'after');
+        for (const edit of [
+            depend('C', 'middle', aEnd),
+            depend('C', 'start', 'A.end'),
+            { type: 'undepend', ...good, side: 'beside' },
+            rewire(good, { id: 'C' }, aEnd),
+            { type: 'rewire', ...good },
+        ]) {
+            expect(planner.apply(edit).rejection.code).toBe('invalid-edit');
+        }
+    });
+});
+
 describe('Planner time edit', () => {
     const at = (iso) => Temporal.Instant.from(`${iso}T00:00:00Z`);
     const A = { id: 'A', start: { earliest: '2026-03-02' }, effort: '2d' };

@@ -1258,6 +1258,22 @@ describe('Core offset drags', () => {
         );
     });
 
+    test('the preview of a depend carries the new planned of its entry', () => {
+        const core = load([
+            A,
+            { id: 'G', start: { earliest: '2026-03-09' }, effort: '1d' },
+        ]);
+        const preview = core.preview({
+            type: 'depend',
+            id: 'G',
+            edge: 'start',
+            ref: { id: 'A', edge: 'end' },
+        });
+        expect(preview.entries.get('G').planned[0].start.earliest).toHaveLength(
+            2,
+        );
+    });
+
     test('the preview of an offset edit carries the new planned', () => {
         const core = load([A, withOffset('1d after A.end')]);
         const preview = core.preview({

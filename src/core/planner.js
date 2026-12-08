@@ -14,6 +14,7 @@ import { allowedEdgesOf, timeBetween } from './derived.js';
 import {
     dependenciesOf,
     describeLimit,
+    dependencyTypeFor,
     findDependency,
     isFixed,
     resolveDependency,
@@ -49,6 +50,21 @@ const isEntry = (value) =>
     Array.isArray(value.planned) &&
     value.planned.every(isPlannedSlot);
 
+const isEdgeRef = (value) =>
+    isId(value?.id) && ['start', 'end'].includes(value.edge);
+
+/** @returns {string|null} why a dependency key is malformed */
+function keyMalformation({ type, edge, list, ref, side }) {
+    if (!['start', 'end'].includes(edge))
+        return `${type} edge must be start or end`;
+    if (!['earliest', 'latest'].includes(list))
+        return `${type} list must be earliest or latest`;
+    if (!isEdgeRef(ref)) return `${type} ref must be { id, edge }`;
+    if (!['after', 'before'].includes(side))
+        return `${type} side must be after or before`;
+    return null;
+}
+
 /** @returns {string|null} why the edit is malformed, null if well-formed */
 function malformation(edit) {
     if (edit === null || typeof edit !== 'object') return 'not an object';
@@ -78,20 +94,27 @@ function malformation(edit) {
                 return 'resize end must be an Instant';
             return null;
         case 'offset':
+            return (
+                keyMalformation(edit) ??
+                (edit.offset instanceof Temporal.Duration
+                    ? null
+                    : 'offset must be a Duration')
+            );
+        case 'depend':
             if (!['start', 'end'].includes(edit.edge))
-                return 'offset edge must be start or end';
-            if (!['earliest', 'latest'].includes(edit.list))
-                return 'offset list must be earliest or latest';
-            if (
-                !isId(edit.ref?.id) ||
-                !['start', 'end'].includes(edit.ref.edge)
-            )
-                return 'offset ref must be { id, edge }';
-            if (!['after', 'before'].includes(edit.side))
-                return 'offset side must be after or before';
-            return edit.offset instanceof Temporal.Duration
+                return 'depend edge must be start or end';
+            return isEdgeRef(edit.ref)
                 ? null
-                : 'offset must be a Duration';
+                : 'depend ref must be { id, edge }';
+        case 'undepend':
+            return keyMalformation(edit);
+        case 'rewire':
+            return (
+                keyMalformation(edit) ??
+                (isEdgeRef(edit.to?.head) && isEdgeRef(edit.to.tail)
+                    ? null
+                    : 'rewire to must be { head, tail } of { id, edge }')
+            );
         case 'time':
             if (!['start', 'end', 'both'].includes(edit.edge))
                 return 'time edge must be start, end or both';
@@ -181,6 +204,45 @@ const withLimitReplaced = (entry, limit, replacement) => {
     };
 };
 
+const withLimitRemoved = (entry, limit) => {
+    const kept = (limits) => limits.filter((each) => each !== limit);
+    const edge = ({ earliest, latest }) => ({
+        earliest: kept(earliest),
+        latest: kept(latest),
+    });
+    return {
+        ...entry,
+        planned: entry.planned.map((planned) => ({
+            ...planned,
+            start: edge(planned.start),
+            end: edge(planned.end),
+        })),
+    };
+};
+
+/** Appends `limit` to the `list` of the first start or last end (`edge`). */
+const withLimitAdded = (entry, edge, list, limit) => {
+    const index = edge === 'start' ? 0 : entry.planned.length - 1;
+    return {
+        ...entry,
+        planned: entry.planned.map((planned, i) =>
+            i === index
+                ? {
+                      ...planned,
+                      [edge]: {
+                          ...planned[edge],
+                          [list]: [...planned[edge][list], limit],
+                      },
+                  }
+                : planned,
+        ),
+    };
+};
+
+/** The scheduled instant of the first start or last end (`edge`). */
+const edgeInstant = (entry, edge) =>
+    edge === 'start' ? scheduledStart(entry) : scheduledEnd(entry);
+
 /** The only writer of `planned` and `progress`; grants or rejects edits. */
 export class Planner {
     snapDuration = Temporal.Duration.from('P1D');
@@ -230,6 +292,12 @@ export class Planner {
                 return this.#resize(known, edit);
             case 'offset':
                 return this.#setOffset(known, edit);
+            case 'depend':
+                return this.#depend(known, edit.edge, edit.ref);
+            case 'undepend':
+                return this.#undepend(known, edit);
+            case 'rewire':
+                return this.#rewire(known, edit);
             case 'time':
                 return this.#time(known, edit.edge, this.snap(edit.instant));
         }
@@ -625,6 +693,98 @@ export class Planner {
             }),
             entry.placement ?? null,
         );
+    }
+
+    /**
+     * Adds a dependency of the first start or last end (`edge`) of `entry` on
+     * `ref`, typed by `dependencyTypeFor`, with `offset` in `offsetIn`
+     * (calendar time for null).
+     */
+    #depend(
+        entry,
+        edge,
+        ref,
+        offset = new Temporal.Duration(),
+        offsetIn = null,
+    ) {
+        const { id } = entry;
+        if (ref.id === id) {
+            return reject(
+                'invalid-edit',
+                `invalid edit: ${id} cannot depend on itself`,
+                [id],
+            );
+        }
+        const tail = this.state.entry(ref.id);
+        if (!tail) {
+            return reject(
+                'unknown-ref',
+                `${id} is anchored to unknown entry ${ref.id}`,
+                [id, ref.id],
+            );
+        }
+        const { list, side } = dependencyTypeFor(
+            { edge: ref.edge, instant: edgeInstant(tail, ref.edge) },
+            { edge, instant: edgeInstant(entry, edge) },
+        );
+        if (findDependency(entry, { edge, list, ref, side })) {
+            return reject(
+                'invalid-edit',
+                `invalid edit: ${id} already has a dependency ${side} ${ref.id}.${ref.edge} in ${edge}.${list}`,
+                [id],
+            );
+        }
+        const limit = { ref: ref.id, edge: ref.edge, side, offset, offsetIn };
+        return this.#write(withLimitAdded(entry, edge, list, limit), entry);
+    }
+
+    /** The dependency `key` names, or the rejection for none. */
+    #keyed(entry, { edge, list, ref, side }) {
+        const limit = findDependency(entry, { edge, list, ref, side });
+        if (limit) return { limit };
+        return reject(
+            'unknown-dependency',
+            `${entry.id} has no dependency ${side} ${ref.id}.${ref.edge} in ${edge}.${list}`,
+            [entry.id],
+        );
+    }
+
+    #undepend(entry, key) {
+        const { limit, rejection } = this.#keyed(entry, key);
+        if (!limit) return { granted: false, rejection };
+        return this.#replace(
+            withLimitRemoved(entry, limit),
+            entry.placement ?? null,
+        );
+    }
+
+    /**
+     * Moves the dependency `key` names to `to.head`, anchored at `to.tail`,
+     * typed again and keeping its offset; refused as a whole.
+     */
+    #rewire(entry, { to, ...key }) {
+        const { limit, rejection } = this.#keyed(entry, key);
+        if (!limit) return { granted: false, rejection };
+        const head = this.state.entry(to.head.id);
+        if (!head) {
+            return reject('unknown-entry', `unknown entry ${to.head.id}`, [
+                to.head.id,
+            ]);
+        }
+        const removed = withLimitRemoved(entry, limit);
+        this.state.replace(removed);
+        const result = this.#depend(
+            head === entry ? removed : head,
+            to.head.edge,
+            to.tail,
+            limit.offset,
+            limit.offsetIn,
+        );
+        if (!result.granted) {
+            this.state.replace(entry);
+            return result;
+        }
+        return grant(entry.id, head.id);
     }
 
     /**

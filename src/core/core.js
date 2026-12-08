@@ -6,9 +6,13 @@ import { schedule } from './scheduler.js';
 import { TimeSet } from '../time/time_set.js';
 import { State, nowOf } from './state.js';
 
-/** `changed` and the entry of an `offset` edit, whose offset bar changes though its schedule may not. */
-const withOffsetEdited = (changed, edit) =>
-    edit.type === 'offset' ? new Set([...changed, edit.id]) : changed;
+const DEPENDENCY_EDITS = new Set(['offset', 'depend', 'undepend', 'rewire']);
+
+/** `changed` and the entries a dependency edit writes: their arrows change though their schedule may not. */
+const withDependenciesEdited = (changed, edit, result) =>
+    DEPENDENCY_EDITS.has(edit.type)
+        ? new Set([...changed, ...result.changed])
+        : changed;
 
 export class Core {
     #events = new Emitter();
@@ -68,7 +72,7 @@ export class Core {
 
     /**
      * The edit clamped by `Planner#clamp`, the entries it would reschedule
-     * (and an `offset` edit's entry) with their new `planned`, `scheduled`, `window` and `missedLatest`
+     * (and those whose dependencies it edits) with their new `planned`, `scheduled`, `window` and `missedLatest`
      * (`missedLatestOf` on the preview), and its `refusal` (see `refusalOf`;
      * a rejected edit is refused with the rejection's instant and limit).
      * Changes nothing and emits no event.
@@ -88,12 +92,14 @@ export class Core {
         // The real State's now, so entries differ only by the edit.
         const { changed, problems } = schedule(copy, this.now());
         const entries = new Map(
-            [...withOffsetEdited(changed, clamped.edit)].map((id) => {
-                const entry = copy.entry(id);
-                const { planned, scheduled, window } = entry;
-                const missedLatest = missedLatestOf(copy, entry);
-                return [id, { planned, scheduled, window, missedLatest }];
-            }),
+            [...withDependenciesEdited(changed, clamped.edit, result)].map(
+                (id) => {
+                    const entry = copy.entry(id);
+                    const { planned, scheduled, window } = entry;
+                    const missedLatest = missedLatestOf(copy, entry);
+                    return [id, { planned, scheduled, window, missedLatest }];
+                },
+            ),
         );
         const refusal = refusalOf(
             copy,
