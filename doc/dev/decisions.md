@@ -961,3 +961,11 @@ Slack is drawn as a dotted line on each side of the bar, in the entry's row, and
 An offset is drawn on its dependency's arrow: the arrow keeps its route and ends at the anchor's x, level with the limited bar's middle; the offset section runs from there to the bound at its real span (tick at the anchor, label, arrowhead at the bound), and a dotted line runs on to the edge. An inward offset enters below the bar, because its section would cross the bar. Several arrows into one edge spread over the bar's height (inward ones in lanes below), the order chosen so they do not cross. The offset handle sits on the arrowhead at the bound, since dragging the bound is what changes the offset. Arrowhead tips keep 3px from what they point at.
 
 Picked by the user from mockups (2026-12-08). Rejected: a vertical drop from the anchor (made a set offset look exactly like the arrow); the section outside the edge on the entering side (wrong for inward offsets, e.g. B starts 2d before A ends); every arrow below the bar in lanes with slack lines at the bar's centre (B′); arrows leaving on lanes below the anchor and entering above the target, and the reverse (both built and looked at: lanes crowd the rows, every arrow needs a turn into its lane, snakes cut through the anchor's bar); the handle in the middle of the section.
+
+### Offset drags move the bound
+
+An offset drag starts at the bound and reads the pointer as the bound: `offsetAt` is the offset from the anchor to the pointer. The handle sits on the arrowhead at the bound, so the drag moves what the user grabbed. Replaces the offset-bar rule (pointer read as the limited edge; the bar's outer end or the edge held still, depending on whether the offset set the edge): with a late or placed edge, the bound and the edge differ, and a drag to the left grew the offset (user report, 2026-12-08).
+
+### Limit drags keep the bars still
+
+While a time or offset handle is dragged, no bar moves: the handle follows the pointer, an offset drag redraws its arrow's section to the pointer with the snapped offset as label, and the edit applies on release. In limit mode only limits move, and they are vertical marks (user, 2026-12-08); previewing the bars made the limited bar pop aside and back during an offset drag. A Shift-drag of a whole bar (`time-both`) still moves the bar.

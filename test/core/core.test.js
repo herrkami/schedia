@@ -1150,12 +1150,27 @@ describe('Core offset drags', () => {
     const offsetAt = (core, dependencyKey, iso) =>
         core.offsetAt({ id: 'G', ...dependencyKey }, at(iso));
 
-    test('offsetAt is the offset that puts the limited edge there, negative past the dependency', () => {
+    test('offsetAt is the offset that puts the bound there, negative past the anchor', () => {
         // A ends 03-04; G starts 03-05.
         const core = load([A, withOffset('1d after A.end')]);
         expect(offsetAt(core, afterA, '2026-03-07T00:00Z')).toEqual(days(3));
         expect(offsetAt(core, afterA, '2026-03-04T00:00Z').sign).toBe(0);
         expect(offsetAt(core, afterA, '2026-03-03T00:00Z')).toEqual(days(-1));
+    });
+
+    test('offsetAt measures from the anchor while the edge is late', () => {
+        // A ends 03-04; G's bound is 03-06, G ends 03-08.
+        const core = load([
+            A,
+            {
+                id: 'G',
+                start: { earliest: 'A.end' },
+                end: { latest: '2d after A.end' },
+                effort: '4d',
+            },
+        ]);
+        const afterAEnd = { ...afterA, edge: 'end', list: 'latest' };
+        expect(offsetAt(core, afterAEnd, '2026-03-05T00:00Z')).toEqual(days(1));
     });
 
     test('an offset edit of a dependency already late is not refused for that lateness', () => {
@@ -1183,14 +1198,14 @@ describe('Core offset drags', () => {
         expect(preview.refusal).toBeNull();
     });
 
-    test('offsetAt keeps the outer end of the offset with a placement', () => {
+    test('offsetAt measures from the anchor, wherever a placement puts the edge', () => {
         const core = load([
             A,
             withOffset('1d after A.end', { placement: '+1d' }),
         ]);
         expect(startOf(core, 'G')).toBe('2026-03-06T00:00:00Z');
-        expect(offsetAt(core, afterA, '2026-03-06T00:00Z')).toEqual(days(1));
-        expect(offsetAt(core, afterA, '2026-03-07T00:00Z')).toEqual(days(2));
+        expect(offsetAt(core, afterA, '2026-03-05T00:00Z')).toEqual(days(1));
+        expect(offsetAt(core, afterA, '2026-03-07T00:00Z')).toEqual(days(3));
     });
 
     test('offsetAt of a before dependency in end.latest counts toward the dependency', () => {
@@ -1208,7 +1223,7 @@ describe('Core offset drags', () => {
         expect(offsetAt(core, beforeL, '2026-03-11T00:00Z')).toEqual(days(-1));
     });
 
-    test('offsetAt moves the outer end with the pointer while the offset does not move the edge', () => {
+    test('offsetAt measures from the anchor while the offset does not set the edge', () => {
         const core = load([
             { id: 'L', start: { earliest: '2026-03-10' }, effort: '1d' },
             {
@@ -1224,10 +1239,10 @@ describe('Core offset drags', () => {
             ref: { id: 'L', edge: 'start' },
             side: 'before',
         };
-        // G ends 03-02; its offset bar spans 03-02 to 03-03.
-        expect(offsetAt(core, beforeL, '2026-03-02T00:00Z')).toEqual(days(1));
-        expect(offsetAt(core, beforeL, '2026-03-03T00:00Z')).toEqual(days(2));
-        expect(offsetAt(core, beforeL, '2026-03-01T00:00Z')).toEqual(days(0));
+        // G ends 03-02, before its bound 03-09.
+        expect(offsetAt(core, beforeL, '2026-03-08T00:00Z')).toEqual(days(2));
+        expect(offsetAt(core, beforeL, '2026-03-10T00:00Z').sign).toBe(0);
+        expect(offsetAt(core, beforeL, '2026-03-02T00:00Z')).toEqual(days(8));
     });
 
     test('an offset in a TimeSet is measured and stepped in it', () => {

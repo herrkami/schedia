@@ -1,11 +1,9 @@
 import {
     Temporal,
     addDuration,
-    addNanoseconds,
     durationNanoseconds,
     exactDuration,
     isExactDuration,
-    nanosecondsBetween,
     nanosecondsToDuration,
 } from '../time/temporal_utils.js';
 import { TimeSet } from '../time/time_set.js';
@@ -17,7 +15,6 @@ import {
     dependencyTypeFor,
     findDependency,
     isFixed,
-    resolveDependency,
     shiftByOffset,
 } from './limits.js';
 import { snap } from './snap.js';
@@ -360,56 +357,28 @@ export class Planner {
     }
 
     /**
-     * The offset of the dependency of `dependencyKey` (an `offset` edit without its offset) for
-     * an offset drag whose pointer, read as the limited edge, is at `instant`, in
-     * the offset's TimeSet or calendar time. When the offset moves the edge, the
-     * edge follows the pointer and the offset bar's outer end stays; otherwise
-     * the edge stays and the outer end follows the pointer, so the offset bar
-     * always grows the way the pointer goes. Negative past the edge;
-     * undefined when the dependency or the edge does not resolve.
+     * The offset of the dependency of `dependencyKey` (an `offset` edit
+     * without its offset) that puts its bound at `instant`: measured from the
+     * anchor's scheduled instant, in the offset's TimeSet or calendar time,
+     * negative past the anchor. Undefined when the dependency or the anchor
+     * does not resolve.
      */
     offsetAt(dependencyKey, instant) {
         const { state } = this;
-        const { entry, limit } = this.#dependencyOf(dependencyKey) ?? {};
-        const edge =
-            limit &&
-            (dependencyKey.edge === 'start'
-                ? scheduledStart(entry)
-                : scheduledEnd(entry));
-        const direction = limit?.side === 'after' ? -1 : 1;
-        const outer = edge && shiftByOffset(edge, limit, state, direction);
-        if (!outer) return undefined;
-        const setsEdge = this.#movesEdge(entry, dependencyKey.edge, limit);
-        const [inner, far] = setsEdge
-            ? [instant, outer]
-            : [edge, addNanoseconds(outer, nanosecondsBetween(edge, instant))];
+        const { limit } = this.#dependencyOf(dependencyKey) ?? {};
+        const ref = limit && state.entry(limit.ref);
+        const anchor =
+            ref &&
+            (limit.edge === 'start' ? scheduledStart(ref) : scheduledEnd(ref));
+        if (!anchor) return undefined;
         const timeSet = limit.offsetIn
             ? state.timeSets.get(limit.offsetIn)
             : TimeSet.always;
         return nanosecondsToDuration(
-            direction < 0
-                ? measureBetween(timeSet, far, inner)
-                : measureBetween(timeSet, inner, far),
+            limit.side === 'after'
+                ? measureBetween(timeSet, anchor, instant)
+                : measureBetween(timeSet, instant, anchor),
         );
-    }
-
-    /**
-     * Whether an offset change of dependency `limit` moves the entry's `edge`: the
-     * dependency sets that edge, or the edge the placement counts from.
-     */
-    #movesEdge(entry, edge, limit) {
-        const anchorAt = resolveDependency(limit, this.state);
-        if (!anchorAt) return false;
-        const scheduled =
-            edge === 'start' ? scheduledStart(entry) : scheduledEnd(entry);
-        if (anchorAt.equals(scheduled)) return true;
-        const forward = isScheduledForward(entry);
-        if (forward !== (edge === 'start')) return false;
-        const allowed = allowedEdgesOf(this.state, entry);
-        const countedFrom = forward
-            ? allowed?.earliestAllowedStart
-            : allowed?.latestAllowedEnd;
-        return Boolean(countedFrom?.instant.equals(anchorAt));
     }
 
     /** The entry of `dependencyKey` and the dependency it names, undefined for none. */

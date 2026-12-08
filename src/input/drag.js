@@ -52,6 +52,13 @@ const TIME_EDGE = {
     'time-both': 'both',
 };
 
+/**
+ * Whether a drag of `type` moves a limit handle, not the bar: the bars stay
+ * put while it lasts and the handle follows the pointer.
+ */
+const movesLimitHandle = (type) =>
+    type === 'offset' || type === 'time-start' || type === 'time-end';
+
 /** Whether a drag of `type` shifts the whole bar. */
 const shiftsWholeBar = (type) =>
     type === 'move' || type === 'offset' || type === 'time-both';
@@ -325,12 +332,16 @@ export default class Drag {
         // An offset drag moves the edge the dependency limits.
         const edge = dependencyKey?.edge ?? DRAGGED_EDGE[type];
         const feel = this.chart.dragFeel();
-        const timeHandle = element.classList.contains('time') ? element : null;
+        const limitHandle = element.matches('.time, .offset') ? element : null;
+        const handleX = limitHandle
+            ? Number(limitHandle.getAttribute('x')) +
+              Number(limitHandle.getAttribute('width')) / 2
+            : null;
         // Grabbed mid-motion, the drag goes on from where the bar is shown;
-        // a time handle from where it is drawn.
-        const startX = timeHandle
-            ? Number(timeHandle.getAttribute('x')) +
-              Number(timeHandle.getAttribute('width')) / 2
+        // a time handle from where it is drawn, an offset handle from its
+        // bound.
+        const startX = limitHandle
+            ? Number(limitHandle.dataset.boundX ?? handleX)
             : bars.shownEdges(id)[edge];
         if (feel.snap === 'magnetic') bars.hold(id);
         else bars.drop(id);
@@ -344,7 +355,13 @@ export default class Drag {
             edge,
             scheduled,
             feel,
-            timeHandle,
+            limitHandle,
+            arrow:
+                type === 'offset'
+                    ? this.chart.arrows.withHandle(element)
+                    : null,
+            // The handle's x from the instant it stands for.
+            handleShift: limitHandle ? handleX - startX : 0,
             pointerX: this._chartX(e.clientX),
             // The progress handle's range is narrower than the progress fill's.
             fillPerPointerPx:
@@ -400,7 +417,7 @@ export default class Drag {
             performance.now() + STEP_BUDGET_MS,
         );
         bars.showPreview(
-            state.accepted.preview,
+            movesLimitHandle(state.type) ? null : state.accepted.preview,
             state.id,
             state.refusal?.cause,
         );
@@ -446,10 +463,17 @@ export default class Drag {
     _showDragged(state) {
         const { bars } = this.chart;
         const { x } = state;
-        if (state.timeHandle) {
-            const at = this.chart.viewport.dateToX(state.accepted.position);
-            const width = Number(state.timeHandle.getAttribute('width'));
-            state.timeHandle.setAttribute('x', at - width / 2);
+        if (state.limitHandle) {
+            const width = Number(state.limitHandle.getAttribute('width'));
+            state.limitHandle.setAttribute(
+                'x',
+                x + state.handleShift - width / 2,
+            );
+            state.arrow?.showBoundAt(
+                x,
+                this.chart.core.offsetAt(state.dependencyKey, state.target),
+            );
+            return;
         }
         const rest = bars.restEdges(state.id);
         if (state.feel.snap !== 'magnetic' || !rest) return;
@@ -526,11 +550,16 @@ export default class Drag {
         // As instants: a granted request may render anew at another origin.
         const shownAt =
             state.feel.snap === 'magnetic' &&
+            !state.limitHandle &&
             this._edgesAt(bars.shownEdges(state.id));
         const { edit } = state.accepted;
         const result = edit && this.chart.core.request(edit);
         // Granted changes are already redrawn through the change event.
         bars.endPreview(result?.changed ?? []);
+        if (state.limitHandle && !result?.granted) {
+            state.arrow?.showBoundAt(null);
+            bars.get(state.id)?.updateHandlePosition();
+        }
         if (shownAt) bars.settle(state.id, this._edgesX(shownAt));
         if (result?.granted) this._dropped(state.id);
     }

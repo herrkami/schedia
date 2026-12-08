@@ -252,6 +252,7 @@ export class EdgeArrow {
         this.refBar = refBar;
         this.dependency = dependency;
         this.level = 0.5;
+        this.boundAt = null;
         this.lane = 0;
         [this.fromBar, this.toBar] = [refBar, bar];
         const { id, edge, list, limit } = dependency;
@@ -382,10 +383,24 @@ export class EdgeArrow {
         return {
             from,
             anchorX,
-            boundX: anchorX + this.offsetPx(),
+            boundX: this.boundAt ?? anchorX + this.offsetPx(),
             edgeX: to.x,
             y,
         };
+    }
+
+    /**
+     * Draws the offset as if its bound were at `x`, labelled `offset`, for
+     * an offset drag; null draws it as scheduled again.
+     */
+    showBoundAt(x, offset = null) {
+        this.boundAt = x;
+        this.$label.textContent =
+            offsetLabel({
+                offset:
+                    x === null ? this.dependency.limit.offset : offset?.abs(),
+            }) ?? '';
+        this.update();
     }
 
     update() {
@@ -449,6 +464,8 @@ export class EdgeArrow {
         const x =
             boundX - (this.forward(points) ? 1 : -1) * (TIP_GAP + ARROWHEAD);
         this.$handle.setAttribute('x', x - HANDLE_WIDTH / 2);
+        // Where an offset drag starts: the bound, not the handle on its head.
+        this.$handle.dataset.boundX = boundX;
         this.$handle.setAttribute('y', y - OFFSET_HANDLE_HEIGHT / 2);
     }
 }
