@@ -57,7 +57,7 @@ const shiftsWholeBar = (type) =>
     type === 'move' || type === 'offset' || type === 'time-both';
 
 /** Presses on these only show their hover text. */
-export const HOVER_ONLY = '.slack, .offset-bar-group';
+export const HOVER_ONLY = '.slack';
 
 /** The drag shifts that show the part a drag of `type` moves `px` away. */
 function edgeShifts(type, edge, px) {
@@ -244,6 +244,8 @@ function offsetDependencyKey(id, handle) {
  * (`limit`, Shift) a bar handle writes a time limit instead.
  */
 function dragType(element, limit) {
+    if (element.classList.contains('time'))
+        return element.classList.contains('start') ? 'time-start' : 'time-end';
     if (element.classList.contains('offset')) return 'offset';
     if (element.classList.contains('progress')) return 'progress';
     if (element.classList.contains('left'))
@@ -301,7 +303,10 @@ export default class Drag {
     /** @private */
     _start(e, element) {
         const { options, bars } = this.chart;
-        const id = $.closest('.bar-wrapper', element)?.getAttribute('data-id');
+        // Offset handles lie on their arrows, outside the bars.
+        const id =
+            $.closest('.bar-wrapper', element)?.getAttribute('data-id') ??
+            element.getAttribute('data-id');
         const bar = id && bars.get(id);
         if (!bar) return;
 
@@ -320,8 +325,13 @@ export default class Drag {
         // An offset drag moves the edge the dependency limits.
         const edge = dependencyKey?.edge ?? DRAGGED_EDGE[type];
         const feel = this.chart.dragFeel();
-        // Grabbed mid-motion, the drag goes on from where the bar is shown.
-        const startX = bars.shownEdges(id)[edge];
+        const timeHandle = element.classList.contains('time') ? element : null;
+        // Grabbed mid-motion, the drag goes on from where the bar is shown;
+        // a time handle from where it is drawn.
+        const startX = timeHandle
+            ? Number(timeHandle.getAttribute('x')) +
+              Number(timeHandle.getAttribute('width')) / 2
+            : bars.shownEdges(id)[edge];
         if (feel.snap === 'magnetic') bars.hold(id);
         else bars.drop(id);
         // Read like the pointer's positions, so a return to the grab point
@@ -334,6 +344,7 @@ export default class Drag {
             edge,
             scheduled,
             feel,
+            timeHandle,
             pointerX: this._chartX(e.clientX),
             // The progress handle's range is narrower than the progress fill's.
             fillPerPointerPx:
@@ -435,6 +446,11 @@ export default class Drag {
     _showDragged(state) {
         const { bars } = this.chart;
         const { x } = state;
+        if (state.timeHandle) {
+            const at = this.chart.viewport.dateToX(state.accepted.position);
+            const width = Number(state.timeHandle.getAttribute('width'));
+            state.timeHandle.setAttribute('x', at - width / 2);
+        }
         const rest = bars.restEdges(state.id);
         if (state.feel.snap !== 'magnetic' || !rest) return;
         const writesLimit = state.type === 'offset' || state.type in TIME_EDGE;

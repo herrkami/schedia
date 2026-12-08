@@ -30,8 +30,11 @@
     --g-slack-line-color: light-dark(#9ca3af, #8b8b8b);
     --g-drag-limit-color: light-dark(#d97706, #fbbf24);
     --g-cause-color: var(--g-drag-limit-color);
-    --g-offset-opacity: 0.25;
-    --g-bar-unavailable-color: light-dark(rgb(255 255 255 / 0.55), rgb(0 0 0 / 0.45));
+    --g-dropped-dependency-color: var(--g-critical-color);
+    --g-bar-unavailable-color: light-dark(
+        rgb(255 255 255 / 0.55),
+        rgb(0 0 0 / 0.45)
+    );
     --g-unavailable-shade-color: light-dark(
         rgb(0 0 0 / 0.05),
         rgb(255 255 255 / 0.06)

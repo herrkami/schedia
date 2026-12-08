@@ -1,9 +1,13 @@
 import { createSVG } from './svg_utils';
-import { limitHint } from './offsets.js';
+import { scheduledEnd, scheduledStart, shiftByOffset } from '../core/index.js';
+import { HANDLE_WIDTH } from './bar.js';
+import { limitHint, offsetHint, offsetLabel } from './offsets.js';
 import { entryNames } from './slack.js';
 
 // Half the size of an edge arrow's head, px.
 const ARROWHEAD = 4;
+// Px an edge arrow's tip stays clear of the edge or bound it points at.
+const TIP_GAP = 3;
 
 /**
  * The path of an edge arrow from `(x1, y1)` to `(x2, y2)`: it leaves
@@ -212,11 +216,28 @@ export default class Arrow {
     }
 }
 
+// Half the height of the tick at an offset section's anchor end, px.
+const TICK = 4;
+// Height of an offset handle, px.
+const OFFSET_HANDLE_HEIGHT = 10;
+// Px from a bar to the nearest lane below it, and from lane to lane (an
+// arrow and its label).
+const LANE_GAP = 6;
+const LANE = 16;
+// Px from an offset section to its label's baseline: above or below it.
+const LABEL_ABOVE = 6;
+const LABEL_BELOW = 13;
+
 /**
- * EdgeArrow - one arrow per dependency limit, from the edge it dependencies to the
- * edge it limits (or the outer end of that edge's offset bar); an `earliest`
- * arrow enters from the left, a `latest` one from the right. Reads the shown
- * edges of both bars, so it follows drags and glides.
+ * EdgeArrow - one arrow per dependency limit, from the anchored edge to the
+ * bound it sets on the limited edge. The arrow ends at the anchor's x level
+ * with the limited bar; from there the offset is a section to the bound,
+ * with a tick at the anchor, labelled, and a dotted line runs on from the
+ * bound to the edge. The offset handle sits on the arrowhead at the bound. An `inward` offset's
+ * section would run through the bar, so its arrow enters below the bar, in
+ * a lane (`lane`, set by Arrows) with its label below; others enter at the
+ * height `level` (0 to 1, set by Arrows) of the bar, labelled above. Reads
+ * the shown edges of both bars, so it follows drags and glides.
  */
 export class EdgeArrow {
     /**
@@ -230,15 +251,59 @@ export class EdgeArrow {
         this.bar = bar;
         this.refBar = refBar;
         this.dependency = dependency;
-        const isLatest = dependency.list === 'latest';
+        this.level = 0.5;
+        this.lane = 0;
         [this.fromBar, this.toBar] = [refBar, bar];
+        const { id, edge, list, limit } = dependency;
         this.element = createSVG('path', {
-            'data-from': this.fromBar.entry.id,
-            'data-to': this.toBar.entry.id,
+            'data-from': refBar.entry.id,
+            'data-to': bar.entry.id,
         });
-        if (isLatest) this.element.classList.add('latest');
+        if (list === 'latest') this.element.classList.add('latest');
+        const dropped = chart.core.state.givenWay?.has(limit);
+        if (dropped) this.element.classList.add('dropped');
         createSVG('title', { append_to: this.element }).textContent =
-            this.hint();
+            this.hint() +
+            (dropped ? ' It gives way to an own time (conflicts: flag).' : '');
+        this.parts = createSVG('g', { class: 'dependency-offset' });
+        this.$section = createSVG('path', {
+            class: `offset-section${dropped ? ' dropped' : ''}`,
+            append_to: this.parts,
+        });
+        this.$continuation = createSVG('path', {
+            class: 'offset-continuation',
+            append_to: this.parts,
+        });
+        this.$label = createSVG('text', {
+            class: 'offset-label',
+            append_to: this.parts,
+        });
+        this.$label.textContent = offsetLabel(limit) ?? '';
+        const { readonly, readonly_dates } = chart.options;
+        if (!readonly && !readonly_dates) {
+            this.$handle = createSVG('rect', {
+                class: 'handle offset',
+                width: HANDLE_WIDTH,
+                height: OFFSET_HANDLE_HEIGHT,
+                rx: 2,
+                ry: 2,
+                'data-id': id,
+                'data-side': edge,
+                'data-list': list,
+                'data-ref': `${limit.ref}.${limit.edge}`,
+                'data-dependency-side': limit.side,
+                append_to: this.parts,
+            });
+            createSVG('title', { append_to: this.$handle }).textContent =
+                offsetHint(
+                    bar.entry,
+                    edge,
+                    list,
+                    limit,
+                    chart.timeZone,
+                    entryNames(chart.core.state),
+                );
+        }
         this.update();
     }
 
@@ -250,37 +315,140 @@ export class EdgeArrow {
         return limitHint(entry, edge, list, limit, timeZone, nameOf);
     }
 
-    /** The anchored end and the limited end, null while unscheduled. */
+    /** The px the offset reaches from the anchor, signed, at the anchor's scheduled instant. */
+    offsetPx() {
+        const { limit } = this.dependency;
+        const ref = this.refBar.entry;
+        const instant =
+            limit.edge === 'start' ? scheduledStart(ref) : scheduledEnd(ref);
+        if (!instant) return 0;
+        const direction = limit.side === 'after' ? 1 : -1;
+        const { state } = this.chart.core;
+        const bound = shiftByOffset(instant, limit, state, direction);
+        if (!bound) return 0;
+        const toX = (at) => this.chart.viewport.dateToX(at);
+        return toX(bound) - toX(instant);
+    }
+
+    /** Whether the limit is an `earliest` one, entering its edge from the left. */
+    get fromLeft() {
+        return this.dependency.list === 'earliest';
+    }
+
+    /**
+     * Whether the offset lies inwards: the bound it sets lies on the far side
+     * of the anchor from where the arrow enters (`earliest … before`,
+     * `latest … after`).
+     */
+    get inward() {
+        const offset = this.dependency.limit.offset;
+        return (
+            Boolean(offset?.sign) &&
+            this.fromLeft === (this.dependency.limit.side === 'before')
+        );
+    }
+
+    /**
+     * Whether the arrow runs rightwards into its bound: so when the bound
+     * lies after the anchor, and for a zero offset when it is `earliest`.
+     */
+    forward(points) {
+        const offset = points.boundX - points.anchorX;
+        return Math.abs(offset) >= 1 ? offset > 0 : this.fromLeft;
+    }
+
+    /**
+     * Where the arrow leaves (a milestone's right tip), the anchor's x, the
+     * bound's x, the limited edge's x and the y the arrow enters at. Null
+     * while unscheduled.
+     */
     points() {
-        const { planned, edge, list, limit } = this.dependency;
-        const own = this.bar.arrowEnd(planned, edge, list, limit);
-        const refPlanned =
-            limit.edge === 'start' ? 0 : this.refBar.entry.planned.length - 1;
-        // Arrows leave to the right, so from a milestone's right tip.
-        const refEdge =
-            this.refBar.entry.kind === 'milestone' ? 'end' : limit.edge;
-        const ref = this.refBar.arrowEnd(refPlanned, refEdge);
-        if (!own || !ref) return null;
-        return [ref, own];
+        const { planned, edge, limit } = this.dependency;
+        const ref = this.refBar.entry;
+        const refPlanned = limit.edge === 'start' ? 0 : ref.planned.length - 1;
+        const isMilestone = ref.kind === 'milestone';
+        const from = this.refBar.arrowEnd(
+            refPlanned,
+            isMilestone ? 'end' : limit.edge,
+        );
+        const to = this.bar.arrowEnd(planned, edge);
+        if (!from || !to) return null;
+        const refBox = this.refBar.shape();
+        const box = this.bar.shape();
+        const anchorX = isMilestone ? refBox.x + refBox.width / 2 : from.x;
+        const y = this.inward
+            ? box.y + box.height + LANE_GAP + this.lane * LANE
+            : box.y + box.height * this.level;
+        return {
+            from,
+            anchorX,
+            boundX: anchorX + this.offsetPx(),
+            edgeX: to.x,
+            y,
+        };
     }
 
     update() {
         const points = this.points();
+        this.element.setAttribute('d', points ? this.path(points) : '');
+        this.updateOffset(points);
+    }
+
+    path(points) {
+        const { from, anchorX, boundX, edgeX, y } = points;
         const { padding, bar_height, arrow_curve } = this.chart.options;
-        const route =
-            this.dependency.list === 'latest' ? latestEdgePath : edgePath;
-        const path = points
-            ? route({
-                  x1: points[0].x,
-                  y1: points[0].y,
-                  x2: points[1].x,
-                  y2: points[1].y,
-                  curve: arrow_curve,
-                  margin: padding,
-                  turn: (bar_height + padding) / 2,
-                  head: ARROWHEAD,
-              })
-            : '';
-        this.element.setAttribute('d', path);
+        const route = this.forward(points) ? edgePath : latestEdgePath;
+        const hasSection = Math.abs(boundX - anchorX) >= 1;
+        const hasHead = !hasSection && Math.abs(edgeX - boundX) < 1;
+        const pointing = this.forward(points) ? 1 : -1;
+        return route({
+            x1: from.x,
+            y1: from.y,
+            x2: hasHead ? anchorX - pointing * TIP_GAP : anchorX,
+            y2: y,
+            curve: arrow_curve,
+            margin: padding,
+            turn: (bar_height + padding) / 2,
+            head: hasHead ? ARROWHEAD : 0,
+        });
+    }
+
+    /** Places the offset section, its label, its handle and the dotted line to the edge. */
+    updateOffset(points) {
+        this.parts.style.display = points ? '' : 'none';
+        if (!points) return;
+        const { anchorX, boundX, edgeX, y } = points;
+        const length = Math.abs(boundX - anchorX);
+        const hasSection = length >= 1;
+        // A run to `x` ending in an arrowhead, its tip TIP_GAP short of `x`.
+        const headedRun = (fromX, x) => {
+            const pointing = Math.sign(x - fromX);
+            return `H ${x - pointing * TIP_GAP} m ${-pointing * ARROWHEAD} ${-ARROWHEAD} l ${pointing * ARROWHEAD} ${ARROWHEAD} l ${-pointing * ARROWHEAD} ${ARROWHEAD}`;
+        };
+        this.$section.setAttribute(
+            'd',
+            hasSection
+                ? `M ${anchorX} ${y - TICK} V ${y + TICK} M ${anchorX} ${y} ${headedRun(anchorX, boundX)}`
+                : '',
+        );
+        this.$continuation.setAttribute(
+            'd',
+            Math.abs(edgeX - boundX) >= 1
+                ? `M ${boundX} ${y} ${headedRun(boundX, edgeX)}`
+                : '',
+        );
+        const middle = (anchorX + boundX) / 2;
+        this.$label.setAttribute('x', middle);
+        this.$label.setAttribute(
+            'y',
+            this.inward ? y + LABEL_BELOW : y - LABEL_ABOVE,
+        );
+        this.$label.style.display =
+            hasSection && this.$label.getBBox().width < length ? '' : 'none';
+        if (!this.$handle) return;
+        const x =
+            boundX - (this.forward(points) ? 1 : -1) * (TIP_GAP + ARROWHEAD);
+        this.$handle.setAttribute('x', x - HANDLE_WIDTH / 2);
+        this.$handle.setAttribute('y', y - OFFSET_HANDLE_HEIGHT / 2);
     }
 }

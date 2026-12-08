@@ -7,7 +7,8 @@
 // --drags   drags every handle and bar body both ways and reports elements
 //           that move against the pointer or far faster than it
 // --shots   with --drags, saves a screenshot in the middle of every drag
-// --shift   with --drags, holds Shift (the limit modifier) during every drag
+// --shift   shows the limit mode; with --drags, holds Shift (the limit
+//           modifier) during every drag
 //
 // Exits 1 when a check fails.
 import { spawn } from 'node:child_process';
@@ -123,20 +124,6 @@ function layoutIssues(chartIds) {
                             `${where}: handles overlap (${handles[a].classList} / ${handles[b].classList}, ${overlap.toFixed(1)}px)`,
                         );
                 }
-            const bar = barRect(id);
-            for (const group of wrapper.querySelectorAll('.offset-bar-group')) {
-                const offset = group
-                    .querySelector('.offset-bar')
-                    .getBoundingClientRect();
-                const off =
-                    group.dataset.side === 'start'
-                        ? offset.right - bar.left
-                        : offset.left - bar.right;
-                if (Math.abs(off) > 1.5)
-                    issues.push(
-                        `${where}: ${group.dataset.side} offset bar is ${off.toFixed(1)}px off the bar's edge`,
-                    );
-            }
         }
         // Names drawn outside their bar, which nothing else may cover.
         const outsideLabels = [...chart.querySelectorAll('.bar-label.big')].map(
@@ -148,15 +135,7 @@ function layoutIssues(chartIds) {
         const overlaps = (a, b) =>
             Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
             Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
-        for (const offset of chart.querySelectorAll('.offset-bar')) {
-            const rect = offset.getBoundingClientRect();
-            for (const label of outsideLabels)
-                if (overlaps(rect, label.rect))
-                    issues.push(
-                        `${chart.id}: an offset bar of ${offset.closest('.bar-wrapper').dataset.id} covers the name of ${label.id}`,
-                    );
-        }
-        for (const path of chart.querySelectorAll('.arrow path')) {
+        for (const path of chart.querySelectorAll('.arrow path[data-from]')) {
             const { from, to } = path.dataset;
             const points = pathPoints(path);
             if (points.length < 2) continue;
@@ -188,7 +167,9 @@ function dragTargets(chartIds) {
         for (const wrapper of chart.querySelectorAll('.bar-wrapper')) {
             const base = `#${CSS.escape(chart.id)} .bar-wrapper[data-id="${CSS.escape(wrapper.dataset.id)}"]`;
             for (const handle of wrapper.querySelectorAll('.handle')) {
-                if (getComputedStyle(handle).visibility === 'hidden') continue;
+                const style = getComputedStyle(handle);
+                if (style.visibility === 'hidden' || style.display === 'none')
+                    continue;
                 const kind = [...handle.classList]
                     .filter((c) => c !== 'handle')
                     .join('.');
@@ -210,6 +191,19 @@ function dragTargets(chartIds) {
                     kind: 'move',
                     selector: `${base} .bar`,
                 });
+        }
+        // Offset handles lie on their arrows.
+        for (const handle of chart.querySelectorAll('.arrow .handle.offset')) {
+            if (getComputedStyle(handle).display === 'none') continue;
+            const keys = ['id', 'side', 'list', 'ref', 'dependency-side']
+                .map((k) => `[data-${k}="${handle.getAttribute(`data-${k}`)}"]`)
+                .join('');
+            targets.push({
+                chart: chart.id,
+                id: handle.dataset.id,
+                kind: `offset ${handle.dataset.ref}`,
+                selector: `#${CSS.escape(chart.id)} .arrow .handle.offset${keys}`,
+            });
         }
     }
     return targets;
@@ -348,6 +342,13 @@ async function main() {
                 .filter((id) => !only.length || only.includes(id)),
         charts,
     );
+    // With Shift held, the charts are in the limit mode.
+    if (shiftDrags)
+        await evaluate(() =>
+            document
+                .querySelectorAll('.gantt-container')
+                .forEach((c) => c.classList.add('limit-mode')),
+        );
     for (const id of ids) await shoot(`${id}.png`, `section:has(> #${id})`);
     failures.push(...(await evaluate(layoutIssues, charts)));
 

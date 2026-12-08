@@ -41,13 +41,53 @@ export default class Arrows {
             if (!bar || !refBar) continue;
             this.add(layer, new EdgeArrow(this.chart, bar, refBar, dependency));
         }
+        this._assignLanes();
 
         // Map arrows to bars so bars can update them on move
         this._mapArrowsToBars();
     }
 
+    /**
+     * Stacks the edge arrows into each edge: those entering below the bar in
+     * lanes, the later anchor in the lane nearer the bar; the others spread
+     * evenly over the bar's height, the later anchor of those from the left
+     * higher up, of those from the right lower down, so they do not cross.
+     */
+    _assignLanes() {
+        const edgeArrows = this._arrows.filter((arrow) => arrow.points);
+        const points = new Map(
+            edgeArrows.map((arrow) => [arrow, arrow.points()]),
+        );
+        const anchorX = (arrow) => points.get(arrow)?.anchorX ?? 0;
+        const groups = Map.groupBy(
+            edgeArrows,
+            (arrow) =>
+                `${arrow.bar.entry.id}.${arrow.dependency.edge}.${arrow.inward}`,
+        );
+        for (const group of groups.values()) {
+            if (group[0].inward) {
+                group
+                    .sort((a, b) => anchorX(b) - anchorX(a))
+                    .forEach((arrow, index) => (arrow.lane = index));
+                continue;
+            }
+            const height = (arrow) =>
+                points.get(arrow) && !arrow.forward(points.get(arrow))
+                    ? anchorX(arrow)
+                    : -anchorX(arrow);
+            group
+                .sort((a, b) => height(a) - height(b))
+                .forEach(
+                    (arrow, index) =>
+                        (arrow.level = (index + 1) / (group.length + 1)),
+                );
+        }
+        for (const arrow of edgeArrows) arrow.update();
+    }
+
     add(layer, arrow) {
         layer.appendChild(arrow.element);
+        if (arrow.parts) layer.appendChild(arrow.parts);
         this._arrows.push(arrow);
     }
 

@@ -109,15 +109,7 @@ $.delegate = (element, event, selector, callback) => {
     });
 };
 
-$.closest = (selector, element) => {
-    if (!element) return null;
-
-    if (element.matches(selector)) {
-        return element;
-    }
-
-    return $.closest(selector, element.parentNode);
-};
+$.closest = (selector, element) => element?.closest(selector) ?? null;
 
 $.attr = (element, attr, value) => {
     if (!value && typeof attr === 'string') {

@@ -8,13 +8,6 @@ import {
     shiftInAvailableTime,
     slackOf,
 } from '../core/index.js';
-import {
-    offsetBars,
-    offsetEnds,
-    offsetHint,
-    offsetLabel,
-    outsideShape,
-} from './offsets.js';
 import { progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
 import {
@@ -34,14 +27,7 @@ import {
 const GROUP_BAR_HEIGHT_RATIO = 0.3;
 const SLACK_TICK_HALF_HEIGHT = 4;
 const LATE_LIMIT_REACH = 8;
-// Vertical space between the bar's edge and an offset bar's, each side.
-const OFFSET_BAR_WAIST = 2;
-const HANDLE_WIDTH = 3;
-// Least px from the shape's edge to the centre of an offset handle outside it;
-// a zero offset's handle sits there.
-export const ZERO_OFFSET_HANDLE_DISTANCE = 10;
-// Px between neighbouring offset handles on one side.
-const OFFSET_HANDLE_SPACING = 4;
+export const HANDLE_WIDTH = 3;
 const PROGRESS_HANDLE_RADIUS = 4.5;
 // Px from a bar edge to the progress handle's centre at 0 % or 100 %, so
 // the handle stays 1 px clear of the resize handle centred on that edge; a
@@ -158,8 +144,6 @@ export default class Bar {
         this.$date_highlight?.remove();
         this.$bar_progress = null;
         this.$group_caps = null;
-        this.$offsetBars = null;
-        this.$offsetHandles = null;
 
         this.customClasses = replaceClasses(
             this.group.classList,
@@ -175,7 +159,6 @@ export default class Bar {
         if (this.entry.kind === 'task') this.drawProgressBar();
         this.drawDateHighlight();
         this.drawUnavailable();
-        this.drawOffsetBars();
         this.drawScheduleMarks();
         this.drawLabel();
         this.drawResizeHandles();
@@ -345,123 +328,6 @@ export default class Bar {
     }
 
     /**
-     * Draws each offset of the entry as a faint bar beside the edge it limits,
-     * outside the bar's shape, in a group per bar that follows that edge's
-     * drag shift, with a `.handle.offset` at its middle; a zero offset draws no
-     * bar, only its handle outside the edge.
-     */
-    drawOffsetBars() {
-        const { entry } = this;
-        this.offsetBarGroups = [];
-        this.offsets = [];
-        this.$offsetHandles?.replaceChildren();
-        if (entry.display.invalid) return;
-        const { state } = this.chart.core;
-        const { timeZone } = this.chart;
-        const nameOf = entryNames(state);
-        const toX = (instant) => this.chart.viewport.dateToX(instant);
-        const { y, height } = this.barRect();
-        const shape = shapeBox(entry.kind, this.barRect());
-        const cornerRadius = this.$bar.getAttribute('rx');
-        if (!this.$offsetBars?.isConnected) {
-            this.$offsetBars = createSVG('g', {
-                class: 'offset-bars',
-                append_to: this.bar_group,
-            });
-        }
-        this.$offsetBars.replaceChildren();
-        this.offsets = offsetBars(entry, state, toX);
-        const handlesOnSide = { start: 0, end: 0 };
-        for (const offset of this.offsets) {
-            const { side, limit } = offset;
-            const { x1, x2 } = outsideShape(offset, shape);
-            const hint = offsetHint(
-                entry,
-                side,
-                offset.list,
-                limit,
-                timeZone,
-                nameOf,
-            );
-            const handle = this.drawOffsetHandle(
-                offset,
-                x1,
-                x2,
-                hint,
-                handlesOnSide[side]++,
-            );
-            if (x2 <= x1) {
-                this.offsetBarGroups.push({ side, group: null, handle });
-                continue;
-            }
-            const group = createSVG('g', {
-                class: 'offset-bar-group',
-                'data-side': side,
-                append_to: this.$offsetBars,
-            });
-            createSVG('title', { append_to: group }).textContent = hint;
-            const rect = createSVG('rect', {
-                x: x1,
-                y: y + OFFSET_BAR_WAIST,
-                width: x2 - x1,
-                height: height - 2 * OFFSET_BAR_WAIST,
-                rx: cornerRadius,
-                ry: cornerRadius,
-                class: 'offset-bar',
-                append_to: group,
-            });
-            if (entry.display.color) rect.style.fill = entry.display.color;
-            const label = createSVG('text', {
-                x: (x1 + x2) / 2,
-                y: y + height / 2,
-                class: 'offset-label',
-                append_to: group,
-            });
-            label.textContent = offsetLabel(limit);
-            if (label.getBBox().width > x2 - x1) label.remove();
-            this.offsetBarGroups.push({ side, group, handle });
-        }
-    }
-
-    /**
-     * The `.handle.offset` of an offset drawn over `[x1, x2]`, naming its dependency
-     * for an `offset` edit: at the middle of the offset bar, but at least
-     * `ZERO_OFFSET_HANDLE_DISTANCE` px outside the shape, so it never covers
-     * the bar or its resize handle, and a handle further out for each
-     * earlier one on the same side (`rank`), so short offsets' handles do not
-     * cover each other; none while dates are read-only.
-     */
-    drawOffsetHandle({ side, list, limit }, x1, x2, hint, rank) {
-        const { options } = this.chart;
-        if (options.readonly || options.readonly_dates) return null;
-        if (!this.$offsetHandles?.isConnected) {
-            this.$offsetHandles = createSVG('g', {
-                class: 'offset-handles',
-                append_to: this.handle_group,
-            });
-        }
-        const middle = (x1 + x2) / 2;
-        const distance =
-            ZERO_OFFSET_HANDLE_DISTANCE +
-            rank * (HANDLE_WIDTH + OFFSET_HANDLE_SPACING);
-        const x =
-            side === 'start'
-                ? Math.min(middle, x2 - distance)
-                : Math.max(middle, x1 + distance);
-        const handle = createSVG('rect', {
-            ...this.handleRect(x),
-            class: 'handle offset',
-            'data-side': side,
-            'data-list': list,
-            'data-ref': `${limit.ref}.${limit.edge}`,
-            'data-dependency-side': limit.side,
-            append_to: this.$offsetHandles,
-        });
-        createSVG('title', { append_to: handle }).textContent = hint;
-        return handle;
-    }
-
-    /**
      * The rect of a resize or offset handle: a vertical line centred on `x`,
      * as tall as the drawn shape (the diamond for a milestone).
      */
@@ -475,15 +341,6 @@ export default class Bar {
             rx: 2,
             ry: 2,
         };
-    }
-
-    /** Moves each offset bar and its handle with the drag shift of the edge it limits. */
-    updateOffsetBars() {
-        for (const { side, group, handle } of this.offsetBarGroups ?? []) {
-            const transform = `translate(${this.dragShift[side]} 0)`;
-            group?.setAttribute('transform', transform);
-            handle?.setAttribute('transform', transform);
-        }
     }
 
     /**
@@ -529,13 +386,11 @@ export default class Bar {
                 duration,
                 direction,
             );
-        const lines = slackLines(
-            this.entry,
-            slack,
-            offsetEnds(offsetBars(this.entry, state, toX)),
-            toX,
-            shift,
-        );
+        const lines = slackLines(this.entry, slack, toX, shift);
+        this.slackEnds = {
+            start: lines.before?.x1 ?? null,
+            end: lines.after?.x2 ?? null,
+        };
         const y = this.getY() + this.getHeight() - 1;
         this.slackGroups = [];
         for (const [side, { x1, x2 }] of Object.entries(lines)) {
@@ -859,6 +714,13 @@ export default class Bar {
                     }),
                 );
             }
+            // Shown in the limit mode in place of the resize handles.
+            for (const edge of ['start', 'end'])
+                createSVG('rect', {
+                    ...this.handleRect(this.timeHandleX(edge)),
+                    class: `handle time ${edge}`,
+                    append_to: this.handle_group,
+                });
         }
 
         if (!this.chart.options.readonly_progress && this.$bar_progress) {
@@ -925,7 +787,6 @@ export default class Bar {
      * @param missedLatest as in `drawScheduleMarks`
      */
     reposition(missedLatest) {
-        this.drawOffsetBars();
         this.drawScheduleMarks(missedLatest);
         this.drawShown();
     }
@@ -1019,7 +880,6 @@ export default class Bar {
             `translate(${this.$bar.getX() - rest.x} 0)`,
         );
         this.updateSlack();
-        this.updateOffsetBars();
         this.updateArrowPosition();
     }
 
@@ -1044,13 +904,7 @@ export default class Bar {
 
         const padding = 5;
         const shape = this.shape();
-        // A label outside the bar starts after the end offset bar.
-        const endOffset = this.offsets?.find(
-            (g) => g.side === 'end' && g.x2 > g.x1,
-        );
-        const afterBarX =
-            Math.max(shape.x + shape.width, endOffset?.x2 ?? -Infinity) +
-            padding;
+        const afterBarX = shape.x + shape.width + padding;
         const imageSize = this.getHeight() - 5;
         const xOffsetLabelImg = imageSize + 10;
         const labelWidth = label.getBBox().width;
@@ -1136,6 +990,23 @@ export default class Bar {
             );
         }
         if (progressHandle) this.placeProgressHandle(progressHandle);
+        // A pressed time handle is placed by the drag.
+        for (const handle of this.handle_group.querySelectorAll(
+            '.handle.time:not(.visible)',
+        )) {
+            const edge = handle.classList.contains('start') ? 'start' : 'end';
+            handle.setAttribute('x', this.timeHandleX(edge) - HANDLE_WIDTH / 2);
+        }
+    }
+
+    /**
+     * The x of the time handle of `edge`: the outer end of the slack line on
+     * that side, else the edge, as shown.
+     */
+    timeHandleX(edge) {
+        const slackEnd = this.slackEnds?.[edge];
+        if (slackEnd != null) return slackEnd + (this.dragShift?.[edge] ?? 0);
+        return edge === 'start' ? this.$bar.getX() : this.$bar.getEndX();
     }
 
     /**
@@ -1185,42 +1056,22 @@ export default class Bar {
     /**
      * Where an arrow meets an edge as shown: the x of the `edge` of
      * PlannedSlot `planned` (an inner edge follows the shown span
-     * proportionally), or, given the dependency `limit` in its `list` (matched by key, since a preview
-     * replaces the limit objects), the outer
-     * end of its offset bar when it has one; and the middle y of the shape. A
-     * milestone's end is its diamond's tip.
+     * proportionally), and the middle y of the shape. A milestone's end is
+     * its diamond's tip.
      * @returns {{ x: number, y: number } | null} null while unscheduled
      */
-    arrowEnd(planned, edge, list, limit) {
+    arrowEnd(planned, edge) {
         const { entry } = this;
         const rest = this.restEdges();
         const shown = this.shownEdges();
-        const offset =
-            limit &&
-            this.offsets?.find(
-                (g) =>
-                    g.side === edge &&
-                    g.list === list &&
-                    g.limit.ref === limit.ref &&
-                    g.limit.edge === limit.edge &&
-                    g.limit.side === limit.side,
-            );
-        let x;
-        if (offset)
-            x =
-                (edge === 'start' ? offset.x1 : offset.x2) +
-                this.dragShift[edge];
-        else {
-            const span = plannedSpan(entry, entry.planned[planned].id);
-            if (!span) return null;
-            const atRest = this.chart.viewport.dateToX(span[edge]);
-            const restWidth = rest.end - rest.start;
-            x = restWidth
-                ? shown.start +
-                  ((atRest - rest.start) * (shown.end - shown.start)) /
-                      restWidth
-                : atRest + this.dragShift.start;
-        }
+        const span = plannedSpan(entry, entry.planned[planned].id);
+        if (!span) return null;
+        const atRest = this.chart.viewport.dateToX(span[edge]);
+        const restWidth = rest.end - rest.start;
+        let x = restWidth
+            ? shown.start +
+              ((atRest - rest.start) * (shown.end - shown.start)) / restWidth
+            : atRest + this.dragShift.start;
         const box = this.shape();
         if (entry.kind === 'milestone')
             x =

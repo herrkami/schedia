@@ -208,6 +208,8 @@ One private artifact page of static SVG variants: outward, inward and zero offse
 
 ### Task 10: draw it
 
+State (2026-12-08): done except the terminals; the mockup round of task 9 picked the offset drawing (spec, Drawing).
+
 - Offsets as sections of their arrows, labelled; remove offset bars, `--g-offset-opacity`, the offset-bar checks in `tools/look.mjs`; slack lines start at the bar's edge.
 - Dropped dependencies red (`--g-dropped-dependency-color`), with the problem as hover text.
 - Time handles (spec, "Time handles"): with the limit modifier held, at the slack line's end, or at the edge without slack.

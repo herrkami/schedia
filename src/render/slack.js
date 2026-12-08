@@ -8,29 +8,27 @@ const elapsed = (instant, duration, direction) =>
 
 /**
  * The slack lines of an entry, as x ranges: before the bar leftwards, after
- * it rightwards, each from the outer end of the offset bar on that side (`offsetEnds`
- * in x, null for none) or the bar edge, by the length the slack covers from
+ * it rightwards, each from the bar edge by the length the slack covers from
  * that edge. A side without positive slack has no line.
  * @param {{ before: Temporal.Duration | null, after: Temporal.Duration | null } | null} slack
- * @param {{ start: number | null, end: number | null }} offsetEnds
  * @param shift moves an instant by a Duration in the direction ±1, as
  *   `shiftInAvailableTime` does; elapsed time by default
  * @returns {{ before?: { x1: number, x2: number }, after?: { x1: number, x2: number } }}
  */
-export function slackLines(entry, slack, offsetEnds, toX, shift = elapsed) {
+export function slackLines(entry, slack, toX, shift = elapsed) {
     const lines = {};
     const sides = [
-        ['before', scheduledStart(entry), offsetEnds.start, -1],
-        ['after', scheduledEnd(entry), offsetEnds.end, 1],
+        ['before', scheduledStart(entry), -1],
+        ['after', scheduledEnd(entry), 1],
     ];
-    for (const [side, edge, offsetEnd, direction] of sides) {
+    for (const [side, edge, direction] of sides) {
         const duration = slack?.[side];
         if (!edge || !duration || duration.sign <= 0) continue;
         const length = Math.abs(
             toX(shift(edge, duration, direction)) - toX(edge),
         );
         if (length <= 0) continue;
-        const from = offsetEnd ?? toX(edge);
+        const from = toX(edge);
         lines[side] =
             direction > 0
                 ? { x1: from, x2: from + length }

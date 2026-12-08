@@ -955,3 +955,9 @@ A drag asks the Scheduler where it must stop, one snap step at a time (`Core#pre
 ### Slack on both sides, never drawn by arrows
 
 Slack is drawn as a dotted line on each side of the bar, in the entry's row, and arrows connect edges only. Why: arrows that drew slack, or slack drawn as part of the arrows, were confusing. Rejected: routing arrows around slack lines in staircases; arrows may overlap slack lines piecewise.
+
+### Offsets as arrow sections
+
+An offset is drawn on its dependency's arrow: the arrow keeps its route and ends at the anchor's x, level with the limited bar's middle; the offset section runs from there to the bound at its real span (tick at the anchor, label, arrowhead at the bound), and a dotted line runs on to the edge. An inward offset enters below the bar, because its section would cross the bar. Several arrows into one edge spread over the bar's height (inward ones in lanes below), the order chosen so they do not cross. The offset handle sits on the arrowhead at the bound, since dragging the bound is what changes the offset. Arrowhead tips keep 3px from what they point at.
+
+Picked by the user from mockups (2026-12-08). Rejected: a vertical drop from the anchor (made a set offset look exactly like the arrow); the section outside the edge on the entering side (wrong for inward offsets, e.g. B starts 2d before A ends); every arrow below the bar in lanes with slack lines at the bar's centre (B′); arrows leaving on lanes below the anchor and entering above the target, and the reverse (both built and looked at: lanes crowd the rows, every arrow needs a turn into its lane, snakes cut through the anchor's bar); the handle in the middle of the section.

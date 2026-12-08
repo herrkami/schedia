@@ -394,22 +394,39 @@
         stroke-width: 2;
     }
 
-    & .offset-bar {
-        fill: var(--g-slack-line-color);
-        opacity: var(--g-offset-opacity);
-    }
-
     /* Only hover text: a press on them starts nothing. */
-    & .bar-wrapper :is(.offset-bar-group, .slack) {
+    & .bar-wrapper .slack {
         cursor: default;
     }
 
-    & .offset-label {
+    & .arrow .offset-section {
+        stroke-width: 3;
+    }
+
+    & .arrow .offset-continuation {
+        stroke-dasharray: 2 2;
+    }
+
+    & .arrow .offset-label {
         fill: var(--g-text-muted);
+        stroke: none;
         font-size: 10px;
         text-anchor: middle;
-        dominant-baseline: central;
         pointer-events: none;
+    }
+
+    & .arrow .dropped {
+        stroke: var(--g-dropped-dependency-color);
+        stroke-dasharray: 4 3;
+    }
+
+    & .arrow .handle {
+        stroke: none;
+    }
+
+    /* The limit mode swaps the resize handles for those writing limits. */
+    & .handle:is(.time, .offset) {
+        display: none;
     }
 
     & .slack-line {
@@ -499,5 +516,17 @@
     & .bar-wrapper.cause .bar {
         stroke: var(--g-cause-color);
         stroke-width: 2;
+    }
+}
+
+.gantt-container.limit-mode .gantt {
+    & .handle:is(.left, .right) {
+        display: none;
+    }
+
+    & .handle:is(.time, .offset) {
+        display: inline;
+        opacity: 1;
+        fill: var(--g-drag-limit-color);
     }
 }

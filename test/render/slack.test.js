@@ -54,36 +54,15 @@ const entryWith = ({ endLatest = null, latestCause = null } = {}) => ({
 
 describe('slackLines', () => {
     const entry = entryWith();
-    const noOffsets = { start: null, end: null };
     const startX = toX(at('2026-03-02T00:00Z'));
     const endX = toX(at('2026-03-03T04:00Z'));
 
     test('runs from each bar edge outwards by the slack', () => {
         expect(
-            slackLines(
-                entry,
-                { before: hours(2), after: hours(6) },
-                noOffsets,
-                toX,
-            ),
+            slackLines(entry, { before: hours(2), after: hours(6) }, toX),
         ).toEqual({
             before: { x1: startX - 2, x2: startX },
             after: { x1: endX, x2: endX + 6 },
-        });
-    });
-
-    test('starts beyond the outer offset end on each side', () => {
-        const offsetEnds = { start: startX - 5, end: endX + 3 };
-        expect(
-            slackLines(
-                entry,
-                { before: hours(2), after: hours(6) },
-                offsetEnds,
-                toX,
-            ),
-        ).toEqual({
-            before: { x1: startX - 7, x2: startX - 5 },
-            after: { x1: endX + 3, x2: endX + 9 },
         });
     });
 
@@ -94,7 +73,6 @@ describe('slackLines', () => {
             slackLines(
                 entry,
                 { before: hours(1), after: hours(3) },
-                noOffsets,
                 toX,
                 shift,
             ),
@@ -106,27 +84,16 @@ describe('slackLines', () => {
 
     test('draws nothing for a side with zero, negative or no slack', () => {
         expect(
-            slackLines(
-                entry,
-                { before: hours(0), after: hours(-2) },
-                noOffsets,
-                toX,
-            ),
+            slackLines(entry, { before: hours(0), after: hours(-2) }, toX),
         ).toEqual({});
         expect(
-            slackLines(
-                entry,
-                { before: null, after: hours(1) },
-                noOffsets,
-                toX,
-            ),
+            slackLines(entry, { before: null, after: hours(1) }, toX),
         ).toEqual({ after: { x1: endX, x2: endX + 1 } });
-        expect(slackLines(entry, null, noOffsets, toX)).toEqual({});
+        expect(slackLines(entry, null, toX)).toEqual({});
         expect(
             slackLines(
                 { ...entry, scheduled: [] },
                 { before: hours(1), after: hours(1) },
-                noOffsets,
                 toX,
             ),
         ).toEqual({});

@@ -729,52 +729,6 @@ describe('chart dragFeel', () => {
     });
 });
 
-describe('offset bars', () => {
-    const buffered = {
-        timeZone: 'UTC',
-        entries: [
-            {
-                id: 'D',
-                name: 'Design',
-                start: { earliest: '2026-03-02' },
-                effort: '2d',
-            },
-            {
-                id: 'C',
-                name: 'Content',
-                start: { earliest: '1d after D.end' },
-                effort: '2d',
-                end: { latest: '1d before L.start' },
-            },
-            { id: 'L', name: 'Launch', start: { earliest: '2026-03-12' } },
-        ],
-    };
-    const barsOf = (wrapper, id) =>
-        wrapper.querySelector(`.bar-wrapper[data-id="${id}"]`);
-
-    test('draws the offset beside the limited edge with a label and the hover text', () => {
-        const { wrapper } = mountGantt(buffered);
-        const offset = barsOf(wrapper, 'C').querySelector('.offset-bar');
-        const bar = barsOf(wrapper, 'C').querySelector('.bar');
-        expect(offset.getEndX()).toBeCloseTo(bar.getX());
-        expect(offset.getHeight()).toBeLessThan(bar.getHeight());
-        expect(
-            barsOf(wrapper, 'C').querySelector('.offset-label').textContent,
-        ).toBe('1d');
-        expect(
-            barsOf(wrapper, 'C').querySelector('.offset-bars title')
-                .textContent,
-        ).toBe(
-            'Content starts at least 1d after end of Design. Drag its handle to change the offset.',
-        );
-    });
-
-    test('draws none for an entry without an offset', () => {
-        const { wrapper } = mountGantt(buffered);
-        expect(barsOf(wrapper, 'D').querySelector('.offset-bar')).toBe(null);
-    });
-});
-
 describe('option arrows', () => {
     const spec = {
         timeZone: 'UTC',
@@ -808,7 +762,7 @@ describe('option arrows', () => {
         ],
     };
     const arrows = (wrapper, selector = '') => [
-        ...wrapper.querySelectorAll(`.arrow path${selector}`),
+        ...wrapper.querySelectorAll(`.arrow path[data-from]${selector}`),
     ];
     const mount = (options) => mountGantt(spec, options);
 

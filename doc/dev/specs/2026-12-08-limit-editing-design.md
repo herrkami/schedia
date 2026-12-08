@@ -96,9 +96,10 @@ A  ██████┃                                                 A  █�
 
 ## Drawing
 
-- An offset is drawn as a section of its own arrow, labelled (`1d`), the same for outward and inward offsets; a zero offset is a plain arrow. The gap bars attached to edges (`gaps.js`, `--g-gap-opacity`) go. Exact look: mockups for the user before the render pass (left to the builder to propose).
+- An offset is drawn as a section of its own arrow, labelled (`1d`), the same for outward and inward offsets; a zero offset is a plain arrow. The gap bars attached to edges (`gaps.js`, `--g-gap-opacity`) go.
+- **Picked (user, 2026-12-08, mockup B with one change):** the arrow keeps its route (`edgePath` / `latestEdgePath`) and runs to the anchor's x, level with the limited bar's middle; from there the offset section runs at its real span to the bound, with a tick at the anchor, its label above, and an arrowhead at the bound; a dotted line runs on from the bound to the edge. An inward offset (`earliest … before`, `latest … after`) would run through the bar, so its arrow enters below the bar, label below. Several arrows into one edge spread evenly over the bar's height (inward ones stack in lanes below it), ordered so they do not cross. The offset handle sits on the arrowhead at the bound. Arrowhead tips stay 3px clear of what they point at. A dropped dependency is red and dashed.
 - Terminals: small marks at the arrow's ends and, on hover, at every bar edge; they lie above the arrow layer like handles today.
-- Slack lines start at the bar's edge (no gap bar to start from).
+- Slack lines start at the bar's edge (no gap bar to start from) and stay at the bar's bottom.
 - During a wiring drag: a rubber-band arrow from the grabbed terminal to the pointer; the target terminal highlights; the preview shows what the new dependency moves.
 
 ## Core edits (Planner)

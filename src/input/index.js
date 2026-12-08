@@ -1,4 +1,5 @@
 import Drag from './drag.js';
+import { bindLimitMode } from './limit_mode.js';
 import Pointer from './pointer.js';
 import { bindScroll } from './scroll.js';
 
@@ -12,4 +13,5 @@ export function bindInput(chart, emit) {
     drag.bind(chart.$svg);
     new Pointer(chart, drag, emit).bind(chart.$container);
     bindScroll(chart);
+    bindLimitMode(chart);
 }
