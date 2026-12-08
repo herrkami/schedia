@@ -96,7 +96,13 @@ export class Core {
                 return [id, { planned, scheduled, window, missedLatest }];
             }),
         );
-        const refusal = refusalOf(copy, clamped.edit, problems, this.#kept);
+        const refusal = refusalOf(
+            copy,
+            clamped.edit,
+            problems,
+            this.#kept,
+            this.#planner.effortFit,
+        );
         return { granted: true, edit: clamped.edit, entries, refusal };
     }
 

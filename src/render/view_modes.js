@@ -235,6 +235,7 @@ const DEFAULT_OPTIONS = {
     language: 'en',
     lines: 'both',
     move_writes: 'placement', // 'placement' | 'offset'
+    effort_fit: 'flag', // 'flag' | 'fit'
     padding: 18,
     popup: (ctx) => {
         const { entry } = ctx;

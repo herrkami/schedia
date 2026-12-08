@@ -55,6 +55,34 @@ describe('dragEdit by kind', () => {
     });
 });
 
+describe('dragEdit for time drags', () => {
+    const instant = at('2026-03-28T00:00Z');
+    const task = { id: 'A', kind: 'task' };
+
+    test('each time type writes its edge', () => {
+        for (const [type, edge] of [
+            ['time-start', 'start'],
+            ['time-end', 'end'],
+            ['time-both', 'both'],
+        ])
+            expect(dragEdit(type, task, instant)).toEqual({
+                type: 'time',
+                id: 'A',
+                edge,
+                instant,
+            });
+    });
+
+    test('a milestone writes its time from a whole drag only, a group never', () => {
+        const milestone = { id: 'M', kind: 'milestone' };
+        expect(dragEdit('time-both', milestone, instant)?.type).toBe('time');
+        expect(dragEdit('time-start', milestone, instant)).toBe(null);
+        expect(dragEdit('time-both', { id: 'G', kind: 'group' }, instant)).toBe(
+            null,
+        );
+    });
+});
+
 describe('isClick', () => {
     const point = (clientX, clientY) => ({ clientX, clientY });
 

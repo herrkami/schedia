@@ -667,6 +667,64 @@ describe('Core preview', () => {
         expect(core.state.entry('A').planned[0].end.latest).toEqual([]);
     });
 
+    test('a time step short of the dependency that sets the start is refused there', () => {
+        const { core } = setup([
+            A,
+            { id: 'B', start: { earliest: 'A.end' }, effort: '1d' },
+        ]);
+        const limit = core.state.entry('B').planned[0].start.earliest[0];
+        const time = (edge, iso) => ({
+            type: 'time',
+            id: 'B',
+            edge,
+            instant: at(iso),
+        });
+        expect(
+            core.preview(time('start', '2026-03-06T00:00Z')).refusal,
+        ).toBeNull();
+        expect(
+            core.preview(time('start', '2026-03-03T00:00Z')).refusal,
+        ).toEqual({
+            cause: { instant: at('2026-03-04T00:00Z'), limit },
+        });
+        expect(
+            core.preview(time('both', '2026-03-03T00:00Z')).refusal?.cause
+                .instant,
+        ).toEqual(at('2026-03-04T00:00Z'));
+    });
+
+    test('an end time leaves a forward bar in place under flag, not under fit', () => {
+        const { core } = setup([A]);
+        const later = {
+            type: 'time',
+            id: 'A',
+            edge: 'end',
+            instant: at('2026-03-09T00:00Z'),
+        };
+        const flagged = core.preview(later);
+        expect(flagged.refusal).toBeNull();
+        expect(flagged.entries.get('A').scheduled.at(-1).end).toEqual(
+            at('2026-03-04T00:00Z'),
+        );
+        core.setEffortFit('fit');
+        const fitted = core.preview(later);
+        expect(fitted.refusal).toBeNull();
+        expect(fitted.entries.get('A').scheduled.at(-1).end).toEqual(
+            at('2026-03-09T00:00Z'),
+        );
+    });
+
+    test('an end time before the scheduled end under flag is refused as late', () => {
+        const { core } = setup([A]);
+        const earlier = core.preview({
+            type: 'time',
+            id: 'A',
+            edge: 'end',
+            instant: at('2026-03-03T00:00Z'),
+        });
+        expect(earlier.refusal).not.toBeNull();
+    });
+
     test('previews an edit with its dependents and leaves the state', () => {
         const { core, events } = setup();
         const before = formatState(core.state);

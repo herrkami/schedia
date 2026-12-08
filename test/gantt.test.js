@@ -258,3 +258,24 @@ describe('parseEdit offset', () => {
         }
     });
 });
+
+describe('parseEdit time', () => {
+    test('a time string is parsed into the instant', () => {
+        const state = stateWith(A);
+        const { edit } = parseEdit(
+            { type: 'time', id: 'A', edge: 'start', instant: '2026-03-05' },
+            state,
+        );
+        expect(edit.instant).toBeInstanceOf(Temporal.Instant);
+    });
+
+    test('an unparseable instant is invalid-spec', () => {
+        const state = stateWith(A);
+        expect(
+            parseEdit(
+                { type: 'time', id: 'A', edge: 'start', instant: 'soon' },
+                state,
+            ).rejection.code,
+        ).toBe('invalid-spec');
+    });
+});

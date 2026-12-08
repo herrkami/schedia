@@ -40,14 +40,28 @@ const DRAGGED_EDGE = {
     'resize-left': 'start',
     'resize-right': 'end',
     progress: 'progress',
+    'time-start': 'start',
+    'time-end': 'end',
+    'time-both': 'start',
 };
+
+/** The drag types that write a time limit, and the edge each writes. */
+const TIME_EDGE = {
+    'time-start': 'start',
+    'time-end': 'end',
+    'time-both': 'both',
+};
+
+/** Whether a drag of `type` shifts the whole bar. */
+const shiftsWholeBar = (type) =>
+    type === 'move' || type === 'offset' || type === 'time-both';
 
 /** Presses on these only show their hover text. */
 export const HOVER_ONLY = '.slack, .offset-bar-group';
 
 /** The drag shifts that show the part a drag of `type` moves `px` away. */
 function edgeShifts(type, edge, px) {
-    if (type === 'move' || type === 'offset') return { start: px, end: px };
+    if (shiftsWholeBar(type)) return { start: px, end: px };
     return { [edge]: px };
 }
 
@@ -64,14 +78,14 @@ function percentPx(viewport, scheduled) {
 /** Groups follow their children; milestones have no duration or progress to drag. */
 export function canDrag(type, entry) {
     if (entry.kind === 'group') return false;
-    return entry.kind !== 'milestone' || type === 'move' || type === 'offset';
+    return entry.kind !== 'milestone' || shiftsWholeBar(type);
 }
 
 /**
  * The request for a drag to `position`, or null for a drag the entry does not
  * allow. `position` is the progress for `progress`, the offset of `dependencyKey`
  * (an `offset` edit without its offset) for `offset`, the snapped new end for
- * `resize-right` and the snapped new start otherwise.
+ * `resize-right` and `time-end`, and the snapped new start otherwise.
  */
 export function dragEdit(type, entry, position, dependencyKey) {
     if (!canDrag(type, entry)) return null;
@@ -79,6 +93,8 @@ export function dragEdit(type, entry, position, dependencyKey) {
     if (type === 'offset')
         return { type, ...dependencyKey, id, offset: position };
     if (type === 'progress') return { type, id, progress: position };
+    if (TIME_EDGE[type])
+        return { type: 'time', id, edge: TIME_EDGE[type], instant: position };
     if (type === 'move') return { type: 'move', id, from: position };
     if (type === 'resize-left') return { type: 'resize', id, from: position };
     return { type: 'resize', id, end: position };
@@ -86,7 +102,7 @@ export function dragEdit(type, entry, position, dependencyKey) {
 
 /** Where `edit` puts what a drag moves, comparable to the drag's start. */
 function editPosition(edit) {
-    return edit.progress ?? edit.from ?? edit.end;
+    return edit.progress ?? edit.from ?? edit.end ?? edit.instant;
 }
 
 /** Instants or progress values. */
@@ -222,13 +238,18 @@ function offsetDependencyKey(id, handle) {
     };
 }
 
-/** The drag type a press on `element` starts. */
-function dragType(element) {
+/**
+ * The drag type a press on `element` starts; with the limit modifier
+ * (`limit`, Shift) a bar handle writes a time limit instead.
+ */
+function dragType(element, limit) {
     if (element.classList.contains('offset')) return 'offset';
-    if (element.classList.contains('left')) return 'resize-left';
-    if (element.classList.contains('right')) return 'resize-right';
     if (element.classList.contains('progress')) return 'progress';
-    return 'move';
+    if (element.classList.contains('left'))
+        return limit ? 'time-start' : 'resize-left';
+    if (element.classList.contains('right'))
+        return limit ? 'time-end' : 'resize-right';
+    return limit ? 'time-both' : 'move';
 }
 
 /**
@@ -283,11 +304,11 @@ export default class Drag {
         const bar = id && bars.get(id);
         if (!bar) return;
 
-        const type = dragType(element);
-        if (type === 'move' && (options.readonly || options.readonly_dates))
-            return;
+        const type = dragType(element, e.shiftKey);
+        const writesDates = type === 'move' || type in TIME_EDGE;
+        if (writesDates && (options.readonly || options.readonly_dates)) return;
         if (!canDrag(type, bar.entry)) return;
-        if (type.startsWith('resize') || type === 'offset')
+        if (element.classList.contains('handle') && type !== 'progress')
             element.classList.add('visible');
 
         this.chart.hidePopup();
@@ -406,8 +427,8 @@ export default class Drag {
 
     /**
      * Shows the dragged part at the magnetic map of `x`, off where the
-     * snapped preview draws it; an offset drag's bar stays where the preview
-     * draws it while the offset does not set its edge.
+     * snapped preview draws it; an offset or time drag's bar stays where
+     * the preview draws it while the written limit does not set its edge.
      * @private
      */
     _showDragged(state) {
@@ -415,7 +436,8 @@ export default class Drag {
         const { x } = state;
         const rest = bars.restEdges(state.id);
         if (state.feel.snap !== 'magnetic' || !rest) return;
-        if (state.type === 'offset' && !edgeLanded(state)) {
+        const writesLimit = state.type === 'offset' || state.type in TIME_EDGE;
+        if (writesLimit && !edgeLanded(state)) {
             bars.setDragShift(state.id, {});
             return;
         }

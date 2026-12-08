@@ -9,6 +9,12 @@ import { Motion } from './motion.js';
  *
  * Draws and finds bars, and draws drag previews and cause links.
  */
+/** The time a one-edge `time` edit writes, drawn like a drag stop. */
+function writtenTime(edit) {
+    if (edit?.type !== 'time' || edit.edge === 'both') return null;
+    return { instant: edit.instant, limit: edit.instant, written: true };
+}
+
 export default class Bars {
     /**
      * @param {Chart} chart - The owning chart
@@ -198,7 +204,10 @@ export default class Bars {
             this._showBarPreview(id, entryValues, glide);
         }
         this._previewed = new Set(values.keys());
-        this._drawDragCause(cause, this.get(draggedId));
+        this._drawDragCause(
+            cause ?? writtenTime(preview?.edit),
+            this.get(draggedId),
+        );
     }
 
     /**
@@ -245,9 +254,10 @@ export default class Bars {
     }
 
     /**
-     * The line at the limit that stops the drag, in the dragged bar's row,
-     * labelled with the limit by entry names and linked to the anchored
-     * edge; none for a cause without its instant or limit.
+     * The line at the limit that stops the drag, or at the time a time drag
+     * writes, in the dragged bar's row, labelled with the limit by entry
+     * names and linked to the anchored edge; none for a cause without its
+     * instant or limit.
      * @private
      */
     _drawDragCause(cause, bar) {
@@ -261,18 +271,19 @@ export default class Bars {
         const y = bar.getY();
         const reach = this.chart.options.padding / 2;
         this._$dragCause = createSVG('g', { append_to: this._layer });
+        const written = cause.written ? ' written' : '';
         createSVG('line', {
             x1: x,
             x2: x,
             y1: y - reach,
             y2: y + bar.getHeight() + reach,
-            class: 'drag-limit',
+            class: `drag-limit${written}`,
             append_to: this._$dragCause,
         });
         createSVG('text', {
             x: x + LABEL_GAP,
             y: y - LABEL_GAP,
-            class: 'drag-limit-label',
+            class: `drag-limit-label${written}`,
             append_to: this._$dragCause,
         }).textContent = describeLimit(
             cause.limit,

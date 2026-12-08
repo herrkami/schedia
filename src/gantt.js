@@ -100,6 +100,12 @@ function parseEditValues(edit, timeZone) {
             return invalidSpec(`end: invalid value ${edit.end}`, ids);
         }
     }
+    if (edit?.instant !== undefined) {
+        parsed.instant = parseTime(edit.instant, timeZone);
+        if (!parsed.instant) {
+            return invalidSpec(`instant: invalid value ${edit.instant}`, ids);
+        }
+    }
     if (edit?.type === 'offset') {
         const failed = parseOffsetEdit(edit, parsed, ids);
         if (failed) return failed;
@@ -219,6 +225,7 @@ export default class Gantt {
         }
         this.options = { ...DEFAULT_OPTIONS, ...options };
         this.core.setMoveWrites(this.options.move_writes);
+        this.core.setEffortFit(this.options.effort_fit);
 
         this.config = { step: {} };
     }

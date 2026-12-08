@@ -1,6 +1,6 @@
 import { timeBetween } from './derived.js';
 import { scheduledInstant } from './limits.js';
-import { plannedSpan } from './scheduled.js';
+import { isScheduledForward, plannedSpan } from './scheduled.js';
 
 const causeOf = (instant, limit) => ({
     cause: { instant: instant ?? null, limit: limit ?? null },
@@ -111,6 +111,18 @@ function edgeRefusal(state, edit, entry) {
     return null;
 }
 
+/** The edges a `time` edit asks for, as a resize names them. */
+function askedByTime({ edge, instant }, entry, effortFit) {
+    const forward = isScheduledForward(entry);
+    if (entry.kind === 'milestone')
+        return forward ? { from: instant } : { end: instant };
+    const endLands = effortFit === 'fit' || !forward;
+    return {
+        from: edge === 'end' ? undefined : instant,
+        end: edge === 'end' && endLands ? instant : undefined,
+    };
+}
+
 /** The refusal of a rejected edit: the rejection's instant and limit if any. */
 export const rejectionRefusal = ({ rejection }) =>
     causeOf(rejection.instant, rejection.limit);
@@ -118,10 +130,12 @@ export const rejectionRefusal = ({ rejection }) =>
 /**
  * The refusal of a granted edit, previewed in `state` with `problems`: a new
  * `late` or `conflict` (not among `kept`, from `keptProblems`), else the
- * dragged edge landing elsewhere than asked; null for none.
+ * dragged edge landing elsewhere than asked; null for none. A `time` edit
+ * asks for the edges it writes, but not for the end of a task scheduled
+ * forward under `effortFit` `'flag'`, whose bar stays.
  * @returns {{ cause: { instant: Temporal.Instant | null, limit: object | null } } | null}
  */
-export function refusalOf(state, edit, problems, kept) {
+export function refusalOf(state, edit, problems, kept, effortFit = 'flag') {
     const entry = state.entry(edit.id);
     const added = problems.find(
         (problem) =>
@@ -132,6 +146,8 @@ export function refusalOf(state, edit, problems, kept) {
         const limit = newProblemLimit(added, entry);
         return causeOf(scheduledInstant(limit, state), limit);
     }
+    if (edit.type === 'time')
+        return edgeRefusal(state, askedByTime(edit, entry, effortFit), entry);
     if (edit.type !== 'move' && edit.type !== 'resize') return null;
     return edgeRefusal(state, edit, entry);
 }

@@ -145,7 +145,7 @@
                 {
                     id: 'slack',
                     title: 'Limits, slack and late',
-                    text: 'A limit is a time or a dependency on the edge of another entry, with an offset. An offset is drawn as a faint bar at the edge it limits (Review ends at least 1d before Delivery); drag its handle to change it. Slack is drawn as a dotted line on each side of a bar, the shade is the part after its latest end (late), and an entry without slack after is outlined as critical. Arrows run from the anchored edge to the limited edge; latest limits enter from the right.',
+                    text: 'A limit is a time or a dependency on the edge of another entry, with an offset. An offset is drawn as a faint bar at the edge it limits (Review ends at least 1d before Delivery); drag its handle to change it. Slack is drawn as a dotted line on each side of a bar, the shade is the part after its latest end (late), and an entry without slack after is outlined as critical. Arrows run from the anchored edge to the limited edge; latest limits enter from the right. Shift-drag a start or end handle to write a time limit there, or a whole bar or Delivery to write its times. With effort_fit checked, a time on one edge also fits the effort to the new span; unchecked, the effort stays and the difference shows as slack or late.',
                     stateSpec: {
                         entries: [
                             {
@@ -184,6 +184,7 @@
                         ],
                     },
                     options: {},
+                    switches: ['effort_fit'],
                 },
                 {
                     id: 'progress',
@@ -361,8 +362,15 @@
                         drag_snap: (on) => (on ? 'magnetic' : 'step'),
                         drag_rubber: Boolean,
                         glide: Boolean,
+                        effort_fit: (on) => (on ? 'fit' : 'flag'),
                     };
-                    for (const [name, toOption] of Object.entries(checks)) {
+                    const shown = Array.isArray(switches)
+                        ? switches
+                        : Object.keys(checks).filter(
+                              (name) => name !== 'effort_fit',
+                          );
+                    for (const name of shown) {
+                        const toOption = checks[name];
                         const label = document.createElement('label');
                         const box = document.createElement('input');
                         box.type = 'checkbox';
@@ -372,6 +380,7 @@
                             'step',
                             'entries',
                             'placement',
+                            'flag',
                         ].includes(value);
                         box.addEventListener('change', () =>
                             gantt.updateOptions({

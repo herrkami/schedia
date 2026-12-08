@@ -2,11 +2,12 @@
 // Looks at the demo in headless Vivaldi: screenshots of each chart, layout
 // checks, and optional drag probes. Needs the dev server (`pnpm host`).
 //
-//   node tools/look.mjs [--url URL] [--out DIR] [--chart ID]... [--drags] [--shots]
+//   node tools/look.mjs [--url URL] [--out DIR] [--chart ID]... [--drags] [--shots] [--shift]
 //
 // --drags   drags every handle and bar body both ways and reports elements
 //           that move against the pointer or far faster than it
 // --shots   with --drags, saves a screenshot in the middle of every drag
+// --shift   with --drags, holds Shift (the limit modifier) during every drag
 //
 // Exits 1 when a check fails.
 import { spawn } from 'node:child_process';
@@ -30,6 +31,7 @@ const out = option('--out', join(tmpdir(), 'gantt-look'));
 const charts = args.flatMap((a, i) => (args[i - 1] === '--chart' ? [a] : []));
 const probeDrags = args.includes('--drags');
 const dragShots = args.includes('--shots');
+const shiftDrags = args.includes('--shift');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Runs in the page: layout problems a person would see, as strings.
@@ -327,6 +329,7 @@ async function main() {
             button: 'left',
             buttons: type === 'mouseReleased' ? 0 : 1,
             clickCount: 1,
+            modifiers: shiftDrags ? 8 : 0,
         });
 
     const failures = [];

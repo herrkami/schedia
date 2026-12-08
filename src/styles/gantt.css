@@ -481,6 +481,14 @@
         pointer-events: none;
     }
 
+    & .drag-limit.written {
+        stroke: var(--g-arrow-color);
+    }
+
+    & .drag-limit-label.written {
+        fill: var(--g-arrow-color);
+    }
+
     & .cause-link {
         stroke: var(--g-cause-color);
         stroke-width: 1.5;

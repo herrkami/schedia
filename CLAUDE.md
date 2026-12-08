@@ -13,7 +13,7 @@ tempogatchi: a Gantt chart library built on Temporal, forked from Frappe Gantt. 
 - `pnpm dev`: rebuild `dist/` on change. The demo (`index.html`) imports `src/` directly but loads CSS from `dist/`, so style changes need this or `pnpm build`.
 - `pnpm build`: production build to `dist/`
 - `pnpm test`: Vitest unit tests in `test/` without the slow fuzz tests (`pnpm vitest` to watch); `pnpm test:slow` runs those (`*.slow.test.js`); `pnpm test:all` runs both.
-- `pnpm look [--drags] [--shots] [--chart ID] [--out DIR]`: screenshots of each demo chart in headless Vivaldi, layout checks (overlapping handles, arrows through bars, detached gap bars, console errors) and, with `--drags`, drag probes (elements moving against the pointer). Needs `pnpm host`. A full `--drags` run takes minutes: pass `--chart ID` for the charts you changed.
+- `pnpm look [--drags] [--shots] [--shift] [--chart ID] [--out DIR]`: screenshots of each demo chart in headless Vivaldi, layout checks (overlapping handles, arrows through bars, detached offset bars, console errors) and, with `--drags`, drag probes (elements moving against the pointer; `--shift` holds the limit modifier). Needs `pnpm host`. A full `--drags` run takes minutes: pass `--chart ID` for the charts you changed.
 - `pnpm lint`, `pnpm prettier`, `pnpm prettier-check`; CI runs these, the tests and the build
 
 ## Testing
