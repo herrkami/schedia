@@ -1,0 +1,131 @@
+# Editing limits in the chart: design
+
+Project 3 of the range model (decisions.md, "Roadmap: entries, time sets and contexts", step 8). Supersedes the gap handles and `move_writes: 'gap'` of [archive/specs/2026-12-06-editing-and-visuals-design.md](../archive/specs/2026-12-06-editing-and-visuals-design.md).
+
+## Intent
+
+Today a drag can change effort, placement, progress and gaps, but not what the user planned: the times in an edge's limits and the dependencies between entries. Planning a project in the chart needs both: move a milestone's date, set a task's start date, say "B follows A", rewire or delete that dependency, and give it an offset.
+
+Goals: every limit of the first start and the last end of an entry can be written, added, rewired and deleted with the pointer; each gesture has one effect; the drawing says what is stored. Non-goals: reordering by dragging into another row and a `dropped` status (project 4); inner PlannedSlot edges; limits on groups by drag (groups change only through arrows); undo. Anti-goals: a gesture that silently writes something else than its handle suggests; a drop that moves bars the preview did not show.
+
+## Approaches
+
+- **A. Layer by layer.** First all core edits, test-first; then render and input in one pass. Needs no eyes on the demo until the end; picked first while the user was away, then dropped.
+- **B. One gesture at a time, end to end (picked, user, 2026-12-08).** Each step brings its core edit (test-first) and its UI; the user checks the demo after each, and lessons (feel, the look of terminals and offsets) flow into the later steps. Cost: more switching between layers, core edits possibly reworked. Order:
+    1. Renames: gap → offset, shown offset → drag shift.
+    2. Mod-drag on a bar handle writes a time limit; `effort_fit`.
+    3. Offsets drawn on their arrows; mod-drag on an arrow terminal changes the offset (side flip past zero); gap handles and `move_writes` removed.
+    4. Plain drag on an arrow terminal creates, rewires and deletes dependencies.
+    5. The `conflicts` option.
+
+## Terms
+
+- **offset** (renamed from gap): a non-negative exact duration of a dependency, in calendar time or in a named TimeSet; `after` / `before` says which way it lies. It belongs to the dependency, i.e. to its arrow, not to the entry. Signed offsets stay rejected (decisions.md, "Gaps instead of offsets"); only the name changes.
+- **drag shift** (renamed from shown offset): the px a bar's drawn edges are shifted from their rest edges during a drag, settle or glide.
+- **limit modifier**: the key that turns a bar-handle drag into a limit edit (Shift, my call; Alt moves windows on some Linux desktops, Ctrl-click is a context menu on macOS).
+- **dependency** (renamed from anchor): a limit relative to another entry's edge, `{ after | before: '<id>.start|end', offset? }`, drawn as one arrow. **anchor** now means only the point: the edge a dependency hangs from (the anchored edge, `ref`). Why: "anchor" had drifted from the point to the connection and meant both. "Dependency" is the common name in Gantt charts and also reads right for `latest … before` ("A's end depends on B's start"); "relation" was rejected because it reads as a related topic (user, 2026-12-08).
+- **terminal**: the end of an arrow at an entry's edge, where the arrow can be grabbed. **tail** = the anchor (`ref`), **head** = the limited edge (the entry holding the dependency).
+
+## Gestures
+
+| Handle                             | Plain drag                                 | With the limit modifier          |
+| ---------------------------------- | ------------------------------------------ | -------------------------------- |
+| Bar handle (start, end, whole bar) | as today: placement, effort                | writes a time limit              |
+| Arrow terminal                     | rewires, deletes or creates the dependency | changes that dependency's offset |
+| Progress handle                    | as today                                   | as without                       |
+
+Gap handles and `move_writes` (option, Planner mode, `Core#setMoveWrites`) are removed.
+
+### Mod-drag on a bar handle: write a time limit
+
+Writes the time limit that sets the dragged edge (its cause, `allowedEdgesOf`), or adds one when a dependency or nothing sets it. Never touches dependencies or offsets. Whether it also changes the effort is the per-chart option `effort_fit` (see Options).
+
+- Start handle: the time in `start.earliest`. End handle: the time in `end.latest`. Milestone: its one time, in the list that holds it (Delivery in the demo has `end.latest`).
+- Which time (my call): the time that sets the edge is replaced. When a dependency sets it, a time is added. Other times in the list stay; dragged short of one of them, the drag stops there like at a dependency. An `at` lock stays `at` (both lists change together), for tasks as for milestones.
+- Whole bar: writes both times (start and end), keeping the effort (user, 2026-12-08).
+- A task may then hold a start time and an end time whose span differs from its effort. Under `effort_fit: 'flag'` the effort stays: a span too short shows as `late` (the end time gives way, as today), a span too long as slack after; while dragging the end handle the bar stays and the limit line and slack line follow the pointer. Under `'fit'` the same edit also sets the effort to the span in available time (the bar follows the handle, like a resize). This also covers an entry scheduled from its end: writing its start time no longer turns its end time into a mere deadline without showing it.
+- The edge lands at the pointer: the placement on that side is cleared (my call; otherwise the bar lands a placement away from where it was dropped).
+- Edge set by a dependency: dragged past the dependency, the new time sets the edge (`earliest: [after A.end, day 7]`); dragged short of it, the drag stops where the dependency holds and the cause line names it (as all drag stops, decisions.md "Drag stops come from the Scheduler").
+
+```
+B.start earliest: after A.end
+A  ██████┃
+         └──▶┃██████ B
+mod-drag ┃ later    → earliest: [after A.end, day 7]   the time sets the edge
+mod-drag ┃ earlier  → stops where the dependency holds
+```
+
+### Plain drag on an arrow terminal: wire
+
+- **Create**: drag from an edge terminal (shown on hover at each bar's start and end, a milestone's one) to another entry's edge terminal. The drag starts at the edge that decides and drops on the edge that follows. The type comes from the pair of edges:
+    - end → start: `earliest … after` ("B follows A")
+    - start → end: `latest … before` ("A ends before B starts")
+    - start → start, end → end: by position at the drop, a later target gives `earliest … after`, an earlier one `latest … before`
+    - Offset 0. Nothing else is written; what moves is the Scheduler's business (see Options, `conflicts`).
+- **Rewire**: drag an arrow's tail or head terminal onto another edge. The type (list and side) is derived again from the new pair; the offset and its TimeSet stay.
+- **Delete**: drop a terminal on empty space.
+- Self-dependencies and dependencies that would close an `earliest` cycle are refused (the existing `cycle` problem).
+
+```
+create   A ██████┃●───────▶●┃██████ B        drag from A.end, drop on B.start
+                                            B.start earliest: after A.end
+```
+
+### Mod-drag on an arrow terminal: offset
+
+Changes the offset of exactly that dependency; other dependencies on the edge stay. Past zero the side flips (`after` ↔ `before`) and the offset grows the other way, so "B starts 2d before A ends" is reachable. The stored offset stays ≥ 0.
+
+```
+B.start earliest: 1d after A.end      → drag past zero →   B.start earliest: 2d before A.end
+A  ██████┃                                                 A  ██████████████┃
+         ├─1d─▶┃████ B                                                ┃████ B
+                                                                     ◀─2d─┤
+```
+
+## Drawing
+
+- An offset is drawn as a section of its own arrow, labelled (`1d`), the same for outward and inward offsets; a zero offset is a plain arrow. The gap bars attached to edges (`gaps.js`, `--g-gap-opacity`) go. Exact look: mockups for the user before the render pass (left to the builder to propose).
+- Terminals: small marks at the arrow's ends and, on hover, at every bar edge; they lie above the arrow layer like handles today.
+- Slack lines start at the bar's edge (no gap bar to start from).
+- During a wiring drag: a rubber-band arrow from the grabbed terminal to the pointer; the target terminal highlights; the preview shows what the new dependency moves.
+
+## Core edits (Planner)
+
+Replace the `gap` edit; all keep the placement unless said otherwise, and step through `Core#preview` like moves.
+
+- `time { id, edge, instant }`: writes the time limit that sets `edge` (or adds one, see above) and clears the placement on that side; `edge: 'both'` with `instant` the new start writes both times and keeps the effort. Under `effort_fit: 'fit'` (a Planner mode, like `move_writes` was; the Scheduler never writes `planned`) a single-edge `time` also sets the effort to the span between the two times in available time, checked against the minimum length like a resize.
+- `depend { id, edge, ref: { id, edge } }`: adds a dependency with offset 0 to the first start / last end of `id`; list and side come from `dependencyTypeFor(tail, head)` (the rules under "Plain drag on an arrow terminal"). `cycle` and `unknown-ref` as for `add`.
+- `undepend { id, edge, list, key }` and `rewire { id, edge, list, key, to: { head: { id, edge }, tail: { id, edge } } }`: remove or retarget one dependency. `rewire` is atomically `undepend` + `depend`; list and side are derived again from the new edge pair (they may flip from `earliest` to `latest`), the offset and its TimeSet stay (my call). The rubber-band arrow shows the derived type before the drop. `key` identifies a dependency within a list by `ref`, edge **and side** (today's `gap` edit cannot tell an `after` and a `before` to the same edge apart; with side flips it must).
+- `offset { id, edge, list, key, offset }`: `offset` is signed here only as edit input; a negative value flips the side and stores its absolute value. `offsetAt(key, instant)` replaces `gapAt` and returns the signed value instead of refusing below zero.
+
+## Options
+
+Two per-chart facade options (user, 2026-12-08), each defaulting to the first value:
+
+- `effort_fit: 'flag' | 'fit'` (Planner): what a time edit does to the effort when a task holds a start and an end time (see "Mod-drag on a bar handle").
+- `conflicts: 'resolve' | 'flag'` (Scheduler): what gives way when limits leave a window empty. A global switch with no memory of which limits were edited (my call; per-limit flags would change the spec format). Resolves the open issue "configurable conflict policies" (doc/dev/issues.md).
+    - `resolve`: policy A as today: `earliest` limits win and move the entry, contradicting `latest` dependencies give way and the holder is `late`.
+    - `flag`: an entry's own times win; a dependency that contradicts them gives way, is drawn red and reported. An edge with no own time still follows its dependencies, so a bar without an own time moves in either mode. Drags stop at a new flag as at a new `late`.
+
+```
+B.start at: day 2, new arrow A.end → B.start (A ends day 5)
+resolve:  B moves to day 5, late against its at
+flag:     B stays at day 2, the arrow is red: "starts 3d before A ends"
+```
+
+Feasibility (guess, checked while planning): conflicts already drop the contradicting `latest` dependencies and rerun the pass (`windows.js`); `flag` drops the contradicting dependencies instead.
+
+## Renames (first, mechanical)
+
+- gap → offset everywhere: spec field (`{ after: 'A.end', offset: '1d' }`, `offset: { duration, in }`; the string form `'1d after A.end'` is unchanged), the `gap` edit, `gapAt`, `non-exact-gap` → `non-exact-offset`, `shiftByGap`, gap bars and handles (removed later anyway), Terms in architecture.md, decisions.md headings stay as history but new text uses offset. No alias (backward compatibility not required).
+- shown offset → drag shift: `showOffset` → `showDragShift`, `shownOffset` → `dragShift`, `clearOffset` → `clearDragShift`, `Bars#setDragOffset` → `setDragShift`, `offsetsTo` → `dragShiftsTo`, motion keys; architecture.md "Motion and shown offsets".
+- `doc/dev/data_model.json` and the demo specs follow.
+
+## Tests
+
+- Core, test-first: each edit (grant, each rejection, side flip at zero, key with side, rewire to another head, cycle refusal, placement cleared by `time`), both values of `conflicts` and of `effort_fit`, the renamed spec field round-tripping.
+- Render and input: `pnpm look --drags` on the changed charts and the user's check of the demo; regression tests later, on request.
+
+## Left to the builder
+
+The terminal and offset look (proposed as mockups), hover hit areas, terminal spacing when several arrows meet one edge, the exact problem codes and messages of the new edits, plan order within the two layers.
