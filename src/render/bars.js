@@ -70,9 +70,9 @@ export default class Bars {
         }
     }
 
-    /** Shows the bar of `id` at `offsets` from its rest edges, as in `Bar#showOffset`. */
-    setDragOffset(id, offsets) {
-        this.motion.set(id, offsets);
+    /** Shows the bar of `id` at `shifts` from its rest edges, as in `Bar#showDragShift`. */
+    setDragShift(id, shifts) {
+        this.motion.set(id, shifts);
     }
 
     /** The start and end edges and the progress end of the bar of `id` at rest, as in `Bar#restEdges`. */
@@ -93,7 +93,7 @@ export default class Bars {
     /** Stops the motion of the bar of `id` and holds it where it is shown. */
     hold(id) {
         const bar = this.get(id);
-        if (bar) this.motion.set(id, bar.shownOffset);
+        if (bar) this.motion.set(id, bar.dragShift);
     }
 
     /** Stops the motion of the bar of `id` and draws it at rest. */
@@ -105,7 +105,7 @@ export default class Bars {
     settle(id, shown) {
         const bar = this.get(id);
         if (!bar) return;
-        this.motion.set(id, bar.offsetsTo(shown));
+        this.motion.set(id, bar.dragShiftsTo(shown));
         this.motion.release(id);
     }
 

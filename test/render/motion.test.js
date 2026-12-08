@@ -7,12 +7,12 @@ import {
 
 describe('springStep', () => {
     test('settles within 30 frames with a slight overshoot', () => {
-        let state = { offset: 100, velocity: 0 };
-        let min = state.offset;
+        let state = { shift: 100, velocity: 0 };
+        let min = state.shift;
         let steps = 0;
         while (!springSettled(state) && steps < 30) {
             state = springStep(state, 16);
-            min = Math.min(min, state.offset);
+            min = Math.min(min, state.shift);
             steps++;
         }
         expect(springSettled(state)).toBe(true);
@@ -21,16 +21,16 @@ describe('springStep', () => {
     });
 
     test.each([1000, 32])('%i ms frames stay bounded and settle', (frameMs) => {
-        let state = { offset: 100, velocity: 0 };
+        let state = { shift: 100, velocity: 0 };
         for (let i = 0; i < 100; i++) {
             state = springStep(state, frameMs);
-            expect(Math.abs(state.offset)).toBeLessThanOrEqual(100);
+            expect(Math.abs(state.shift)).toBeLessThanOrEqual(100);
         }
         expect(springSettled(state)).toBe(true);
     });
 
     test('a state at rest at zero is settled and stays', () => {
-        const rest = { offset: 0, velocity: 0 };
+        const rest = { shift: 0, velocity: 0 };
         expect(springSettled(rest)).toBe(true);
         expect(springStep(rest, 16)).toEqual(rest);
     });

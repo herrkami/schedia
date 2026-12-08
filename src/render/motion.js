@@ -3,25 +3,25 @@ const SPRING_STIFFNESS = 0.0018; // per ms²
 const SPRING_DAMPING = 0.0509; // per ms
 const SUBSTEP_MS = 16; // the explicit step diverges beyond ~24 ms
 const MAX_FRAME_MS = 100; // a stalled tab does not spin
-const SETTLED_OFFSET_PX = 0.5;
+const SETTLED_SHIFT_PX = 0.5;
 const SETTLED_VELOCITY_PX_MS = 0.05;
 
-/** Advances `state` toward offset 0 by `frameMs`, in semi-implicit Euler substeps. */
+/** Advances `state` toward shift 0 by `frameMs`, in semi-implicit Euler substeps. */
 export function springStep(state, frameMs) {
-    let { offset, velocity } = state;
+    let { shift, velocity } = state;
     for (let left = Math.min(frameMs, MAX_FRAME_MS); left > 0;) {
         const dtMs = Math.min(left, SUBSTEP_MS);
         velocity +=
-            (-SPRING_STIFFNESS * offset - SPRING_DAMPING * velocity) * dtMs;
-        offset += velocity * dtMs;
+            (-SPRING_STIFFNESS * shift - SPRING_DAMPING * velocity) * dtMs;
+        shift += velocity * dtMs;
         left -= dtMs;
     }
-    return { offset, velocity };
+    return { shift, velocity };
 }
 
-export function springSettled({ offset, velocity }) {
+export function springSettled({ shift, velocity }) {
     return (
-        Math.abs(offset) < SETTLED_OFFSET_PX &&
+        Math.abs(shift) < SETTLED_SHIFT_PX &&
         Math.abs(velocity) < SETTLED_VELOCITY_PX_MS
     );
 }
@@ -37,12 +37,12 @@ export function dragFeel(options, reducedMotion) {
 }
 
 const FIRST_FRAME_MS = 16;
-const OFFSET_KEYS = ['start', 'end', 'progress'];
+const SHIFT_KEYS = ['start', 'end', 'progress'];
 
 /**
- * Draws bars at offsets from their rest edges: held while dragged, sprung back
+ * Draws bars at shifts from their rest edges: held while dragged, sprung back
  * to zero on release or glide. Its animation frame loop runs only while
- * some offset springs.
+ * some shift springs.
  */
 export class Motion {
     constructor(chart) {
@@ -56,9 +56,9 @@ export class Motion {
         return this._frame !== null;
     }
 
-    /** Shows `offsets` at once; they stay until the next call. */
-    set(id, offsets) {
-        this._begin(id, offsets, false);
+    /** Shows `shifts` at once; they stay until the next call. */
+    set(id, shifts) {
+        this._begin(id, shifts, false);
     }
 
     /** Shows `from` and springs it to zero. */
@@ -75,29 +75,29 @@ export class Motion {
     }
 
     /**
-     * Drops all offsets and the loop without drawing.
-     * @returns {string[]} the ids whose bars still show an offset
+     * Drops all shifts and the loop without drawing.
+     * @returns {string[]} the ids whose bars still show a shift
      */
     cancel() {
         const ids = [...this._moving.keys()];
         for (const id of ids) {
-            this.chart.bars.get(id)?.clearOffset();
+            this.chart.bars.get(id)?.clearDragShift();
         }
         this._moving.clear();
         this._stopLoop();
         return ids;
     }
 
-    _begin(id, offsets, springing) {
+    _begin(id, shifts, springing) {
         const springs = Object.fromEntries(
-            OFFSET_KEYS.map((name) => [
+            SHIFT_KEYS.map((name) => [
                 name,
-                { offset: offsets[name] ?? 0, velocity: 0 },
+                { shift: shifts[name] ?? 0, velocity: 0 },
             ]),
         );
         this._moving.set(id, { springs, springing });
         this._draw(id);
-        if (OFFSET_KEYS.every((name) => springs[name].offset === 0))
+        if (SHIFT_KEYS.every((name) => springs[name].shift === 0))
             this._moving.delete(id);
         if (springing && this._moving.has(id)) this._startLoop();
     }
@@ -109,10 +109,10 @@ export class Motion {
             this._moving.delete(id);
             return;
         }
-        const offsets = Object.fromEntries(
-            OFFSET_KEYS.map((name) => [name, moving.springs[name].offset]),
+        const shifts = Object.fromEntries(
+            SHIFT_KEYS.map((name) => [name, moving.springs[name].shift]),
         );
-        bar.showOffset(offsets);
+        bar.showDragShift(shifts);
     }
 
     _startLoop() {
@@ -134,14 +134,14 @@ export class Motion {
         for (const [id, moving] of [...this._moving]) {
             if (!moving.springing) continue;
             let settled = true;
-            for (const name of OFFSET_KEYS) {
+            for (const name of SHIFT_KEYS) {
                 const next = springStep(moving.springs[name], frameMs);
                 moving.springs[name] = next;
                 settled &&= springSettled(next);
             }
             if (settled) {
-                for (const name of OFFSET_KEYS)
-                    moving.springs[name] = { offset: 0, velocity: 0 };
+                for (const name of SHIFT_KEYS)
+                    moving.springs[name] = { shift: 0, velocity: 0 };
                 this._draw(id);
                 this._moving.delete(id);
             } else this._draw(id);

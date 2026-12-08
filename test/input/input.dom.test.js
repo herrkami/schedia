@@ -250,7 +250,7 @@ describe('drag feel', () => {
             moveTo(250);
             runFrames(3);
             expect(scrolled()).toBe(scrollAtLeaving);
-            const redraws = vi.spyOn(gantt.chart.bars, 'setDragOffset');
+            const redraws = vi.spyOn(gantt.chart.bars, 'setDragShift');
             runFrames(3);
             expect(redraws).not.toHaveBeenCalled();
         });
@@ -263,7 +263,7 @@ describe('drag feel', () => {
             moveTo(495);
             runFrames(5);
             expect(scrolled()).toBe(25);
-            const redraws = vi.spyOn(gantt.chart.bars, 'setDragOffset');
+            const redraws = vi.spyOn(gantt.chart.bars, 'setDragShift');
             runFrames(5);
             expect(redraws).not.toHaveBeenCalled();
         });

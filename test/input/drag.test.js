@@ -3,7 +3,7 @@ import {
     aim,
     dragEdit,
     dragSteps,
-    dragOffsetPx,
+    dragShiftPx,
     isClick,
     stepToward,
 } from '../../src/input/drag.js';
@@ -90,22 +90,22 @@ describe('dragEdit for progress', () => {
     });
 });
 
-describe('dragOffsetPx', () => {
+describe('dragShiftPx', () => {
     test('is the distance from the drawn x while not clamped', () => {
         expect(
-            dragOffsetPx({ x: 130, drawnX: 100, clamped: false, rubber: true }),
+            dragShiftPx({ x: 130, drawnX: 100, clamped: false, rubber: true }),
         ).toBe(30);
     });
 
     test('is damped while clamped, with the rubber band', () => {
         expect(
-            dragOffsetPx({ x: 10, drawnX: 100, clamped: true, rubber: true }),
+            dragShiftPx({ x: 10, drawnX: 100, clamped: true, rubber: true }),
         ).toBe(rubberBand(-90));
     });
 
     test('is 0 while clamped, without the rubber band', () => {
         expect(
-            dragOffsetPx({ x: 10, drawnX: 100, clamped: true, rubber: false }),
+            dragShiftPx({ x: 10, drawnX: 100, clamped: true, rubber: false }),
         ).toBe(0);
     });
 });

@@ -28,10 +28,10 @@ export function isClick(press, release) {
  * for the pointer-driven `x`; while the preview is clamped, damped by the
  * rubber band or held.
  */
-export function dragOffsetPx({ x, drawnX, clamped, rubber }) {
-    const offset = x - drawnX;
-    if (!clamped) return offset;
-    return rubber ? rubberBand(offset) : 0;
+export function dragShiftPx({ x, drawnX, clamped, rubber }) {
+    const shift = x - drawnX;
+    if (!clamped) return shift;
+    return rubber ? rubberBand(shift) : 0;
 }
 
 /** What a drag of each type moves, as `Bars#restEdges` names it: the start or end edge, or the progress end. */
@@ -45,8 +45,8 @@ const DRAGGED_EDGE = {
 /** Presses on these only show their hover text. */
 export const HOVER_ONLY = '.slack, .offset-bar-group';
 
-/** The offsets that show the part a drag of `type` moves `px` away. */
-function edgeOffsets(type, edge, px) {
+/** The drag shifts that show the part a drag of `type` moves `px` away. */
+function edgeShifts(type, edge, px) {
     if (type === 'move' || type === 'offset') return { start: px, end: px };
     return { [edge]: px };
 }
@@ -416,19 +416,19 @@ export default class Drag {
         const rest = bars.restEdges(state.id);
         if (state.feel.snap !== 'magnetic' || !rest) return;
         if (state.type === 'offset' && !edgeLanded(state)) {
-            bars.setDragOffset(state.id, {});
+            bars.setDragShift(state.id, {});
             return;
         }
         // The progress end stops at the bar's edges, short of the pointer.
         const pastBarEnds =
             state.type === 'progress' && (x < rest.start || x > rest.end);
-        const px = dragOffsetPx({
+        const px = dragShiftPx({
             x: pastBarEnds ? x : this._magneticX(state, x),
             drawnX: rest[state.edge],
             clamped: Boolean(state.refusal) || pastBarEnds,
             rubber: state.feel.rubber,
         });
-        bars.setDragOffset(state.id, edgeOffsets(state.type, state.edge, px));
+        bars.setDragShift(state.id, edgeShifts(state.type, state.edge, px));
     }
 
     /**

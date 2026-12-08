@@ -98,7 +98,7 @@ export default class Bar {
         this.entry = entry;
         this.row = row;
         this.arrows = [];
-        this.shownOffset = { start: 0, end: 0, progress: 0 };
+        this.dragShift = { start: 0, end: 0, progress: 0 };
         // While a preview is shown: slack is the State's, so it is not drawn.
         this.slackHidden = false;
 
@@ -347,7 +347,7 @@ export default class Bar {
     /**
      * Draws each offset of the entry as a faint bar beside the edge it limits,
      * outside the bar's shape, in a group per bar that follows that edge's
-     * shown offset, with a `.handle.offset` at its middle; a zero offset draws no
+     * drag shift, with a `.handle.offset` at its middle; a zero offset draws no
      * bar, only its handle outside the edge.
      */
     drawOffsetBars() {
@@ -476,10 +476,10 @@ export default class Bar {
         };
     }
 
-    /** Moves each offset bar and its handle with the shown offset of the edge it limits. */
+    /** Moves each offset bar and its handle with the drag shift of the edge it limits. */
     updateOffsetBars() {
         for (const { side, group, handle } of this.offsetBarGroups ?? []) {
-            const transform = `translate(${this.shownOffset[side]} 0)`;
+            const transform = `translate(${this.dragShift[side]} 0)`;
             group?.setAttribute('transform', transform);
             handle?.setAttribute('transform', transform);
         }
@@ -516,7 +516,7 @@ export default class Bar {
         this.drawOverdueEffort();
     }
 
-    /** Draws a group per slack line, following the shown offset of its side. */
+    /** Draws a group per slack line, following the drag shift of its side. */
     drawSlack(slack) {
         const { state } = this.chart.core;
         const toX = (instant) => this.chart.viewport.dateToX(instant);
@@ -578,12 +578,12 @@ export default class Bar {
         }
     }
 
-    /** Moves each slack line with the shown offset of its side. */
+    /** Moves each slack line with the drag shift of its side. */
     updateSlack() {
         for (const { side, group } of this.slackGroups ?? []) {
             group.setAttribute(
                 'transform',
-                `translate(${this.shownOffset[side]} 0)`,
+                `translate(${this.dragShift[side]} 0)`,
             );
         }
     }
@@ -677,7 +677,7 @@ export default class Bar {
     /** The shade's span: shown progress end to now, within the shown bar. */
     overdueSpan() {
         const { viewport, core } = this.chart;
-        const { start, progress } = this.shownOffset;
+        const { start, progress } = this.dragShift;
         const done = progressEnd(this.entry.scheduled, this.entry.progress);
         const x = viewport.dateToX(done) + start + progress;
         const endX = Math.min(
@@ -690,7 +690,7 @@ export default class Bar {
     /** The overdue effort of the shown bar, which may run ahead of the entry. */
     shownOverdueEffort() {
         const { viewport, core } = this.chart;
-        const { start, progress } = this.shownOffset;
+        const { start, progress } = this.dragShift;
         const shownNow = viewport.xToDate(
             viewport.dateToX(core.now()) - start - progress,
         );
@@ -935,8 +935,8 @@ export default class Bar {
      * also follows `start`, so a move is `start = end`. `{}` returns to
      * rest. The rest edges stay the entry's.
      */
-    showOffset({ start = 0, end = 0, progress = 0 }) {
-        this.shownOffset = { start, end, progress };
+    showDragShift({ start = 0, end = 0, progress = 0 }) {
+        this.dragShift = { start, end, progress };
         this.drawShown();
     }
 
@@ -953,7 +953,7 @@ export default class Bar {
     /** The x of the start edge, end edge and progress end as shown. */
     shownEdges() {
         const rest = this.restEdges();
-        const { start, end, progress } = this.shownOffset;
+        const { start, end, progress } = this.dragShift;
         return {
             start: rest.start + start,
             end: rest.end + end,
@@ -961,8 +961,8 @@ export default class Bar {
         };
     }
 
-    /** The offsets that show the bar at `shown` edges, as `restEdges` gives them. */
-    offsetsTo(shown) {
+    /** The drag shifts that show the bar at `shown` edges, as `restEdges` gives them. */
+    dragShiftsTo(shown) {
         const rest = this.restEdges();
         const start = shown.start - rest.start;
         return {
@@ -972,13 +972,13 @@ export default class Bar {
         };
     }
 
-    /** Forgets the shown offset without drawing; the next draw is at rest. */
-    clearOffset() {
-        this.shownOffset = { start: 0, end: 0, progress: 0 };
+    /** Forgets the drag shift without drawing; the next draw is at rest. */
+    clearDragShift() {
+        this.dragShift = { start: 0, end: 0, progress: 0 };
     }
 
     drawShown() {
-        const { start, end } = this.shownOffset;
+        const { start, end } = this.dragShift;
         this.updateBarPosition({
             x: this.getX() + start,
             width: this.getWidth() + end - start,
@@ -1026,7 +1026,7 @@ export default class Bar {
         if (!this.$bar_progress || this.chart.options.readonly) return;
 
         this.$bar_progress.setAttribute('x', this.$bar.getX());
-        const { progress } = this.shownOffset;
+        const { progress } = this.dragShift;
         this.$bar_progress.setAttribute(
             'width',
             Math.max(0, this.getProgressWidth() + progress),
@@ -1208,7 +1208,7 @@ export default class Bar {
         if (offset)
             x =
                 (edge === 'start' ? offset.x1 : offset.x2) +
-                this.shownOffset[edge];
+                this.dragShift[edge];
         else {
             const span = plannedSpan(entry, entry.planned[planned].id);
             if (!span) return null;
@@ -1218,7 +1218,7 @@ export default class Bar {
                 ? shown.start +
                   ((atRest - rest.start) * (shown.end - shown.start)) /
                       restWidth
-                : atRest + this.shownOffset.start;
+                : atRest + this.dragShift.start;
         }
         const box = this.shape();
         if (entry.kind === 'milestone')

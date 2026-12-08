@@ -67,7 +67,7 @@ test('a render during a glide drops the motion and draws at rest', () => {
 test('a refresh during motion returns every shifted bar to rest', () => {
     const { gantt, bars, bar } = setup();
     const x = bar('B').getX();
-    bars.setDragOffset('B', { start: 30, end: 30 });
+    bars.setDragShift('B', { start: 30, end: 30 });
     gantt.chart.refresh(['A']);
     expect(bars.motion.running).toBe(false);
     expect(bar('B').getX()).toBe(x);
