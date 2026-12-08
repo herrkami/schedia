@@ -45,6 +45,7 @@ After phase 2, plain and mod-drag on the same bar handle read as two ways to res
 - Without slack: at the bar's edge; dragging outward pulls a slack line out of it.
 - Slack lines keep showing the entry's actual slack, not the slack its own times would leave. Where a dependency or a neighbour sets the bound rather than an own time, the dependency handles of this phase should show the difference; revisit at the checkpoint.
 - Input tracks the modifier while hovering (today it is read at the press).
+- Build it as an input mode (user, my call to follow): holding the modifier switches input into a limit mode, which also does the tracking above and keeps the limit gestures apart from the plain ones.
 - Idea for later (user): holding the modifier switches the whole chart to a limit view that shows what it edits and hides the plain-drag handles.
 
 ### Mod-drag on a bar handle: write a time limit
