@@ -1,0 +1,93 @@
+{
+    "timeZone": "Europe/Berlin",
+
+    "timeSets": {
+        "office": {
+            "weekly": {
+                "mon": [
+                    ["09:00", "12:30"],
+                    ["13:30", "17:30"]
+                ],
+                "tue": [["09:00", "17:30"]],
+                "wed": [["09:00", "17:30"]],
+                "thu": [["09:00", "17:30"]],
+                "fri": [["09:00", "15:00"]]
+            }
+        },
+        "holidays": {
+            "intervals": [["2026-12-24", "2026-12-27"]],
+            "timeZone": "Europe/Berlin"
+        },
+        "workdays": { "difference": ["office", "holidays"] },
+        "late_shift": {
+            "union": [
+                { "weekly": { "sat": [["10:00", "14:00"]] } },
+                { "intersection": ["always", "workdays"] }
+            ]
+        }
+    },
+
+    "availability": "workdays",
+
+    "entries": [
+        {
+            "id": "relaunch",
+            "name": "Website relaunch",
+            "kind": "group",
+            "start": { "earliest": "design.start" },
+            "end": { "latest": ["polish.end", "2026-12-17T19:00"] }
+        },
+        {
+            "id": "design",
+            "name": "Design",
+            "effort": "14h",
+            "start": { "earliest": "2026-12-07" },
+            "end": { "latest": "2026-12-11" },
+            "placement": "+2h",
+            "progress": 25,
+            "display": {
+                "color": "#7c9cbf",
+                "color_progress": "#4a6d94",
+                "custom_class": "design",
+                "thumbnail": "img/design.png"
+            }
+        },
+        {
+            "id": "review",
+            "name": "Review",
+            "planned": [
+                {
+                    "effort": "4h",
+                    "start": {
+                        "earliest": [
+                            "design.end",
+                            {
+                                "after": "design.end",
+                                "gap": { "duration": "4h", "in": "office" }
+                            }
+                        ]
+                    }
+                },
+                {
+                    "effort": "1d 2h",
+                    "end": {
+                        "latest": { "before": "delivery.start", "gap": "1d" }
+                    }
+                }
+            ]
+        },
+        {
+            "id": "polish",
+            "name": "Polish",
+            "effort": "PT3H",
+            "end": { "latest": ["1d before delivery", "2026-12-16"] },
+            "placement": "-1h"
+        },
+        {
+            "id": "delivery",
+            "name": "Delivery",
+            "kind": "milestone",
+            "start": { "at": "2026-12-18T12:00" }
+        }
+    ]
+}

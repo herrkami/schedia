@@ -31,11 +31,9 @@ tempogatchi is a JavaScript library for beautiful, highly customizable Gantt cha
 
 ## Planned
 
-Step 4 (contexts with capacity, and scheduling) is paused: the missing features should come from using the chart.
+Next: editing limits and dependencies in the chart.
 
 - Time scales from centuries down to microseconds.
-- Per-task and per-resource availability (contexts with capacity), and a working-day effort unit.
-- A scheduler for tasks competing for limited capacity.
 - Explicit time zone and calendar handling.
 
 ## Try it

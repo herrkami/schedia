@@ -172,7 +172,7 @@ A `TimeSet` is an immutable tree of weekly patterns, interval lists and union / 
 `availability` in the StateSpec is a ref (id, `always`, `never` or inline spec) into `timeSets`; the Scheduler places every effort into it.
 
 - Why: one rule for the whole chart is the smallest thing that covers weekends and office hours.
-- Rejected: an inline Scheduler option (not part of the State, so `getState` would lose it); a reference per entry (no use case yet); contexts (step 4 of the roadmap, paused, would supersede this).
+- Rejected: an inline Scheduler option (not part of the State, so `getState` would lose it); a reference per entry (no use case yet); contexts (dropped from the roadmap, see future.md; would supersede this).
 
 ### Operands of a TimeSetSpec are refs: an id, `always`, `never` or an inline spec
 
@@ -247,11 +247,14 @@ The direction is agreed; each step is decided in its own design. Built in four s
 1. Done: restructure into spec layer, State, Planner, Scheduler and renderer with planned/scheduled as the interfaces; scheduler trivial. Design: [specs/2026-12-04-core-split-design.md](archive/specs/2026-12-04-core-split-design.md).
 2. Done: time sets; renderer highlights move onto them. Design: [specs/2026-12-05-time-sets-design.md](archive/specs/2026-12-05-time-sets-design.md).
 3. Done: references and constraint propagation. Design: [specs/2026-12-05-propagation-design.md](archive/specs/2026-12-05-propagation-design.md). The step 2 design's non-goal "the Scheduler placing only the remaining effort after progress (step 3)" moved to step 4, then to the refinement step (see "Only remaining effort is placed from now on").
-4. Paused: contexts with capacity, and placement. The chart is usable as it is; the missing features should come from using it, so a refinement step came first.
+4. Dropped from the roadmap (user, 2026-12-08): contexts with capacity, and placement. The chart is usable as it is; the missing features should come from using it, so a refinement step came first. The idea is kept in [future.md](future.md).
 5. Done: refinement: now, remaining effort, sequential PlannedSlots, labelled marks, interactive dragging, scroll range, DOM tests, demo. Design: [specs/2026-12-06-refinement-design.md](archive/specs/2026-12-06-refinement-design.md). The Terms of steps 1–3 hold.
 6. Done (project 1 of the range model): limits and windows. Design: [specs/2026-12-06-windows-design.md](archive/specs/2026-12-06-windows-design.md). Projects 2 (editing and visuals) and 3 (preferences and policies) follow.
 7. Done (project 2 of the range model): editing and visuals, in two plans: drag feel, then slack, gaps and arrows. Design: [specs/2026-12-06-editing-and-visuals-design.md](archive/specs/2026-12-06-editing-and-visuals-design.md), amended by [specs/2026-12-07-drag-stops-design.md](archive/specs/2026-12-07-drag-stops-design.md).
-8. Next (project 3): preferences and policies. Wanted: a modifier key that flips `move_writes` for one drag. Deferred: `prefer` beyond placement. Skipped: push-to-now (user, 2026-12-07; now stays a mark, see "Now is not a limit yet"). Open (doc/dev/issues.md): configurable conflict policies, `resizeKeeps`.
+8. Next (project 3): editing limits in the chart. A modifier key makes a drag write limits instead of a placement (a milestone's time, a task's start and end times); arrows get handles to rewire, delete and create anchors. Then project 4: reordering by dragging into another row, rewiring anchors, together with a `dropped` status. Also wanted: `resizeKeeps` (doc/dev/issues.md).
+    - Dropped (user, 2026-12-08): `prefer` beyond placement (not needed); a modifier that flips `move_writes` between placement and gap (gaps are changed with their handles). Skipped: push-to-now (user, 2026-12-07; now stays a mark, see "Now is not a limit yet").
+    - `status`: open and done are progress 0 and 100; no field. `dropped` waits for project 4, since dropping an entry needs its anchors rewired.
+    - Moved to future.md: `minPiece`. Open (doc/dev/issues.md): configurable conflict policies.
 
 - **Temporal only inside.** Readable values (`'2d'`, date-only) are converted by the spec layer, in both directions; engines never see strings.
 - **Entries with PlannedSlots and ScheduledSlots, split by writer.** An entry is one chart row. `planned` (user via Planner only): PlannedSlots with effort, `from` / `until`, constraints, preferences. `scheduled` (Scheduler only): ScheduledSlots (`start`, `end`), each pointing to its PlannedSlot. The renderer reads `scheduled` and turns drags into `planned` edits. An entry crossing unavailable time gets several ScheduledSlots; the renderer draws the gaps.
