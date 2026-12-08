@@ -17,6 +17,7 @@ import { join } from 'node:path';
 
 const BROWSER = process.env.LOOK_BROWSER ?? '/opt/vivaldi/vivaldi-bin';
 const PORT = 9333;
+const STARTUP_MS = 8000;
 const VIEWPORT = { width: 1600, height: 1000 };
 const DRAG_PX = 60;
 const SETTLE_MS = 400;
@@ -235,15 +236,23 @@ async function shutdown(code) {
     process.exit(code);
 }
 
+// Attached to too early, the page never answers: 3 s was once enough on
+// this machine, now 8 s is. The run limit below ends a run that still hangs.
 async function connect() {
-    await sleep(3000);
+    await sleep(STARTUP_MS);
     const list = await (
         await fetch(`http://127.0.0.1:${PORT}/json/list`)
     ).json();
     const page =
         list.find((t) => t.type === 'page' && t.url === 'about:blank') ??
         list.find((t) => t.type === 'page');
-    const socket = new WebSocket(page.webSocketDebuggerUrl);
+    const target = await attach(page.webSocketDebuggerUrl);
+    await target.send('Runtime.enable');
+    return target;
+}
+
+async function attach(webSocketDebuggerUrl) {
+    const socket = new WebSocket(webSocketDebuggerUrl);
     await new Promise((resolve) => socket.addEventListener('open', resolve));
     let nextId = 1;
     const pending = new Map();
@@ -281,7 +290,6 @@ async function main() {
                 params.args.map((a) => a.value ?? a.description).join(' '),
             );
     });
-    await send('Runtime.enable');
     await send('Page.enable');
     await send('Emulation.setDeviceMetricsOverride', {
         ...VIEWPORT,
@@ -442,6 +450,13 @@ async function main() {
     console.log(failures.length ? failures.join('\n') : 'no issues');
     return failures.length ? 1 : 0;
 }
+
+// A stalled browser would otherwise keep the run waiting forever.
+const RUN_LIMIT_MS = 10 * 60_000;
+setTimeout(() => {
+    console.error(`look: no result after ${RUN_LIMIT_MS / 60_000} min`);
+    shutdown(2);
+}, RUN_LIMIT_MS).unref();
 
 main().then(shutdown, async (error) => {
     console.error(error);
