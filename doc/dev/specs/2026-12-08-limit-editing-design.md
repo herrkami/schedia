@@ -11,7 +11,7 @@ Goals: every limit of the first start and the last end of an entry can be writte
 ## Approaches
 
 - **A. Layer by layer.** First all core edits, test-first; then render and input in one pass. Needs no eyes on the demo until the end; picked first while the user was away, then dropped.
-- **B. One gesture at a time, end to end (picked, user, 2026-12-08).** Each step brings its core edit (test-first) and its UI; the user checks the demo after each, and lessons (feel, the look of terminals and offsets) flow into the later steps. Cost: more switching between layers, core edits possibly reworked. Order:
+- **B. One gesture at a time, end to end (picked, user, 2026-12-08).** Each phase brings its core edit (test-first) and its UI; the user checks the demo after each, and lessons (feel, the look of terminals and offsets) flow into the later phases. Cost: more switching between layers, core edits possibly reworked. Order:
     1. Renames: gap → offset, shown offset → drag shift.
     2. Mod-drag on a bar handle writes a time limit; `effort_fit`.
     3. Offsets drawn on their arrows; mod-drag on an arrow terminal changes the offset (side flip past zero); gap handles and `move_writes` removed.

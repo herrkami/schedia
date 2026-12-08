@@ -4,7 +4,9 @@
 
 **Goal:** Edit limits in the chart: mod-drag bar handles to write times, arrow terminals to wire dependencies and change offsets, with per-chart `effort_fit` and `conflicts` options.
 
-**Architecture:** Five gestures built one at a time, end to end (spec, approach B). Each step adds its Planner edit (test-first, `src/core/planner.js`), its facade parsing (`src/gantt.js`) and its input/render code; the user checks the demo at the checkpoint ending each step, and later steps are refined with what the checkpoint taught before they start.
+**Architecture:** Five gestures built one at a time, end to end (spec, approach B). Each phase adds its Planner edit (test-first, `src/core/planner.js`), its facade parsing (`src/gantt.js`) and its input/render code; the user checks the demo at the checkpoint ending each phase, and later phases are refined with what the checkpoint taught before they start.
+
+Terms of this plan: five **phases**, each ending in a **checkpoint** where the user checks the work; a phase holds **tasks**, a task holds **steps**.
 
 **Tech Stack:** vanilla ES modules, SVG, Temporal (`temporal-polyfill`), Vitest, `pnpm look`.
 
@@ -18,7 +20,7 @@
 - Options, each defaulting to the first value: `effort_fit: 'flag' | 'fit'`, `conflicts: 'resolve' | 'flag'`.
 - No aliases for renamed names, fields or codes (backward compatibility not required).
 - Core code test-first; render and input checked with `pnpm look` (`--drags --chart ID` for changed charts) and by the user; no new render/input tests.
-- Commits: `<type>: <subject>`, imperative, lowercase, no period; no Claude attribution line. `pnpm test:all`, `pnpm lint`, `pnpm prettier-check` before the commit that ends a step.
+- Commits: `<type>: <subject>`, imperative, lowercase, no period; no Claude attribution line. `pnpm test:all`, `pnpm lint`, `pnpm prettier-check` before the commit that ends a phase.
 - Record new decisions in `doc/dev/decisions.md` (with reasons and rejected alternatives) in the task that makes them; keep `doc/dev/architecture.md` current in the same task.
 
 ## Review Focus
@@ -33,7 +35,7 @@ Each has a test in the owning task below.
 
 ---
 
-## Step 1: Renames
+## Phase 1: Renames
 
 ### Task 1: gap → offset, anchor → dependency in core and spec
 
@@ -82,11 +84,11 @@ Each has a test in the owning task below.
 - [ ] **Step 2:** Run `pnpm test:all`, `pnpm lint`, `pnpm prettier-check` — Expected: PASS.
 - [ ] **Step 3:** Commit `refactor: call the shown offset a drag shift`.
 
-**Checkpoint 1:** user skims the renamed Terms and the demo (nothing should look different).
+**Checkpoint after phase 1:** user skims the renamed Terms and the demo (nothing should look different).
 
 ---
 
-## Step 2: Mod-drag on a bar handle writes a time
+## Phase 2: Mod-drag on a bar handle writes a time
 
 ### Task 4: the `time` edit
 
@@ -165,11 +167,11 @@ Assertions as in the comments, via `formatEntry(state.entry(id), 'UTC')`.
 - [ ] **Step 3:** Run `pnpm test`, `pnpm look --drags --chart slack` — Expected: no new findings beyond the known "arrow M→B/M→C crosses the name of M". Look at the screenshots.
 - [ ] **Step 4:** Commit `feat: shift-drag bar handles to write times`.
 
-**Checkpoint 2:** user tries Shift-drag on Delivery and on task edges, under both `effort_fit` values.
+**Checkpoint after phase 2:** user tries Shift-drag on Delivery and on task edges, under both `effort_fit` values.
 
 ---
 
-## Step 3: Offsets on arrows
+## Phase 3: Offsets on arrows
 
 ### Task 6: the `offset` edit with sides; drop `move_writes`
 
@@ -227,11 +229,11 @@ Delete `describe("with move_writes 'offset'")` and the `move_writes` facade test
 - [ ] **Step 3:** Run `pnpm test`, `pnpm look --drags --chart slack --chart entries` — Expected: no new findings. Look at the screenshots.
 - [ ] **Step 4:** Commit `feat: draw offsets on their arrows`.
 
-**Checkpoint 3:** user checks the look and the offset drag, outward and inward.
+**Checkpoint after phase 3:** user checks the look and the offset drag, outward and inward.
 
 ---
 
-## Step 4: Wiring
+## Phase 4: Wiring
 
 ### Task 9: `depend`, `undepend`, `rewire` and the dependency type
 
@@ -285,11 +287,11 @@ test('start to start goes by position', () => {
 - [ ] **Step 2:** Run `pnpm test`, `pnpm look --drags --chart slack --chart entries`. Look at the screenshots.
 - [ ] **Step 3:** Commit `feat: wire dependencies by dragging terminals`.
 
-**Checkpoint 4:** user wires, rewires and deletes arrows in the demo.
+**Checkpoint after phase 4:** user wires, rewires and deletes arrows in the demo.
 
 ---
 
-## Step 5: The `conflicts` option
+## Phase 5: The `conflicts` option
 
 ### Task 11: `conflicts: 'flag'` in the Scheduler
 
@@ -331,4 +333,4 @@ test('flag still follows dependencies on an edge without own times', () => {
 - [ ] **Step 2:** Run `pnpm test:all`, `pnpm lint`, `pnpm prettier-check`, `pnpm build`, `pnpm look --drags`. Look at the screenshots.
 - [ ] **Step 3:** Commit `feat: draw dependencies that give way under conflicts flag`.
 
-**Checkpoint 5:** user checks both modes. Then: roadmap step 8 marked done, the spec and this plan moved to `doc/dev/archive/`, branch finished with superpowers:finishing-a-development-branch.
+**Checkpoint after phase 5:** user checks both modes. Then: roadmap step 8 marked done, the spec and this plan moved to `doc/dev/archive/`, branch finished with superpowers:finishing-a-development-branch.
