@@ -31,6 +31,7 @@
     --g-drag-limit-color: light-dark(#d97706, #fbbf24);
     --g-cause-color: var(--g-drag-limit-color);
     --g-dropped-dependency-color: var(--g-critical-color);
+    --g-wiring-color: light-dark(#2563eb, #60a5fa);
     --g-bar-unavailable-color: light-dark(
         rgb(255 255 255 / 0.55),
         rgb(0 0 0 / 0.45)

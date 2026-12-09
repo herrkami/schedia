@@ -67,6 +67,9 @@ const shiftsWholeBar = (type) =>
 /** Presses on these only show their hover text. */
 export const HOVER_ONLY = '.slack';
 
+/** Presses on these start wiring drags (`Wiring`), nothing else. */
+export const WIRING_ONLY = '.terminal';
+
 /** The drag shifts that show the part a drag of `type` moves `px` away. */
 function edgeShifts(type, edge, px) {
     if (shiftsWholeBar(type)) return { start: px, end: px };
@@ -279,7 +282,7 @@ export default class Drag {
     /** @param {SVGElement} svg */
     bind(svg) {
         $.on(svg, 'mousedown', '.bar-wrapper, .handle', (e, element) => {
-            if (e.target.closest(HOVER_ONLY)) return;
+            if (e.target.closest(`${HOVER_ONLY}, ${WIRING_ONLY}`)) return;
             this._start(e, element);
         });
         $.on(svg, 'mouseup', () => this._end());

@@ -1,6 +1,6 @@
 import { $ } from '../render/svg_utils';
 import { lateLimitEdge } from '../render/slack.js';
-import { HOVER_ONLY, isClick } from './drag.js';
+import { HOVER_ONLY, WIRING_ONLY, isClick } from './drag.js';
 
 const POPUP_DELAY_MS = 200;
 const HIGHLIGHT_LABEL_DELAY_MS = 300;
@@ -72,7 +72,8 @@ export default class Pointer {
             });
         const onPress = (event, callback) =>
             on(event, (e, ...args) => {
-                if (!e.target.closest(HOVER_ONLY)) callback(e, ...args);
+                if (!e.target.closest(`${HOVER_ONLY}, ${WIRING_ONLY}`))
+                    callback(e, ...args);
             });
 
         on('mouseover', (e, bar) =>

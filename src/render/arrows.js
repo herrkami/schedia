@@ -105,6 +105,15 @@ export default class Arrows {
         );
     }
 
+    /** The edge arrow whose tail or head terminal is `terminal`, if any. */
+    withTerminal(terminal) {
+        return (
+            this._arrows.find((arrow) =>
+                Object.values(arrow.$terminals ?? {}).includes(terminal),
+            ) ?? null
+        );
+    }
+
     /** Appends the arrow to `layer`, or moves it to the end of it. */
     add(layer, arrow, isNew = true) {
         layer.appendChild(arrow.element);

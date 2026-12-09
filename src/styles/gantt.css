@@ -451,6 +451,40 @@
         display: none;
     }
 
+    & .terminal {
+        display: none;
+        fill: var(--g-bar-color);
+        stroke: var(--g-arrow-color);
+        stroke-width: 1.5;
+        cursor: crosshair;
+    }
+
+    & .arrow .dependency-offset > .dependency-hover {
+        fill: none;
+        stroke: transparent;
+        stroke-width: 8;
+        pointer-events: none;
+    }
+
+    & .wiring-band {
+        fill: none;
+        stroke: var(--g-wiring-color);
+        stroke-width: 1.5;
+        stroke-dasharray: 5 3;
+        pointer-events: none;
+    }
+
+    & .wiring-label {
+        fill: var(--g-wiring-color);
+        font-size: 10px;
+        font-weight: 700;
+        pointer-events: none;
+
+        &.refused {
+            fill: var(--g-critical-color);
+        }
+    }
+
     & .slack-line {
         stroke: var(--g-slack-line-color);
         stroke-width: 2;
@@ -565,6 +599,11 @@
         opacity: 0.3;
     }
 
+    /* Offset handles lie below the bars' layer, often inside a late shade. */
+    & .late-shade {
+        pointer-events: none;
+    }
+
     /* Thickened on hover: a double-click removes the limit. */
     & .handle.time.set:hover,
     & .arrow .handle.offset:hover {
@@ -581,5 +620,28 @@
         display: inline;
         opacity: 1;
         fill: var(--g-drag-limit-color);
+    }
+
+    & .terminal {
+        display: inline;
+        stroke: var(--g-drag-limit-color);
+    }
+
+    & .terminal.target {
+        fill: var(--g-wiring-color);
+        stroke: var(--g-wiring-color);
+    }
+
+    & .arrow .dependency-offset > .dependency-hover {
+        pointer-events: stroke;
+    }
+
+    & .arrow > path:has(+ .dependency-offset:hover) {
+        stroke: var(--g-drag-limit-color);
+        stroke-width: 3;
+    }
+
+    & .arrow .rewired {
+        opacity: 0.25;
     }
 }

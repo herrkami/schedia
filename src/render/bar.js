@@ -41,6 +41,10 @@ export const PROGRESS_HANDLE_INSET =
 export const LABEL_GAP = 3;
 // Px the pushed-late label's baseline stands above the bar's middle, where the arrows leave it.
 const PUSHED_LATE_RISE = 3;
+/** Radius of a terminal ring, px. */
+export const TERMINAL_RADIUS = 3.5;
+/** Px from an edge to its edge terminal's centre, clear of the offset handles on the arrowheads at the edge. */
+const EDGE_TERMINAL_OUT = 13;
 
 /**
  * Swaps the classes `previous` for those in the space-separated `next`.
@@ -170,6 +174,7 @@ export default class Bar {
         this.drawScheduleMarks();
         this.drawLabel();
         this.drawResizeHandles();
+        this.drawEdgeTerminals();
 
         if (this.entry.display.thumbnail) {
             this.drawThumbnail();
@@ -820,6 +825,47 @@ export default class Bar {
         }
     }
 
+    /** The rings a wiring drag starts from or drops on, shown in the limit mode. */
+    drawEdgeTerminals() {
+        const { readonly, readonly_dates } = this.chart.options;
+        if (this.entry.display.invalid || readonly || readonly_dates) return;
+        if (this.entry.kind === 'group') return;
+        for (const edge of ['start', 'end']) {
+            const terminal = createSVG('circle', {
+                r: TERMINAL_RADIUS,
+                class: `terminal edge ${edge}`,
+                'data-id': this.entry.id,
+                'data-edge': edge,
+                append_to: this.handle_group,
+            });
+            createSVG('title', { append_to: terminal }).textContent =
+                "Drag onto another bar's edge to add a dependency.";
+        }
+        this.placeEdgeTerminals();
+    }
+
+    placeEdgeTerminals() {
+        for (const terminal of this.handle_group.querySelectorAll(
+            '.terminal.edge',
+        )) {
+            const { x, y } = this.edgeTerminalAt(terminal.dataset.edge);
+            terminal.setAttribute('cx', x);
+            terminal.setAttribute('cy', y);
+        }
+    }
+
+    /** The centre of the edge terminal of `edge`, outside the shape as shown. */
+    edgeTerminalAt(edge) {
+        const box = this.shape();
+        return {
+            x:
+                edge === 'start'
+                    ? box.x - EDGE_TERMINAL_OUT
+                    : box.x + box.width + EDGE_TERMINAL_OUT,
+            y: box.y + box.height / 2,
+        };
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Position/Size (all via viewport)
     // ─────────────────────────────────────────────────────────────────────────
@@ -1075,6 +1121,7 @@ export default class Bar {
             );
         }
         if (progressHandle) this.placeProgressHandle(progressHandle);
+        this.placeEdgeTerminals();
         // A pressed time handle is placed by the drag.
         for (const handle of this.handle_group.querySelectorAll(
             '.handle.time:not(.visible)',

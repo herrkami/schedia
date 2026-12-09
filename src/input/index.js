@@ -2,6 +2,7 @@ import Drag from './drag.js';
 import { bindLimitMode } from './limit_mode.js';
 import Pointer from './pointer.js';
 import { bindScroll } from './scroll.js';
+import Wiring from './wiring.js';
 
 /**
  * Binds all pointer and scroll input of `chart`, once per chart.
@@ -15,4 +16,5 @@ export function bindInput(chart, emit, request) {
     new Pointer(chart, drag, emit).bind(chart.$container);
     bindScroll(chart);
     bindLimitMode(chart, request);
+    new Wiring(chart, request).bind(chart.$svg);
 }

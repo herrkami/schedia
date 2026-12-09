@@ -1,11 +1,12 @@
 import { createSVG } from './svg_utils';
 import {
     criticalLimitsOf,
+    criticalDependenciesOf,
     scheduledEnd,
     scheduledStart,
     shiftByOffset,
 } from '../core/index.js';
-import { HANDLE_WIDTH } from './bar.js';
+import { HANDLE_WIDTH, TERMINAL_RADIUS } from './bar.js';
 import { createGradient } from './gradient.js';
 import { limitHint, offsetHint, offsetLabel } from './offsets.js';
 import { entryNames } from './slack.js';
@@ -235,6 +236,11 @@ const LANE = 16;
 // Px from an offset section to its label's baseline: above or below it.
 const LABEL_ABOVE = 6;
 const LABEL_BELOW = 13;
+// Px along the arrow from its start to the tail terminal, and from its last
+// point before the offset section or arrowhead back to the head terminal,
+// clear of the offset handle on the arrowhead.
+const TAIL_TERMINAL_AT = 6;
+const HEAD_TERMINAL_BACK = 14;
 
 /**
  * EdgeArrow - one arrow per dependency limit, from the anchored edge to the
@@ -275,6 +281,14 @@ export class EdgeArrow {
             this.hint() +
             (dropped ? ' It gives way to an own time (conflicts: flag).' : '');
         this.parts = createSVG('g', { class: 'dependency-offset' });
+        // The arrow's route again, wider: hovered, it shows the terminals.
+        this.$hover = createSVG('path', {
+            class: 'dependency-hover',
+            append_to: this.parts,
+        });
+        createSVG('title', { append_to: this.$hover }).textContent =
+            this.hint() +
+            ' Drag a ring onto another edge to move the dependency, or off the bars to remove it.';
         this.$section = createSVG('path', {
             class: `offset-section${dropped ? ' dropped' : ''}`,
             append_to: this.parts,
@@ -288,19 +302,12 @@ export class EdgeArrow {
             append_to: this.parts,
         });
         this.$label.textContent = offsetLabel(limit) ?? '';
-        // An `earliest` dependency through which the anchor's entry pushes
-        // an entry into a limit that leaves both without slack after is red
+        // A dependency on the critical path of the anchor's entry is red
         // throughout (see `Bar#drawPushedLate`).
         const { state } = chart.core;
-        const pushedLimits = new Set(
-            criticalLimitsOf(state, bar.entry).map(({ limit }) => limit),
+        this.pushesCritical = criticalDependenciesOf(state, refBar.entry).has(
+            limit,
         );
-        this.pushesCritical =
-            list === 'earliest' &&
-            !dropped &&
-            criticalLimitsOf(state, refBar.entry).some(({ limit }) =>
-                pushedLimits.has(limit),
-            );
         if (this.pushesCritical) {
             this.element.classList.add('pushes-critical');
             this.parts.classList.add('pushes-critical');
@@ -345,6 +352,14 @@ export class EdgeArrow {
                     chart.timeZone,
                     entryNames(chart.core.state),
                 ) + ' Double-click to remove the dependency.';
+            this.$terminals = {};
+            for (const end of ['tail', 'head'])
+                this.$terminals[end] = createSVG('circle', {
+                    r: TERMINAL_RADIUS,
+                    class: `terminal arrow-end ${end}`,
+                    'data-end': end,
+                    append_to: this.parts,
+                });
         }
         this.update();
     }
@@ -458,16 +473,47 @@ export class EdgeArrow {
 
     update() {
         const points = this.points();
-        this.element.setAttribute('d', points ? this.path(points) : '');
+        const d = points ? this.path(points) : '';
+        this.element.setAttribute('d', d);
+        this.$hover.setAttribute('d', d);
         this.updateOffset(points);
+        this.updateTerminals(points);
+    }
+
+    /**
+     * Places the tail terminal just after the arrow leaves its anchor and
+     * the head terminal a little before its offset section or arrowhead.
+     */
+    updateTerminals(points) {
+        if (!this.$terminals || !points) return;
+        // Not laid out (as in DOM tests): nothing to measure.
+        if (!this.element.getTotalLength) return;
+        const length = this.element.getTotalLength();
+        const headLines = this.hasHead(points) ? 2 * ARROWHEAD * Math.SQRT2 : 0;
+        const routeLength = length - headLines;
+        for (const [end, along] of [
+            ['tail', Math.min(TAIL_TERMINAL_AT, routeLength / 2)],
+            [
+                'head',
+                Math.max(routeLength / 2, routeLength - HEAD_TERMINAL_BACK),
+            ],
+        ]) {
+            const { x, y } = this.element.getPointAtLength(along);
+            this.$terminals[end].setAttribute('cx', x);
+            this.$terminals[end].setAttribute('cy', y);
+        }
+    }
+
+    /** Whether the arrow itself ends in the arrowhead: no offset section, its bound at the edge. */
+    hasHead({ anchorX, boundX, edgeX }) {
+        return Math.abs(boundX - anchorX) < 1 && Math.abs(edgeX - boundX) < 1;
     }
 
     path(points) {
-        const { from, anchorX, boundX, edgeX, y } = points;
+        const { from, anchorX, y } = points;
         const { padding, bar_height, arrow_curve } = this.chart.options;
         const route = this.forward(points) ? edgePath : latestEdgePath;
-        const hasSection = Math.abs(boundX - anchorX) >= 1;
-        const hasHead = !hasSection && Math.abs(edgeX - boundX) < 1;
+        const hasHead = this.hasHead(points);
         const pointing = this.forward(points) ? 1 : -1;
         return route({
             x1: from.x,
