@@ -250,11 +250,14 @@ export class TimeSet {
 
     /** Total length of intervals(from, to), balanced to days of 24 h. */
     measure(from, to) {
-        return nanosecondsToDuration(
-            this.intervals(from, to).reduce(
-                (sum, { start, end }) => sum + nanosecondsBetween(start, end),
-                0n,
-            ),
+        return nanosecondsToDuration(this.measureNanoseconds(from, to));
+    }
+
+    /** Total length of intervals(from, to) in nanoseconds. @returns {bigint} */
+    measureNanoseconds(from, to) {
+        return this.intervals(from, to).reduce(
+            (sum, { start, end }) => sum + nanosecondsBetween(start, end),
+            0n,
         );
     }
 

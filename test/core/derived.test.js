@@ -308,6 +308,44 @@ describe('slackOf', () => {
         );
     });
 
+    describe('slack before stops counting a follower where its own limits hold it', () => {
+        // A sits 2d after its earliest; X must end by F's start.
+        const specs = (fStart, xEffort) => [
+            {
+                id: 'A',
+                start: { earliest: '2026-12-01' },
+                placement: '+2d',
+                effort: '2d',
+            },
+            { id: 'F', start: { earliest: fStart }, effort: '2d' },
+            {
+                id: 'X',
+                start: { earliest: '2026-12-01' },
+                end: { latest: 'F.start' },
+                effort: xEffort,
+            },
+        ];
+        const before = (state) => durationText(slack(state, 'A').before);
+
+        test('a follower held where it stands', () => {
+            // F stays at its own day 5, so X ending there limits nothing.
+            expect(before(run(specs(['A.end', '2026-12-05'], '4d')))).toBe(
+                'P2D',
+            );
+        });
+
+        test('a follower held after part of the way', () => {
+            // F follows 1d back to day 4; X ends 1d before F's start.
+            expect(before(run(specs(['A.end', '2026-12-04'], '3d')))).toBe(
+                'P2D',
+            );
+        });
+
+        test('a follower that follows all the way', () => {
+            expect(before(run(specs('A.end', '3d')))).toBe('P1D');
+        });
+    });
+
     test('a group end moving along leaves its latest dependency out of slack before', () => {
         const state = run([
             {

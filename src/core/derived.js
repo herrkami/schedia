@@ -17,11 +17,15 @@ import { nowOf } from './state.js';
  * when `to` lies before `from`.
  */
 export function timeBetween(state, entry, from, to) {
-    if (entry.kind !== 'task')
-        return nanosecondsToDuration(nanosecondsBetween(from, to));
+    return nanosecondsToDuration(nanosecondsFor(state, entry, from, to));
+}
+
+/** `timeBetween` in nanoseconds. @returns {bigint} */
+function nanosecondsFor(state, entry, from, to) {
+    if (entry.kind !== 'task') return nanosecondsBetween(from, to);
     if (Temporal.Instant.compare(from, to) <= 0)
-        return state.availability.measure(from, to);
-    return state.availability.measure(to, from).negated();
+        return state.availability.measureNanoseconds(from, to);
+    return -state.availability.measureNanoseconds(to, from);
 }
 
 /**
@@ -57,24 +61,13 @@ export function allowedEdgesOf(state, entry) {
     };
 }
 
-const leastOf = (durations) =>
-    durations.reduce(
-        (least, next) =>
-            !least ||
-            durationNanoseconds(exactDuration(next)) <
-                durationNanoseconds(exactDuration(least))
-                ? next
-                : least,
-        null,
-    );
-
 const EDGE_NAMES = ['start', 'end'];
 
 /**
  * From the scheduled `edges` of each PlannedSlot of `holder` to each of their
  * `latest` limits `isCounted` keeps, resolved against the scheduled edges,
  * measured for `measured` (see `timeBetween`), with the limit and its edge.
- * @returns {{ distance: Temporal.Duration, id: string, edge: 'start' | 'end', limit: object }[]}
+ * @returns {{ distance: bigint, id: string, edge: 'start' | 'end', limit: object }[]} distances in nanoseconds
  */
 function distancesToLatest(state, measured, holder, edges, isCounted) {
     return holder.planned.flatMap((planned) => {
@@ -84,7 +77,7 @@ function distancesToLatest(state, measured, holder, edges, isCounted) {
             planned[edge].latest.filter(isCounted).flatMap((limit) => {
                 const instant = scheduledInstant(limit, state);
                 if (!instant) return [];
-                const distance = timeBetween(
+                const distance = nanosecondsFor(
                     state,
                     measured,
                     span[edge],
@@ -95,9 +88,6 @@ function distancesToLatest(state, measured, holder, edges, isCounted) {
         );
     });
 }
-
-const nanosecondsOf = (duration) =>
-    durationNanoseconds(exactDuration(duration));
 
 const lesser = (a, b) => (a === null || (b !== null && b < a) ? b : a);
 
@@ -149,17 +139,22 @@ function pushesOf(state, entry) {
                             continue;
                         const instant = scheduledInstant(limit, state);
                         if (!span || !instant) continue;
-                        const slack = nanosecondsOf(
-                            timeBetween(state, entry, instant, span[edge]),
+                        const slack = nanosecondsFor(
+                            state,
+                            entry,
+                            instant,
+                            span[edge],
                         );
                         const targets = movedBy(dependent, edge);
                         pushes.push({
                             limit,
+                            dependent,
                             from: nodeKey(pusher, limit.edge),
                             targets: targets.map((each) =>
                                 nodeKey(dependent.id, each),
                             ),
-                            slack: slack > 0n ? slack : 0n,
+                            slack: atLeastZero(slack),
+                            ahead: slack,
                         });
                         const edges = moving.get(dependent.id) ?? new Set();
                         if (targets.every((each) => edges.has(each))) continue;
@@ -182,7 +177,6 @@ function pushesOf(state, entry) {
         ).map((found) => ({
             ...found,
             node: nodeKey(found.id, found.edge),
-            distance: nanosecondsOf(found.distance),
         })),
     );
     const after = new Map(
@@ -216,7 +210,93 @@ function pushesOf(state, entry) {
             }
         }
     }
-    return { moving, pushes, after, latest, toLatest };
+    const back = followingBack(state, entry, moving, pushes);
+    return { moving, pushes, after, latest, toLatest, back };
+}
+
+const atLeastZero = (nanoseconds) => (nanoseconds > 0n ? nanoseconds : 0n);
+
+/**
+ * How far `entry` (a task or milestone) sits after its earliest allowed
+ * start, its placement, measured for `measured`; zero for a group.
+ */
+function placementShift(state, measured, entry) {
+    if (entry.kind === 'group') return 0n;
+    const allowed = allowedEdgesOf(state, entry)?.earliestAllowedStart;
+    if (!allowed) return 0n;
+    return atLeastZero(
+        nanosecondsFor(state, measured, allowed.instant, scheduledStart(entry)),
+    );
+}
+
+/**
+ * By node of `pushesOf`, how far it follows `entry` back when `entry` moves
+ * earlier; null: all the way. A pushed edge follows its dependencies back
+ * as far as the least of their own way back plus their slack, and only
+ * until an `earliest` limit that does not move holds it (its placement
+ * moves back with it). A task or milestone moves whole.
+ */
+function followingBack(state, entry, moving, pushes) {
+    const onMovingEdge = onEdgeIn(moving);
+    const shifts = new Map(
+        [...moving.keys()]
+            .filter((id) => id !== entry.id)
+            .map((id) => [id, placementShift(state, entry, state.entry(id))]),
+    );
+    const back = new Map();
+    for (const [id, edges] of moving) {
+        if (id === entry.id) {
+            for (const edge of edges) back.set(nodeKey(id, edge), null);
+            continue;
+        }
+        const holder = state.entry(id);
+        const holds = (edge) =>
+            holder.planned.flatMap((planned) => {
+                const at = plannedSpan(holder, planned.id)?.[edge];
+                if (!at) return [];
+                return planned[edge].earliest
+                    .filter(
+                        (limit) =>
+                            !onMovingEdge(limit) && !state.givenWay?.has(limit),
+                    )
+                    .flatMap((limit) => {
+                        const instant = scheduledInstant(limit, state);
+                        if (!instant) return [];
+                        const distance = nanosecondsFor(
+                            state,
+                            entry,
+                            instant,
+                            at,
+                        );
+                        return [atLeastZero(distance - shifts.get(id))];
+                    });
+            });
+        const whole =
+            holder.kind === 'group' ? null : [...edges].flatMap(holds);
+        for (const edge of edges)
+            back.set(
+                nodeKey(id, edge),
+                (whole ?? holds(edge)).reduce(lesser, null),
+            );
+    }
+    for (let changed = true; changed;) {
+        changed = false;
+        for (const { dependent, from, targets, ahead } of pushes) {
+            if (dependent.id === entry.id) continue;
+            const reached = back.get(from);
+            const through =
+                reached === null
+                    ? null
+                    : reached + atLeastZero(ahead - shifts.get(dependent.id));
+            for (const target of targets) {
+                const next = lesser(back.get(target), through);
+                if (next === back.get(target)) continue;
+                back.set(target, next);
+                changed = true;
+            }
+        }
+    }
+    return back;
 }
 
 /** Whether a limit is a dependency on an edge in `moving` (see `pushesOf`). */
@@ -229,24 +309,20 @@ const onEdgeIn = (moving) => (limit) =>
  * time for a milestone). `after`: the entry's total slack, the least
  * distance from its edges through the dependencies it pushes, their slack
  * included, to a `latest` limit (see `pushesOf`). `before`: the least of the
- * distance from the earliest allowed start and the distances of edges not
- * pushed to their `latest` dependencies on pushed edges (followers count as
- * moving back with the entry). Null per side without either; null for groups
+ * distance from the earliest allowed start and how far the entry moves
+ * earlier until a `latest` dependency on an edge following it back binds
+ * (see `latestOnMoving`). Null per side without either; null for groups
  * and unscheduled entries.
  * @returns {{ before: Temporal.Duration | null, after: Temporal.Duration | null } | null}
  */
 export function slackOf(state, entry) {
     if (entry.kind === 'group' || entry.scheduled.length === 0) return null;
-    const { moving, toLatest } = pushesOf(state, entry);
-    const onMovingEdge = onEdgeIn(moving);
-    const holdersOnMoving = [...moving.keys()].flatMap((id) =>
-        state.dependents(id),
-    );
+    const { moving, toLatest, back } = pushesOf(state, entry);
     const allowedStart = allowedEdgesOf(state, entry)?.earliestAllowedStart;
     const before = [
         ...(allowedStart
             ? [
-                  timeBetween(
+                  nanosecondsFor(
                       state,
                       entry,
                       allowedStart.instant,
@@ -254,23 +330,49 @@ export function slackOf(state, entry) {
                   ),
               ]
             : []),
-        ...[...new Set(holdersOnMoving)].flatMap((holder) =>
-            distancesToLatest(
-                state,
-                entry,
-                holder,
-                EDGE_NAMES.filter((edge) => !moving.get(holder.id)?.has(edge)),
-                onMovingEdge,
-            ).map(({ distance }) => distance),
-        ),
-    ];
+        ...latestOnMoving(state, entry, moving, back),
+    ].reduce(lesser, null);
     const after = EDGE_NAMES.map(
         (edge) => toLatest.get(nodeKey(entry.id, edge)) ?? null,
     ).reduce(lesser, null);
-    return {
-        before: leastOf(before),
-        after: after === null ? null : nanosecondsToDuration(after),
-    };
+    const toDuration = (nanoseconds) =>
+        nanoseconds === null ? null : nanosecondsToDuration(nanoseconds);
+    return { before: toDuration(before), after: toDuration(after) };
+}
+
+/**
+ * How far `entry` moves earlier until a `latest` dependency on an edge
+ * following it back binds: one whose anchor follows further back than its
+ * holder (see `followingBack`; an edge not pushed stays), each in
+ * nanoseconds of `entry`'s time.
+ */
+function latestOnMoving(state, entry, moving, back) {
+    const onMovingEdge = onEdgeIn(moving);
+    const holders = new Set(
+        [...moving.keys()].flatMap((id) => state.dependents(id)),
+    );
+    return [...holders].flatMap((holder) =>
+        holder.planned.flatMap((planned) => {
+            const span = plannedSpan(holder, planned.id);
+            if (!span) return [];
+            return EDGE_NAMES.flatMap((edge) =>
+                planned[edge].latest.filter(onMovingEdge).flatMap((limit) => {
+                    const instant = scheduledInstant(limit, state);
+                    const holderBack = moving.get(holder.id)?.has(edge)
+                        ? back.get(nodeKey(holder.id, edge))
+                        : 0n;
+                    if (!instant || holderBack === null) return [];
+                    const binds =
+                        holderBack +
+                        nanosecondsFor(state, entry, span[edge], instant);
+                    const anchorBack = back.get(nodeKey(limit.ref, limit.edge));
+                    return anchorBack === null || anchorBack > binds
+                        ? [binds]
+                        : [];
+                }),
+            );
+        }),
+    );
 }
 
 /**
