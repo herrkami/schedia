@@ -8,7 +8,7 @@ Terms of this plan: four **phases**, each ending in a **checkpoint** where the u
 
 **Tech Stack:** vanilla ES modules, SVG, Temporal (`temporal-polyfill`), Vitest, `pnpm look`.
 
-**Spec:** [doc/dev/specs/2026-12-08-limit-editing-design.md](../specs/2026-12-08-limit-editing-design.md)
+**Spec:** [doc/dev/archive/specs/2026-12-08-limit-editing-design.md](../specs/2026-12-08-limit-editing-design.md)
 
 ## Global Constraints
 
@@ -227,5 +227,7 @@ State (2026-12-09): built and uncommitted (`src/input/wiring.js`), in the limit 
 - Left: the terminal placement (task 10, open), the `look.mjs` check, docs (decisions.md: terminal placement, terminals in the limit mode only, wiring feedback; architecture.md; README; the spec's Gestures and Drawing), `pnpm test:all`, lint, prettier-check, build, `pnpm look --drags --chart slack --chart entries`, the commit.
 
 Found on the way and fixed (uncommitted): total slack along push paths, so placements and dependency slack give way (`pushesOf`, `criticalDependenciesOf`; red arrows are the critical path); in the limit mode the late shade lets presses through to the offset handle under it.
+
+Done (2026-12-09): the checkpoint passed; the terminal placement and the `look.mjs` terminal check went to doc/dev/issues.md ("Terminals and wiring handles").
 
 **Checkpoint:** the user checks offsets, wiring and both `conflicts` modes in the demo. Then roadmap step 8 done, spec and plan to `doc/dev/archive/`.
