@@ -208,21 +208,24 @@ One private artifact page of static SVG variants: outward, inward and zero offse
 
 ### Task 10: draw it
 
-State (2026-12-08): done except the terminals; the mockup round of task 9 picked the offset drawing (spec, Drawing).
+State (2026-12-09): committed (d0d061c, 8306b3e, 2933b74, ba63740) but the terminals, which are built and uncommitted. Changed against the list below while building:
 
-- Offsets as sections of their arrows, labelled; remove offset bars, `--g-offset-opacity`, the offset-bar checks in `tools/look.mjs`; slack lines start at the bar's edge.
-- Dropped dependencies red (`--g-dropped-dependency-color`), with the problem as hover text.
-- Time handles (spec, "Time handles"): with the limit modifier held, at the slack line's end, or at the edge without slack.
-- Terminals: `.terminal` with `data-id`, `data-edge`, `data-list`, `data-ref`, `data-side`, `data-end` (`'head' | 'tail'`) on arrow ends, and on hover at every bar edge. `look.mjs` checks "terminal covers a handle".
+- The limit modifier became the limit mode (spec, "Time handles"): `L` toggles it, Escape leaves it, Shift holds it. Time and offset handles show only there; a double-click on a set time handle removes the time (`untime`), on an offset section or handle the dependency (`undepend`).
+- The offset handle sits on the arrowhead at the bound; an offset drag starts from the bound (task 11's "Shift-press on a head terminal" is replaced by this).
+- Terminals (mockups E1, A1, W2, user 2026-12-09): rings in the handle colour, only in the limit mode and always shown there; an edge terminal 13px outside each bar edge, a tail terminal 6px along the arrow, a head terminal 14px before the arrowhead. Not drawn on groups.
+- Open: edge and head terminals overlap at mid height and tail terminals stack where arrows share a tail (a press meant to rewire Draft→Proof created P→B). Options put to the user: head terminals at the bend into the limited row and tail terminals on arrow hover; edge terminals on bar hover only; edge terminals further out. The user decides.
+- Not done: `look.mjs` check "terminal covers a handle".
 
 ### Task 11: terminal drags
 
-- Track the limit modifier on hover; mod-drag on a time handle: `time` drag.
-- Shift-press on a head terminal: `offset` drag.
-- Plain press on an arrow terminal: `rewire`; dropped on empty space: `undepend`.
-- Press on an edge terminal: `depend`.
-- While wiring: a rubber-band arrow typed by `dependencyTypeFor` for the hovered target, the target highlighted, `core.preview` of the edit.
-- Demo (`conflicts` toggle on the slack chart), README, architecture.md.
-- `pnpm test:all`, lint, prettier-check, build, `pnpm look --drags --chart slack --chart entries`; look at the screenshots. Commit per task 10 and 11.
+State (2026-12-09): built and uncommitted (`src/input/wiring.js`), in the limit mode only.
+
+- Press on an edge terminal: `depend` from that edge (the tail). Press on an arrow's tail or head terminal: `rewire` that end. Dropped off the bars: `undepend`.
+- While wiring: a dashed band from the tail to the head at the pointer, the target terminal blue (`--g-wiring-color`), a label with the limit the drop writes (`limitHint`) or the rejection in red, `core.preview` of the edit. Targets are hit-tested against the bars as they stood at the press, so a preview moving the target does not flip the target.
+- The Planner refuses `undepend`, `untime` and `rewire` that leave an entry unplaceable (`missing-limit`, ba63740).
+- Done: the `conflicts` toggle on the slack chart.
+- Left: the terminal placement (task 10, open), the `look.mjs` check, docs (decisions.md: terminal placement, terminals in the limit mode only, wiring feedback; architecture.md; README; the spec's Gestures and Drawing), `pnpm test:all`, lint, prettier-check, build, `pnpm look --drags --chart slack --chart entries`, the commit.
+
+Found on the way and fixed (uncommitted): total slack along push paths, so placements and dependency slack give way (`pushesOf`, `criticalDependenciesOf`; red arrows are the critical path); in the limit mode the late shade lets presses through to the offset handle under it.
 
 **Checkpoint:** the user checks offsets, wiring and both `conflicts` modes in the demo. Then roadmap step 8 done, spec and plan to `doc/dev/archive/`.

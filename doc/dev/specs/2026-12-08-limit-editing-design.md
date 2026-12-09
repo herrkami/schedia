@@ -29,11 +29,14 @@ Goals: every limit of the first start and the last end of an entry can be writte
 
 ## Gestures
 
-| Handle                             | Plain drag                                 | With the limit modifier          |
-| ---------------------------------- | ------------------------------------------ | -------------------------------- |
-| Bar handle (start, end, whole bar) | as today: placement, effort                | writes a time limit (see below)  |
-| Arrow terminal                     | rewires, deletes or creates the dependency | changes that dependency's offset |
-| Progress handle                    | as today                                   | as without                       |
+| Handle                             | Plain drag                  | In the limit mode                        |
+| ---------------------------------- | --------------------------- | ---------------------------------------- |
+| Bar handle (start, end, whole bar) | as today: placement, effort | writes a time limit (see below)          |
+| Offset handle (on the arrowhead)   | not shown                   | changes that dependency's offset         |
+| Terminal (edge or arrow end)       | not shown                   | creates, rewires or deletes a dependency |
+| Progress handle                    | as today                    | hidden                                   |
+
+As built (2026-12-09): the limit modifier is the limit mode (`L` toggles it, Escape leaves it, Shift holds it; see "Time handles"). Everything this design edits lives there; outside it the chart looks and drags as before. A double-click on a set time handle removes the time, on an offset section or handle the dependency.
 
 Gap handles and `move_writes` (option, Planner mode, `Core#setMoveWrites`) are removed.
 
@@ -67,15 +70,18 @@ mod-drag ┃ later    → earliest: [after A.end, day 7]   the time sets the edg
 mod-drag ┃ earlier  → stops where the dependency holds
 ```
 
-### Plain drag on an arrow terminal: wire
+### Drag on a terminal: wire
 
-- **Create**: drag from an edge terminal (shown on hover at each bar's start and end, a milestone's one) to another entry's edge terminal. The drag starts at the edge that decides and drops on the edge that follows. The type comes from the pair of edges:
+In the limit mode (as built, 2026-12-09; the first draft had it as the plain drag).
+
+- **Create**: drag from an edge terminal (a ring outside each bar's start and end, a milestone's one) to another entry's edge terminal. The drag starts at the edge that decides and drops on the edge that follows. The type comes from the pair of edges:
     - end → start: `earliest … after` ("B follows A")
     - start → end: `latest … before` ("A ends before B starts")
     - start → start, end → end: by position at the drop, a later target gives `earliest … after`, an earlier one `latest … before`
     - Offset 0. Nothing else is written; what moves is the Scheduler's business (see Options, `conflicts`).
 - **Rewire**: drag an arrow's tail or head terminal onto another edge. The type (list and side) is derived again from the new pair; the offset and its TimeSet stay.
 - **Delete**: drop a terminal on empty space.
+- Refused: a removal or rewire that leaves an entry without a limit to be placed by (`missing-limit`).
 - Self-dependencies and dependencies that would close an `earliest` cycle are refused (the existing `cycle` problem).
 
 ```
@@ -83,7 +89,9 @@ create   A ██████┃●───────▶●┃█████
                                             B.start earliest: after A.end
 ```
 
-### Mod-drag on an arrow terminal: offset
+### Drag on an offset handle: offset
+
+As built: the offset handle on the arrowhead at the bound, in the limit mode (the first draft had a mod-drag on the head terminal).
 
 Changes the offset of exactly that dependency; other dependencies on the edge stay. Past zero the side flips (`after` ↔ `before`) and the offset grows the other way, so "B starts 2d before A ends" is reachable. The stored offset stays ≥ 0.
 
@@ -98,9 +106,9 @@ A  ██████┃                                                 A  █�
 
 - An offset is drawn as a section of its own arrow, labelled (`1d`), the same for outward and inward offsets; a zero offset is a plain arrow. The gap bars attached to edges (`gaps.js`, `--g-gap-opacity`) go.
 - **Picked (user, 2026-12-08, mockup B with one change):** the arrow keeps its route (`edgePath` / `latestEdgePath`) and runs to the anchor's x, level with the limited bar's middle; from there the offset section runs at its real span to the bound, with a tick at the anchor, its label above, and an arrowhead at the bound; a dotted line runs on from the bound to the edge. An inward offset (`earliest … before`, `latest … after`) would run through the bar, so its arrow enters below the bar, label below. Several arrows into one edge spread evenly over the bar's height (inward ones stack in lanes below it), ordered so they do not cross. The offset handle sits on the arrowhead at the bound. Arrowhead tips stay 3px clear of what they point at. A dropped dependency is red and dashed.
-- Terminals: small marks at the arrow's ends and, on hover, at every bar edge; they lie above the arrow layer like handles today.
+- Terminals (picked, user 2026-12-09: E1, A1, W2): rings in the handle colour, only in the limit mode and always shown there; edge terminals outside each bar edge, arrow terminals on the arrow near its tail and before its arrowhead. Open: edge and head terminals overlap at mid height, tail terminals stack where arrows share a tail.
 - Slack lines start at the bar's edge (no gap bar to start from) and stay at the bar's bottom.
-- During a wiring drag: a rubber-band arrow from the grabbed terminal to the pointer; the target terminal highlights; the preview shows what the new dependency moves.
+- During a wiring drag: a dashed rubber band from the tail to the head, the moving end at the pointer; the target terminal turns blue; a label names the limit the drop writes, or the refusal in red; the preview shows what the dependency moves.
 
 ## Core edits (Planner)
 
