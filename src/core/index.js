@@ -4,6 +4,7 @@ export {
     missedLatestOf,
     overdueEffortOf,
     criticalLimitsOf,
+    criticalDependenciesOf,
     slackOf,
 } from './derived.js';
 export {

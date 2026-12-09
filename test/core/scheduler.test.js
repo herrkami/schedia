@@ -976,7 +976,7 @@ describe('schedule windows and slack', () => {
         expect(slackOf(state, state.entry('C')).before).toBe(null);
     });
 
-    test('lists an entry whose slack follows a moved dependent', () => {
+    test('lists an entry whose slack reads a moved dependent', () => {
         const a = entry('A', { start: { earliest: [day('12-01')] } });
         const b = (placement) => ({
             ...entry('B', {
@@ -993,7 +993,8 @@ describe('schedule windows and slack', () => {
         });
         const { changed } = schedule(state);
         expect(state.entry('A').window).toEqual(windowBefore);
-        expect(afterOf(state, 'A')).toBe('P5D');
+        // B's placement gives way before A pushes B.
+        expect(afterOf(state, 'A')).toBe('P7D');
         expect(changed.has('A')).toBe(true);
     });
 
@@ -1334,8 +1335,8 @@ describe('schedule windows and slack', () => {
             '2026-12-07T00:00:00Z',
             '2026-12-07T14:00:00Z',
             '2026-12-16T16:00:00Z',
-            // B's 10h after A counts as pushed: the estimate understates.
-            'P8DT16H',
+            // B's 10h after A give way first.
+            'P9DT2H',
         ]);
         expect(result('B')).toEqual([
             '2026-12-08T00:00:00Z',

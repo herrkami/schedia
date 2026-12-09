@@ -5,6 +5,7 @@ import { schedule } from '../../src/core/scheduler.js';
 import {
     allowedEdgesOf,
     criticalLimitsOf,
+    criticalDependenciesOf,
     slackOf,
 } from '../../src/core/index.js';
 import { parseEntry } from '../../src/spec/entry.js';
@@ -12,8 +13,13 @@ import { TimeSet } from '../../src/time/time_set.js';
 
 const NOW = Temporal.Instant.from('2026-01-01T00:00:00Z');
 
-function run(specs, availability) {
-    const state = new State({ now: NOW, timeZone: 'UTC', availability });
+function run(specs, availability, conflicts) {
+    const state = new State({
+        now: NOW,
+        timeZone: 'UTC',
+        availability,
+        conflicts,
+    });
     state.replaceAll(
         specs.map((spec) => {
             const { entry, problem } = parseEntry(spec, 'UTC');
@@ -90,6 +96,23 @@ describe('criticalLimitsOf', () => {
         ]);
     });
 
+    test('not the limit of an entry it pushes past its placement', () => {
+        const state = run([
+            { id: 'A', start: { earliest: '2026-12-01' }, effort: '1d' },
+            {
+                id: 'B',
+                start: { earliest: 'A.end' },
+                placement: '+2d',
+                end: { latest: '2026-12-05' },
+                effort: '1d',
+            },
+        ]);
+        expect(critical(state, 'B')).toEqual([
+            { id: 'B', edge: 'end', limit: '2026-12-05T00:00:00Z' },
+        ]);
+        expect(critical(state, 'A')).toEqual([]);
+    });
+
     test('none with slack after', () => {
         const state = run([
             {
@@ -99,6 +122,68 @@ describe('criticalLimitsOf', () => {
                 effort: '2d',
             },
         ]);
+        expect(critical(state, 'A')).toEqual([]);
+    });
+});
+
+describe('criticalDependenciesOf', () => {
+    // Each as `<ref>><holder>`, over the holders' first start dependencies.
+    const critical = (state, id) => {
+        const found = criticalDependenciesOf(state, state.entry(id));
+        return state.entries
+            .flatMap((holder) =>
+                holder.planned[0].start.earliest
+                    .filter((limit) => found.has(limit))
+                    .map((limit) => `${limit.ref}>${holder.id}`),
+            )
+            .sort();
+    };
+
+    test('the dependencies on the way to a limit without slack, not those with slack', () => {
+        const state = run([
+            { id: 'A', start: { earliest: '2026-12-01' }, effort: '1d' },
+            { id: 'R', start: { earliest: 'A.end' }, effort: '2d' },
+            {
+                id: 'P',
+                start: { earliest: ['A.end', 'R.end'] },
+                end: { latest: '2026-12-05' },
+                effort: '1d',
+            },
+        ]);
+        expect(critical(state, 'A')).toEqual(['A>R', 'R>P']);
+        expect(critical(state, 'R')).toEqual(['R>P']);
+        expect(critical(state, 'P')).toEqual([]);
+    });
+
+    test('none into a limit that moves along with the pusher', () => {
+        const state = run([
+            { id: 'A', start: { earliest: '2026-12-01' }, effort: '1d' },
+            {
+                id: 'D',
+                start: { earliest: 'A.end' },
+                end: { latest: '2d after A.end' },
+                effort: '4d',
+            },
+        ]);
+        expect(critical(state, 'D')).toEqual([]);
+        expect(critical(state, 'A')).toEqual([]);
+    });
+
+    test('none through a dependency that gave way', () => {
+        const state = run(
+            [
+                { id: 'A', start: { earliest: '2026-12-01' }, effort: '2d' },
+                {
+                    id: 'B',
+                    start: { earliest: 'A.end' },
+                    end: { latest: '2026-12-03' },
+                    effort: '1d',
+                },
+            ],
+            undefined,
+            'flag',
+        );
+        expect(state.givenWay.size).toBe(1);
         expect(critical(state, 'A')).toEqual([]);
     });
 });
@@ -138,6 +223,29 @@ describe('slackOf', () => {
         ]);
         expect(durationText(slack(state, 'A').after)).toBe('P3D');
         expect(durationText(slack(state, 'B').after)).toBe('P3D');
+    });
+
+    test('slack after adds the slack of the dependencies it pushes through', () => {
+        const state = run([
+            { id: 'A', start: { earliest: '2026-12-01' }, effort: '1d' },
+            {
+                id: 'B',
+                start: { earliest: '1d after A.end' },
+                placement: '+2d',
+                effort: '1d',
+            },
+            {
+                id: 'C',
+                start: { earliest: ['B.end', '2026-12-08'] },
+                end: { latest: '2026-12-10' },
+                effort: '1d',
+            },
+        ]);
+        // A ends 12-02; B starts 12-05 (1d offset, 2d placement), ends 12-06;
+        // C starts 12-08 (2d after B), ends 12-09, 1d before its latest.
+        expect(durationText(slack(state, 'C').after)).toBe('P1D');
+        expect(durationText(slack(state, 'B').after)).toBe('P3D');
+        expect(durationText(slack(state, 'A').after)).toBe('P5D');
     });
 
     test('a group moves only its pushed edges', () => {

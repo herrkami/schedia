@@ -96,67 +96,148 @@ function distancesToLatest(state, measured, holder, edges, isCounted) {
     });
 }
 
-const distancesOf = (found) => found.map(({ distance }) => distance);
+const nanosecondsOf = (duration) =>
+    durationNanoseconds(exactDuration(duration));
 
-/** The edges of `dependent` with a usable `earliest` dependency on `edges` of `ref`. */
-const edgesAnchoredTo = (state, dependent, ref, edges) =>
-    EDGE_NAMES.filter((edge) =>
-        dependent.planned.some((planned) =>
-            planned[edge].earliest.some(
-                (limit) =>
-                    !isFixed(limit) &&
-                    limit.ref === ref &&
-                    edges.has(limit.edge) &&
-                    isUsableOffset(limit, state),
-            ),
-        ),
-    );
+const lesser = (a, b) => (a === null || (b !== null && b < a) ? b : a);
+
+const nodeKey = (id, edge) => `${id}.${edge}`;
 
 /**
- * The edges that move along with `entry` through `earliest` dependencies,
- * transitively, by entry id: a task or milestone moves whole, a group only
- * its anchored edges.
- * @returns {Map<string, Set<'start' | 'end'>>}
+ * The edges a push on `edge` of `entry` moves: a task or milestone moves
+ * whole, a group only that edge.
  */
-function edgesMovingWith(state, entry) {
+const movedBy = (entry, edge) => (entry.kind === 'group' ? [edge] : EDGE_NAMES);
+
+/**
+ * What moves when `entry` moves later, its total slack (drag-stops spec,
+ * "Slack for display", an estimate): the edges it pushes through usable
+ * `earliest` dependencies that have not given way, transitively, as nodes
+ * `<id>.<edge>`, every distance in nanoseconds of `entry`'s time (see
+ * `timeBetween`).
+ * - `moving`: by entry id, its pushed edges.
+ * - `pushes`: each such dependency `limit`, from the anchored node to the
+ *   limited edge's `targets`, with its `slack`: from where it puts the edge
+ *   to where the edge is scheduled, at least zero (a placement gives way
+ *   too).
+ * - `after`: by node, how far `entry` moves before the node moves.
+ * - `latest`: the `latest` limits of the nodes that count, with their
+ *   `distance` from the scheduled edge; those on moving edges move along and
+ *   don't count.
+ * - `toLatest`: by node, the least distance on to a counted `latest` limit
+ *   once the node moves, through the pushes; null without one.
+ */
+function pushesOf(state, entry) {
     const moving = new Map([[entry.id, new Set(EDGE_NAMES)]]);
+    const pushes = [];
     const pushers = [entry.id];
     while (pushers.length > 0) {
         const pusher = pushers.pop();
+        const pushed = moving.get(pusher);
         for (const dependent of state.dependents(pusher)) {
-            const anchored = edgesAnchoredTo(
-                state,
-                dependent,
-                pusher,
-                moving.get(pusher),
-            );
-            if (anchored.length === 0) continue;
-            const edges = moving.get(dependent.id) ?? new Set();
-            const moved = dependent.kind === 'group' ? anchored : EDGE_NAMES;
-            if (moved.every((edge) => edges.has(edge))) continue;
-            for (const edge of moved) edges.add(edge);
-            moving.set(dependent.id, edges);
-            pushers.push(dependent.id);
+            for (const planned of dependent.planned) {
+                const span = plannedSpan(dependent, planned.id);
+                for (const edge of EDGE_NAMES) {
+                    for (const limit of planned[edge].earliest) {
+                        if (
+                            isFixed(limit) ||
+                            limit.ref !== pusher ||
+                            !pushed.has(limit.edge) ||
+                            !isUsableOffset(limit, state) ||
+                            state.givenWay?.has(limit)
+                        )
+                            continue;
+                        const instant = scheduledInstant(limit, state);
+                        if (!span || !instant) continue;
+                        const slack = nanosecondsOf(
+                            timeBetween(state, entry, instant, span[edge]),
+                        );
+                        const targets = movedBy(dependent, edge);
+                        pushes.push({
+                            limit,
+                            from: nodeKey(pusher, limit.edge),
+                            targets: targets.map((each) =>
+                                nodeKey(dependent.id, each),
+                            ),
+                            slack: slack > 0n ? slack : 0n,
+                        });
+                        const edges = moving.get(dependent.id) ?? new Set();
+                        if (targets.every((each) => edges.has(each))) continue;
+                        for (const each of targets) edges.add(each);
+                        moving.set(dependent.id, edges);
+                        pushers.push(dependent.id);
+                    }
+                }
+            }
         }
     }
-    return moving;
+    const onMovingEdge = onEdgeIn(moving);
+    const latest = [...moving].flatMap(([id, edges]) =>
+        distancesToLatest(
+            state,
+            entry,
+            state.entry(id),
+            [...edges],
+            (limit) => !onMovingEdge(limit),
+        ).map((found) => ({
+            ...found,
+            node: nodeKey(found.id, found.edge),
+            distance: nanosecondsOf(found.distance),
+        })),
+    );
+    const after = new Map(
+        EDGE_NAMES.map((edge) => [nodeKey(entry.id, edge), 0n]),
+    );
+    const toLatest = new Map();
+    for (const { node, distance } of latest)
+        toLatest.set(node, lesser(toLatest.get(node) ?? null, distance));
+    // Relaxed until stable; the graphs are small and the weights not negative.
+    for (let changed = true; changed;) {
+        changed = false;
+        for (const { from, targets, slack } of pushes) {
+            const reached = after.get(from);
+            if (reached !== undefined) {
+                for (const target of targets) {
+                    const known = after.get(target);
+                    if (known === undefined || reached + slack < known) {
+                        after.set(target, reached + slack);
+                        changed = true;
+                    }
+                }
+            }
+            const onward = targets
+                .map((target) => toLatest.get(target) ?? null)
+                .reduce(lesser, null);
+            if (onward === null) continue;
+            const known = toLatest.get(from) ?? null;
+            if (known === null || slack + onward < known) {
+                toLatest.set(from, slack + onward);
+                changed = true;
+            }
+        }
+    }
+    return { moving, pushes, after, latest, toLatest };
 }
+
+/** Whether a limit is a dependency on an edge in `moving` (see `pushesOf`). */
+const onEdgeIn = (moving) => (limit) =>
+    !isFixed(limit) && moving.get(limit.ref)?.has(limit.edge);
 
 /**
  * Slack before and slack after, an estimate (drag-stops spec, "Slack for
  * display"), with every distance in the entry's own available time (elapsed
- * time for a milestone). The edges moving with the entry are its own and
- * those its `earliest` dependencies push; `latest` dependencies held and targeted by
- * moving edges move along and don't count. `after`: the least distance from
- * a moving edge to its `latest` limits. `before`: the least of the distance
- * from the earliest allowed start and the distances of edges not moving to
- * their `latest` dependencies on moving edges. Null per side without either;
- * null for groups and unscheduled entries.
+ * time for a milestone). `after`: the entry's total slack, the least
+ * distance from its edges through the dependencies it pushes, their slack
+ * included, to a `latest` limit (see `pushesOf`). `before`: the least of the
+ * distance from the earliest allowed start and the distances of edges not
+ * pushed to their `latest` dependencies on pushed edges (followers count as
+ * moving back with the entry). Null per side without either; null for groups
+ * and unscheduled entries.
  * @returns {{ before: Temporal.Duration | null, after: Temporal.Duration | null } | null}
  */
 export function slackOf(state, entry) {
     if (entry.kind === 'group' || entry.scheduled.length === 0) return null;
-    const moving = edgesMovingWith(state, entry);
+    const { moving, toLatest } = pushesOf(state, entry);
     const onMovingEdge = onEdgeIn(moving);
     const holdersOnMoving = [...moving.keys()].flatMap((id) =>
         state.dependents(id),
@@ -174,52 +255,60 @@ export function slackOf(state, entry) {
               ]
             : []),
         ...[...new Set(holdersOnMoving)].flatMap((holder) =>
-            distancesOf(
-                distancesToLatest(
-                    state,
-                    entry,
-                    holder,
-                    EDGE_NAMES.filter(
-                        (edge) => !moving.get(holder.id)?.has(edge),
-                    ),
-                    onMovingEdge,
-                ),
-            ),
+            distancesToLatest(
+                state,
+                entry,
+                holder,
+                EDGE_NAMES.filter((edge) => !moving.get(holder.id)?.has(edge)),
+                onMovingEdge,
+            ).map(({ distance }) => distance),
         ),
     ];
-    const after = distancesOf(latestAfter(state, entry, moving));
-    return { before: leastOf(before), after: leastOf(after) };
-}
-
-/** Whether a limit is a dependency on an edge in `moving` (see `edgesMovingWith`). */
-const onEdgeIn = (moving) => (limit) =>
-    !isFixed(limit) && moving.get(limit.ref)?.has(limit.edge);
-
-/** The `latest` limits of the edges in `moving` that set slack after, with their distances (see `distancesToLatest`). */
-function latestAfter(state, entry, moving) {
-    const onMovingEdge = onEdgeIn(moving);
-    return [...moving].flatMap(([id, edges]) =>
-        distancesToLatest(
-            state,
-            entry,
-            state.entry(id),
-            [...edges],
-            (limit) => !onMovingEdge(limit),
-        ),
-    );
+    const after = EDGE_NAMES.map(
+        (edge) => toLatest.get(nodeKey(entry.id, edge)) ?? null,
+    ).reduce(lesser, null);
+    return {
+        before: leastOf(before),
+        after: after === null ? null : nanosecondsToDuration(after),
+    };
 }
 
 /**
  * The `latest` limits that leave the entry no slack after (see `slackOf`):
- * its own or those of the entries it pushes, each as `{ id, edge, limit }`
- * with the entry and edge that hold it. Empty for groups and unscheduled
- * entries.
+ * its own or those of the entries it pushes, reached through the pushes with
+ * the least slack, each as `{ id, edge, limit }` with the entry and edge
+ * that hold it. Empty for groups and unscheduled entries.
  */
 export function criticalLimitsOf(state, entry) {
     if (entry.kind === 'group' || entry.scheduled.length === 0) return [];
-    return latestAfter(state, entry, edgesMovingWith(state, entry))
-        .filter(({ distance }) => distance.sign <= 0)
+    const { after, latest } = pushesOf(state, entry);
+    return latest
+        .filter(({ node, distance }) => after.get(node) + distance <= 0n)
         .map(({ id, edge, limit }) => ({ id, edge, limit }));
+}
+
+/**
+ * The `earliest` dependencies on the entry's critical path: those it pushes
+ * through on a way to a `latest` limit with no slack in total (see
+ * `slackOf`). Empty for groups and unscheduled entries.
+ * @returns {Set<object>} the dependencies' limits
+ */
+export function criticalDependenciesOf(state, entry) {
+    if (entry.kind === 'group' || entry.scheduled.length === 0)
+        return new Set();
+    const { pushes, after, toLatest } = pushesOf(state, entry);
+    return new Set(
+        pushes
+            .filter(({ from, targets, slack }) => {
+                const onward = targets
+                    .map((target) => toLatest.get(target) ?? null)
+                    .reduce(lesser, null);
+                return (
+                    onward !== null && after.get(from) + slack + onward <= 0n
+                );
+            })
+            .map(({ limit }) => limit),
+    );
 }
 
 /**
