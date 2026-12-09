@@ -15,6 +15,40 @@ import { scheduledEnd, scheduledStart } from './scheduled.js';
 export const isFixed = (limit) => limit instanceof Temporal.Instant;
 
 /**
+ * Where the own times of `edge` stand: the `earliest` list of the first
+ * start or the `latest` list of the last end, as `{ index, edge, list }`.
+ */
+export function ownTimeListOf(entry, edge) {
+    return edge === 'start'
+        ? { index: 0, edge, list: 'earliest' }
+        : { index: entry.planned.length - 1, edge, list: 'latest' };
+}
+
+/** Whether `edge` of the entry has a time of its own, as a time edit writes it. */
+export function hasOwnTime(entry, edge) {
+    const at = ownTimeListOf(entry, edge);
+    return entry.planned[at.index][at.edge][at.list].some(isFixed);
+}
+
+/**
+ * The own time of `edge` that counts, or null: the latest in an `earliest`
+ * list, the earliest in a `latest` list.
+ */
+export function ownTimeOf(entry, edge) {
+    const at = ownTimeListOf(entry, edge);
+    const sign = at.list === 'earliest' ? 1 : -1;
+    return entry.planned[at.index][at.edge][at.list]
+        .filter(isFixed)
+        .reduce(
+            (best, time) =>
+                !best || sign * Temporal.Instant.compare(time, best) > 0
+                    ? time
+                    : best,
+            null,
+        );
+}
+
+/**
  * The dependencies in the `lists` of every edge of every PlannedSlot of an
  * entry.
  * @param {('earliest' | 'latest')[]} lists

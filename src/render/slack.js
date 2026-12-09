@@ -1,7 +1,5 @@
 import { describeLimit, scheduledEnd, scheduledStart } from '../core/index.js';
-import { Temporal, formatDuration } from '../time/temporal_utils.js';
-
-const endLatestOf = (entry) => entry.window?.end.latest ?? null;
+import { formatDuration } from '../time/temporal_utils.js';
 
 const elapsed = (instant, duration, direction) =>
     direction > 0 ? instant.add(duration) : instant.subtract(duration);
@@ -43,26 +41,16 @@ export function isCritical(after) {
 }
 
 /**
- * Where the entry becomes late: the earliest of its window's latest end
- * and the own end `latest` limit it misses, when its last ScheduledSlot ends
- * after it; `cause` is as in the window's `latestCause`. Null when not late.
+ * Where the entry becomes late: the earliest own end `latest` limit it
+ * misses, resolved against where its anchors are. A limit only passed back
+ * from the entries it pushes makes it critical, not late.
  * @param {{ instant: Temporal.Instant, limit: object } | null} missed the
  *   entry's `missedLatestOf`
- * @returns {{ from: Temporal.Instant, cause: object | null } | null}
+ * @returns {{ from: Temporal.Instant, cause: object } | null}
  */
 export function lateOf(entry, missed) {
-    const end = scheduledEnd(entry);
-    if (!end) return null;
-    const latest = endLatestOf(entry);
-    const candidates = [];
-    if (latest && Temporal.Instant.compare(end, latest) > 0)
-        candidates.push({ from: latest, cause: entry.window.end.latestCause });
-    if (missed) candidates.push({ from: missed.instant, cause: missed });
-    return (
-        candidates.sort((a, b) =>
-            Temporal.Instant.compare(a.from, b.from),
-        )[0] ?? null
-    );
+    if (!scheduledEnd(entry) || !missed) return null;
+    return { from: missed.instant, cause: missed };
 }
 
 export const shortDuration = (duration) =>
@@ -84,15 +72,14 @@ export function lateLabel(entry, late) {
 }
 
 /**
- * What sets the late mark, by entry names: `by 2d after end of Draft` or
- * `for Review`, else null.
+ * The limit the late mark misses, by entry names: `by 2d after end of
+ * Draft`, else null.
  * @param {(id: string) => string} nameOf entry id to name
  */
 export function lateLimitLabel(cause, timeZone, nameOf) {
-    if (cause?.limit)
-        return `by ${describeLimit(cause.limit, timeZone, nameOf)}`;
-    if (cause?.id) return `for ${nameOf(cause.id)}`;
-    return null;
+    return cause?.limit
+        ? `by ${describeLimit(cause.limit, timeZone, nameOf)}`
+        : null;
 }
 
 /**

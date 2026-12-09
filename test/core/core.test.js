@@ -708,7 +708,25 @@ describe('Core preview', () => {
         expect(earlier.entries.get('A').missedLatest).not.toBeNull();
     });
 
-    test('a time that makes another entry late is refused under flag', () => {
+    test('a latest time on a milestone placed at its earliest is not refused', () => {
+        const { core } = setup([
+            {
+                id: 'M',
+                kind: 'milestone',
+                start: { earliest: '2026-03-04' },
+                end: { latest: '2026-03-06' },
+            },
+        ]);
+        const later = core.preview({
+            type: 'time',
+            id: 'M',
+            edge: 'end',
+            instant: at('2026-03-08T00:00Z'),
+        });
+        expect(later.refusal).toBeNull();
+    });
+
+    test('a time that makes another entry late is not refused', () => {
         const { core } = setup([A, { ...B, end: { latest: '2026-03-06' } }]);
         const later = core.preview({
             type: 'time',
@@ -716,7 +734,8 @@ describe('Core preview', () => {
             edge: 'start',
             instant: at('2026-03-05T00:00Z'),
         });
-        expect(later.refusal).not.toBeNull();
+        expect(later.refusal).toBeNull();
+        expect(later.entries.get('B').missedLatest).not.toBeNull();
     });
 
     test('previews an edit with its dependents and leaves the state', () => {
@@ -1171,6 +1190,34 @@ describe('Core offset drags', () => {
         ]);
         const afterAEnd = { ...afterA, edge: 'end', list: 'latest' };
         expect(offsetAt(core, afterAEnd, '2026-03-05T00:00Z')).toEqual(days(1));
+    });
+
+    test('an offset edit that creates a conflict is not refused', () => {
+        // G needs 4d from A's end (03-04); 4d after A.end holds, 2d cannot.
+        const core = load([
+            A,
+            {
+                id: 'G',
+                start: { earliest: 'A.end' },
+                end: { latest: '4d after A.end' },
+                effort: '4d',
+            },
+        ]);
+        expect(core.problems).toEqual([]);
+        const edit = {
+            type: 'offset',
+            id: 'G',
+            edge: 'end',
+            list: 'latest',
+            ref: { id: 'A', edge: 'end' },
+            side: 'after',
+            offset: days(2),
+        };
+        const preview = core.preview(edit);
+        expect(preview.granted).toBe(true);
+        expect(preview.refusal).toBeNull();
+        core.request(edit);
+        expect(core.problems.map(({ code }) => code)).toContain('conflict');
     });
 
     test('an offset edit of a dependency already late is not refused for that lateness', () => {

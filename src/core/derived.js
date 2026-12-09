@@ -73,7 +73,8 @@ const EDGE_NAMES = ['start', 'end'];
 /**
  * From the scheduled `edges` of each PlannedSlot of `holder` to each of their
  * `latest` limits `isCounted` keeps, resolved against the scheduled edges,
- * measured for `measured` (see `timeBetween`).
+ * measured for `measured` (see `timeBetween`), with the limit and its edge.
+ * @returns {{ distance: Temporal.Duration, id: string, edge: 'start' | 'end', limit: object }[]}
  */
 function distancesToLatest(state, measured, holder, edges, isCounted) {
     return holder.planned.flatMap((planned) => {
@@ -82,13 +83,20 @@ function distancesToLatest(state, measured, holder, edges, isCounted) {
         return edges.flatMap((edge) =>
             planned[edge].latest.filter(isCounted).flatMap((limit) => {
                 const instant = scheduledInstant(limit, state);
-                return instant
-                    ? [timeBetween(state, measured, span[edge], instant)]
-                    : [];
+                if (!instant) return [];
+                const distance = timeBetween(
+                    state,
+                    measured,
+                    span[edge],
+                    instant,
+                );
+                return [{ distance, id: holder.id, edge, limit }];
             }),
         );
     });
 }
+
+const distancesOf = (found) => found.map(({ distance }) => distance);
 
 /** The edges of `dependent` with a usable `earliest` dependency on `edges` of `ref`. */
 const edgesAnchoredTo = (state, dependent, ref, edges) =>
@@ -149,8 +157,7 @@ function edgesMovingWith(state, entry) {
 export function slackOf(state, entry) {
     if (entry.kind === 'group' || entry.scheduled.length === 0) return null;
     const moving = edgesMovingWith(state, entry);
-    const onMovingEdge = (limit) =>
-        !isFixed(limit) && moving.get(limit.ref)?.has(limit.edge);
+    const onMovingEdge = onEdgeIn(moving);
     const holdersOnMoving = [...moving.keys()].flatMap((id) =>
         state.dependents(id),
     );
@@ -167,16 +174,31 @@ export function slackOf(state, entry) {
               ]
             : []),
         ...[...new Set(holdersOnMoving)].flatMap((holder) =>
-            distancesToLatest(
-                state,
-                entry,
-                holder,
-                EDGE_NAMES.filter((edge) => !moving.get(holder.id)?.has(edge)),
-                onMovingEdge,
+            distancesOf(
+                distancesToLatest(
+                    state,
+                    entry,
+                    holder,
+                    EDGE_NAMES.filter(
+                        (edge) => !moving.get(holder.id)?.has(edge),
+                    ),
+                    onMovingEdge,
+                ),
             ),
         ),
     ];
-    const after = [...moving].flatMap(([id, edges]) =>
+    const after = distancesOf(latestAfter(state, entry, moving));
+    return { before: leastOf(before), after: leastOf(after) };
+}
+
+/** Whether a limit is a dependency on an edge in `moving` (see `edgesMovingWith`). */
+const onEdgeIn = (moving) => (limit) =>
+    !isFixed(limit) && moving.get(limit.ref)?.has(limit.edge);
+
+/** The `latest` limits of the edges in `moving` that set slack after, with their distances (see `distancesToLatest`). */
+function latestAfter(state, entry, moving) {
+    const onMovingEdge = onEdgeIn(moving);
+    return [...moving].flatMap(([id, edges]) =>
         distancesToLatest(
             state,
             entry,
@@ -185,7 +207,19 @@ export function slackOf(state, entry) {
             (limit) => !onMovingEdge(limit),
         ),
     );
-    return { before: leastOf(before), after: leastOf(after) };
+}
+
+/**
+ * The `latest` limits that leave the entry no slack after (see `slackOf`):
+ * its own or those of the entries it pushes, each as `{ id, edge, limit }`
+ * with the entry and edge that hold it. Empty for groups and unscheduled
+ * entries.
+ */
+export function criticalLimitsOf(state, entry) {
+    if (entry.kind === 'group' || entry.scheduled.length === 0) return [];
+    return latestAfter(state, entry, edgesMovingWith(state, entry))
+        .filter(({ distance }) => distance.sign <= 0)
+        .map(({ id, edge, limit }) => ({ id, edge, limit }));
 }
 
 /**

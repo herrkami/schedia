@@ -3,6 +3,7 @@ import { Temporal } from '../time/temporal_utils.js';
 import { progressAt } from '../render/progress.js';
 import AutoScroll from './autoscroll.js';
 import { magnetic, rubberBand, snapStepPx } from './feel.js';
+import { inLimitMode } from './limit_mode.js';
 
 /** Pointer travel beyond which a press is a drag, not a click. */
 export const DRAG_THRESHOLD_PX = 10;
@@ -85,7 +86,9 @@ function percentPx(viewport, scheduled) {
 /** Groups follow their children; milestones have no duration or progress to drag. */
 export function canDrag(type, entry) {
     if (entry.kind === 'group') return false;
-    return entry.kind !== 'milestone' || shiftsWholeBar(type);
+    return (
+        entry.kind !== 'milestone' || shiftsWholeBar(type) || !!TIME_EDGE[type]
+    );
 }
 
 /**
@@ -233,19 +236,6 @@ export function stepToward(
     return false;
 }
 
-/** The dependency key of an offset handle: an `offset` edit without its offset. */
-function offsetDependencyKey(id, handle) {
-    const ref = handle.getAttribute('data-ref');
-    const dot = ref.lastIndexOf('.');
-    return {
-        id,
-        edge: handle.getAttribute('data-side'),
-        list: handle.getAttribute('data-list'),
-        ref: { id: ref.slice(0, dot), edge: ref.slice(dot + 1) },
-        side: handle.getAttribute('data-dependency-side'),
-    };
-}
-
 /**
  * The drag type a press on `element` starts; with the limit modifier
  * (`limit`, Shift) a bar handle writes a time limit instead.
@@ -317,7 +307,7 @@ export default class Drag {
         const bar = id && bars.get(id);
         if (!bar) return;
 
-        const type = dragType(element, e.shiftKey);
+        const type = dragType(element, e.shiftKey || inLimitMode(this.chart));
         const writesDates = type === 'move' || type in TIME_EDGE;
         if (writesDates && (options.readonly || options.readonly_dates)) return;
         if (!canDrag(type, bar.entry)) return;
@@ -327,8 +317,9 @@ export default class Drag {
         this.chart.hidePopup();
 
         const { scheduled } = bar.entry;
-        const dependencyKey =
-            type === 'offset' ? offsetDependencyKey(id, element) : null;
+        const arrow =
+            type === 'offset' ? this.chart.arrows.withHandle(element) : null;
+        const dependencyKey = arrow?.dependencyKey() ?? null;
         // An offset drag moves the edge the dependency limits.
         const edge = dependencyKey?.edge ?? DRAGGED_EDGE[type];
         const feel = this.chart.dragFeel();
@@ -338,11 +329,13 @@ export default class Drag {
               Number(limitHandle.getAttribute('width')) / 2
             : null;
         // Grabbed mid-motion, the drag goes on from where the bar is shown;
-        // a time handle from where it is drawn, an offset handle from its
-        // bound.
-        const startX = limitHandle
-            ? Number(limitHandle.dataset.boundX ?? handleX)
-            : bars.shownEdges(id)[edge];
+        // a time handle from the time it stands for, an offset handle from
+        // its bound.
+        const startX = !limitHandle
+            ? bars.shownEdges(id)[edge]
+            : type === 'offset'
+              ? Number(limitHandle.dataset.boundX ?? handleX)
+              : handleX - bar.timeHandleTip(edge);
         if (feel.snap === 'magnetic') bars.hold(id);
         else bars.drop(id);
         // Read like the pointer's positions, so a return to the grab point
@@ -356,10 +349,7 @@ export default class Drag {
             scheduled,
             feel,
             limitHandle,
-            arrow:
-                type === 'offset'
-                    ? this.chart.arrows.withHandle(element)
-                    : null,
+            arrow,
             // The handle's x from the instant it stands for.
             handleShift: limitHandle ? handleX - startX : 0,
             pointerX: this._chartX(e.clientX),

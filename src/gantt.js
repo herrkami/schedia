@@ -450,7 +450,11 @@ export default class Gantt {
     }
 
     bindEvents() {
-        bindInput(this.chart, (name, payload) => this.#emit(name, payload));
+        bindInput(
+            this.chart,
+            (name, payload) => this.#emit(name, payload),
+            (edit) => this.request(edit),
+        );
     }
 
     render(skipScrollReset = false) {

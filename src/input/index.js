@@ -7,11 +7,12 @@ import { bindScroll } from './scroll.js';
  * Binds all pointer and scroll input of `chart`, once per chart.
  * @param {Chart} chart
  * @param {Function} emit - (name, payload) forwards host events
+ * @param {Function} request - (edit) requests an edit through the facade
  */
-export function bindInput(chart, emit) {
+export function bindInput(chart, emit, request) {
     const drag = new Drag(chart);
     drag.bind(chart.$svg);
     new Pointer(chart, drag, emit).bind(chart.$container);
     bindScroll(chart);
-    bindLimitMode(chart);
+    bindLimitMode(chart, request);
 }

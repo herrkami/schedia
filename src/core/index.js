@@ -3,9 +3,16 @@ export {
     allowedEdgesOf,
     missedLatestOf,
     overdueEffortOf,
+    criticalLimitsOf,
     slackOf,
 } from './derived.js';
-export { describeLimit, outerDependencies, shiftByOffset } from './limits.js';
+export {
+    describeLimit,
+    hasOwnTime,
+    ownTimeOf,
+    outerDependencies,
+    shiftByOffset,
+} from './limits.js';
 export { shiftInAvailableTime } from './availability.js';
 export { schedule } from './scheduler.js';
 export { snap } from './snap.js';

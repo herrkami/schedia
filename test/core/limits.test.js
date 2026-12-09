@@ -6,6 +6,8 @@ import {
     dependenciesOf,
     dependencyTypeFor,
     describeLimit,
+    hasOwnTime,
+    ownTimeOf,
     isFixed,
     outerDependencies,
     resolveDependency,
@@ -70,6 +72,80 @@ describe('isFixed', () => {
     test('is true for an Instant only', () => {
         expect(isFixed(at('2026-03-02T00:00:00Z'))).toBe(true);
         expect(isFixed(dependency())).toBe(false);
+    });
+});
+
+describe('hasOwnTime', () => {
+    const fixed = at('2026-03-02T00:00:00Z');
+    const edge = (earliest, latest) => ({ earliest, latest });
+    const task = (start, end) => ({
+        kind: 'task',
+        planned: [{ start, end }],
+    });
+
+    test('a start has one in its earliest list, an end in its latest list', () => {
+        const entry = task(edge([fixed], []), edge([], []));
+        expect(hasOwnTime(entry, 'start')).toBe(true);
+        expect(hasOwnTime(entry, 'end')).toBe(false);
+        const late = task(edge([dependency()], [fixed]), edge([fixed], []));
+        expect(hasOwnTime(late, 'start')).toBe(false);
+        expect(hasOwnTime(late, 'end')).toBe(false);
+        expect(hasOwnTime(task(edge([], []), edge([], [fixed])), 'end')).toBe(
+            true,
+        );
+    });
+
+    test('a milestone has its earliest on its start and its latest on its end, like a task', () => {
+        const forward = {
+            kind: 'milestone',
+            planned: [{ start: edge([fixed], []), end: edge([], []) }],
+        };
+        expect(hasOwnTime(forward, 'start')).toBe(true);
+        expect(hasOwnTime(forward, 'end')).toBe(false);
+        const backward = {
+            kind: 'milestone',
+            planned: [{ start: edge([], []), end: edge([], [fixed]) }],
+        };
+        expect(hasOwnTime(backward, 'start')).toBe(false);
+        expect(hasOwnTime(backward, 'end')).toBe(true);
+    });
+});
+
+describe('ownTimeOf', () => {
+    const early = at('2026-03-02T00:00:00Z');
+    const late = at('2026-03-05T00:00:00Z');
+    const edge = (earliest, latest) => ({ earliest, latest });
+
+    test('is the own time that counts: the latest earliest, the earliest latest', () => {
+        const entry = {
+            kind: 'task',
+            planned: [
+                {
+                    start: edge([early, dependency(), late], [early]),
+                    end: edge([early], [late, dependency(), early]),
+                },
+            ],
+        };
+        expect(ownTimeOf(entry, 'start')).toEqual(late);
+        expect(ownTimeOf(entry, 'end')).toEqual(early);
+    });
+
+    test('is null without an own time', () => {
+        const entry = {
+            kind: 'task',
+            planned: [{ start: edge([dependency()], []), end: edge([], []) }],
+        };
+        expect(ownTimeOf(entry, 'start')).toBe(null);
+        expect(ownTimeOf(entry, 'end')).toBe(null);
+    });
+
+    test('a milestone has its latest only on its end', () => {
+        const backward = {
+            kind: 'milestone',
+            planned: [{ start: edge([], []), end: edge([], [late]) }],
+        };
+        expect(ownTimeOf(backward, 'start')).toBe(null);
+        expect(ownTimeOf(backward, 'end')).toEqual(late);
     });
 });
 

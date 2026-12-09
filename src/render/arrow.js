@@ -1,6 +1,12 @@
 import { createSVG } from './svg_utils';
-import { scheduledEnd, scheduledStart, shiftByOffset } from '../core/index.js';
+import {
+    criticalLimitsOf,
+    scheduledEnd,
+    scheduledStart,
+    shiftByOffset,
+} from '../core/index.js';
 import { HANDLE_WIDTH } from './bar.js';
+import { createGradient } from './gradient.js';
 import { limitHint, offsetHint, offsetLabel } from './offsets.js';
 import { entryNames } from './slack.js';
 
@@ -220,6 +226,8 @@ export default class Arrow {
 const TICK = 4;
 // Height of an offset handle, px.
 const OFFSET_HANDLE_HEIGHT = 10;
+// Px over which a critical arrow without offset section turns red before its tip.
+const CRITICAL_FADE = 20;
 // Px from a bar to the nearest lane below it, and from lane to lane (an
 // arrow and its label).
 const LANE_GAP = 6;
@@ -280,6 +288,39 @@ export class EdgeArrow {
             append_to: this.parts,
         });
         this.$label.textContent = offsetLabel(limit) ?? '';
+        // An `earliest` dependency through which the anchor's entry pushes
+        // an entry into a limit that leaves both without slack after is red
+        // throughout (see `Bar#drawPushedLate`).
+        const { state } = chart.core;
+        const pushedLimits = new Set(
+            criticalLimitsOf(state, bar.entry).map(({ limit }) => limit),
+        );
+        this.pushesCritical =
+            list === 'earliest' &&
+            !dropped &&
+            criticalLimitsOf(state, refBar.entry).some(({ limit }) =>
+                pushedLimits.has(limit),
+            );
+        if (this.pushesCritical) {
+            this.element.classList.add('pushes-critical');
+            this.parts.classList.add('pushes-critical');
+        }
+        // A limit that leaves the limited entry no slack after fades to red
+        // at its tip, from the anchor (see `Bar#drawCritical`).
+        if (
+            criticalLimitsOf(chart.core.state, bar.entry).some(
+                (critical) => critical.limit === limit,
+            )
+        ) {
+            this.critical = createGradient(
+                this.parts,
+                { gradientUnits: 'userSpaceOnUse' },
+                [
+                    { offset: 0, class: 'critical-from' },
+                    { offset: 1, class: 'critical-stop' },
+                ],
+            );
+        }
         const { readonly, readonly_dates } = chart.options;
         if (!readonly && !readonly_dates) {
             this.$handle = createSVG('rect', {
@@ -303,9 +344,21 @@ export class EdgeArrow {
                     limit,
                     chart.timeZone,
                     entryNames(chart.core.state),
-                );
+                ) + ' Double-click to remove the dependency.';
         }
         this.update();
+    }
+
+    /** The key of the dependency drawn: an `offset` edit without its offset. */
+    dependencyKey() {
+        const { id, edge, list, limit } = this.dependency;
+        return {
+            id,
+            edge,
+            list,
+            ref: { id: limit.ref, edge: limit.edge },
+            side: limit.side,
+        };
     }
 
     hint() {
@@ -435,6 +488,7 @@ export class EdgeArrow {
         const { anchorX, boundX, edgeX, y } = points;
         const length = Math.abs(boundX - anchorX);
         const hasSection = length >= 1;
+        if (this.critical) this.updateCritical(points, hasSection);
         // A run to `x` ending in an arrowhead, its tip TIP_GAP short of `x`.
         const headedRun = (fromX, x) => {
             const pointing = Math.sign(x - fromX);
@@ -467,5 +521,27 @@ export class EdgeArrow {
         // Where an offset drag starts: the bound, not the handle on its head.
         this.$handle.dataset.boundX = boundX;
         this.$handle.setAttribute('y', y - OFFSET_HANDLE_HEIGHT / 2);
+    }
+
+    /**
+     * Paints the offset section with the critical gradient from the anchor
+     * to the bound; without a section, the last `CRITICAL_FADE` px before
+     * the tip of the arrow itself.
+     */
+    updateCritical(points, hasSection) {
+        const { anchorX, boundX, edgeX, y } = points;
+        const { gradient, url } = this.critical;
+        const tipX = hasSection ? boundX : edgeX;
+        const pointing = this.forward(points) ? 1 : -1;
+        const fromX = hasSection ? anchorX : tipX - pointing * CRITICAL_FADE;
+        for (const [name, value] of Object.entries({
+            x1: fromX,
+            x2: tipX,
+            y1: y,
+            y2: y,
+        }))
+            gradient.setAttribute(name, value);
+        this.$section.style.stroke = hasSection ? url : '';
+        this.element.style.stroke = hasSection ? '' : url;
     }
 }

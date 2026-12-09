@@ -73,10 +73,10 @@ describe('dragEdit for time drags', () => {
             });
     });
 
-    test('a milestone writes its time from a whole drag only, a group never', () => {
+    test('a milestone writes its time from either handle or a whole drag, a group never', () => {
         const milestone = { id: 'M', kind: 'milestone' };
-        expect(dragEdit('time-both', milestone, instant)?.type).toBe('time');
-        expect(dragEdit('time-start', milestone, instant)).toBe(null);
+        for (const type of ['time-start', 'time-end', 'time-both'])
+            expect(dragEdit(type, milestone, instant)?.type).toBe('time');
         expect(dragEdit('time-both', { id: 'G', kind: 'group' }, instant)).toBe(
             null,
         );

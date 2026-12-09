@@ -42,6 +42,11 @@ export default class Arrows {
             this.add(layer, new EdgeArrow(this.chart, bar, refBar, dependency));
         }
         this._assignLanes();
+        // Red arrows share trunks with others: drawn last, they stay visible.
+        for (const arrow of this._arrows.filter(
+            (arrow) => arrow.pushesCritical,
+        ))
+            this.add(layer, arrow, false);
 
         // Map arrows to bars so bars can update them on move
         this._mapArrowsToBars();
@@ -90,10 +95,21 @@ export default class Arrows {
         return this._arrows.find((arrow) => arrow.$handle === handle) ?? null;
     }
 
-    add(layer, arrow) {
+    /** The arrow whose offset section or offset handle is `element`. */
+    withPart(element) {
+        return (
+            this._arrows.find(
+                (arrow) =>
+                    arrow.$handle === element || arrow.$section === element,
+            ) ?? null
+        );
+    }
+
+    /** Appends the arrow to `layer`, or moves it to the end of it. */
+    add(layer, arrow, isNew = true) {
         layer.appendChild(arrow.element);
         if (arrow.parts) layer.appendChild(arrow.parts);
-        this._arrows.push(arrow);
+        if (isNew) this._arrows.push(arrow);
     }
 
     _mapArrowsToBars() {

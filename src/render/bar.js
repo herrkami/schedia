@@ -1,5 +1,8 @@
 import { createSVG, animateSVG } from './svg_utils';
 import {
+    criticalLimitsOf,
+    hasOwnTime,
+    ownTimeOf,
     missedLatestOf,
     overdueEffortOf,
     plannedSpan,
@@ -8,6 +11,7 @@ import {
     shiftInAvailableTime,
     slackOf,
 } from '../core/index.js';
+import { createGradient } from './gradient.js';
 import { progressEnd } from './progress.js';
 import { shadeRects } from './shades.js';
 import {
@@ -35,6 +39,8 @@ const PROGRESS_HANDLE_RADIUS = 4.5;
 export const PROGRESS_HANDLE_INSET =
     HANDLE_WIDTH / 2 + PROGRESS_HANDLE_RADIUS + 1;
 export const LABEL_GAP = 3;
+// Px the pushed-late label's baseline stands above the bar's middle, where the arrows leave it.
+const PUSHED_LATE_RISE = 3;
 
 /**
  * Swaps the classes `previous` for those in the space-separated `next`.
@@ -85,7 +91,9 @@ export default class Bar {
         this.row = row;
         this.arrows = [];
         this.dragShift = { start: 0, end: 0, progress: 0 };
-        // While a preview is shown: slack is the State's, so it is not drawn.
+        // While a preview is shown the slack lines stay as drawn at rest
+        // (`slackHeld`), or are hidden while the preview writes time limits.
+        this.slackHeld = false;
         this.slackHidden = false;
 
         this.prepareHelpers();
@@ -366,15 +374,103 @@ export default class Bar {
             'critical',
             !entry.display.invalid && isCritical(slack?.after),
         );
+        if (!this.slackHeld) {
+            this.$slack?.remove();
+            this.$slack = null;
+            if (!entry.display.invalid && !this.slackHidden)
+                this.drawSlack(slack);
+        }
         if (entry.display.invalid) return;
 
-        if (!this.slackHidden) this.drawSlack(slack);
-        else this.slackGroups = [];
         this.drawLate(this.late);
         this.drawOverdueEffort();
+        this.drawCritical();
     }
 
-    /** Draws a group per slack line, following the drag shift of its side. */
+    /**
+     * Shades a critical task red from each edge whose own `latest` limit
+     * leaves no slack after, fading out by the middle, outline included. A
+     * milestone keeps the red outline of the `critical` class. Pushing an
+     * entry without slack after shows on the arrows (`EdgeArrow`) and, when
+     * that entry is late, in `drawPushedLate`.
+     */
+    drawCritical() {
+        this.$critical?.remove();
+        this.$critical = null;
+        this.$pushedLate?.remove();
+        this.$pushedLate = null;
+        const { entry } = this;
+        if (entry.kind === 'group' || entry.display.invalid) return;
+        const limits = criticalLimitsOf(this.chart.core.state, entry);
+        if (!this.late) this.drawPushedLate(limits);
+        const edges = new Set(
+            limits.filter(({ id }) => id === entry.id).map(({ edge }) => edge),
+        );
+        if (entry.kind === 'task' && edges.size > 0) {
+            this.$critical = createSVG('g', { class: 'critical-shade' });
+            const { url } = createGradient(
+                this.$critical,
+                { x1: 0, x2: 1, y1: 0, y2: 0 },
+                [
+                    { offset: 0, opacity: edges.has('start') ? 1 : 0 },
+                    { offset: 0.5, opacity: 0 },
+                    { offset: 1, opacity: edges.has('end') ? 1 : 0 },
+                ].map((stop) => ({ ...stop, class: 'critical-stop' })),
+            );
+            this.$criticalRect = createSVG('rect', {
+                ...this.barRect(),
+                rx: this.chart.options.bar_corner_radius,
+                ry: this.chart.options.bar_corner_radius,
+                fill: url,
+                stroke: url,
+                append_to: this.$critical,
+            });
+            const label = this.bar_group.querySelector('.bar-label');
+            this.bar_group.insertBefore(this.$critical, label);
+        }
+        this.updateCritical();
+    }
+
+    /**
+     * Names the entry this one pushes furthest past its latest end, with its
+     * late label (`Proof 1d late`), right of the bar above where the arrows
+     * leave it.
+     * @param limits the entry's `criticalLimitsOf`
+     */
+    drawPushedLate(limits) {
+        const { state } = this.chart.core;
+        const lateness = ({ holder, late }) =>
+            scheduledEnd(holder).epochNanoseconds - late.from.epochNanoseconds;
+        const furthest = [...new Set(limits.map(({ id }) => id))]
+            .filter((id) => id !== this.entry.id)
+            .map((id) => state.entry(id))
+            .map((holder) => ({
+                holder,
+                late: lateOf(holder, missedLatestOf(state, holder)),
+            }))
+            .filter(({ late }) => late)
+            .sort((a, b) => (lateness(b) > lateness(a) ? 1 : -1))[0];
+        if (!furthest) return;
+        const { holder, late } = furthest;
+        const { y, height } = this.barRect();
+        this.$pushedLate = createSVG('text', {
+            x: 0,
+            y: y + height / 2 - PUSHED_LATE_RISE,
+            class: 'pushed-late-label',
+            append_to: this.bar_group,
+        });
+        this.$pushedLate.textContent = `${entryNames(state)(holder.id)} ${lateLabel(holder, late)}`;
+    }
+
+    /** Fits the critical shade to the bar as shown, the pushed-late label beside it. */
+    updateCritical() {
+        const box = this.shape();
+        this.$criticalRect?.setAttribute('x', box.x);
+        this.$criticalRect?.setAttribute('width', box.width);
+        this.$pushedLate?.setAttribute('x', box.x + box.width + LABEL_GAP);
+    }
+
+    /** Draws a group per slack line into `$slack`, behind the other marks. */
     drawSlack(slack) {
         const { state } = this.chart.core;
         const toX = (instant) => this.chart.viewport.dateToX(instant);
@@ -387,16 +483,13 @@ export default class Bar {
                 direction,
             );
         const lines = slackLines(this.entry, slack, toX, shift);
-        this.slackEnds = {
-            start: lines.before?.x1 ?? null,
-            end: lines.after?.x2 ?? null,
-        };
         const y = this.getY() + this.getHeight() - 1;
-        this.slackGroups = [];
+        this.$slack = createSVG('g', { class: 'slack-lines' });
+        this.bar_group.prepend(this.$slack);
         for (const [side, { x1, x2 }] of Object.entries(lines)) {
             const group = createSVG('g', {
                 class: `slack ${side}`,
-                append_to: this.$marks,
+                append_to: this.$slack,
             });
             createSVG('title', { append_to: group }).textContent = slackHint(
                 this.entry,
@@ -427,20 +520,6 @@ export default class Bar {
             });
             label.textContent = slackLabel(slack[side]);
             if (label.getBBox().width > x2 - x1) label.remove();
-            this.slackGroups.push({
-                side: side === 'before' ? 'start' : 'end',
-                group,
-            });
-        }
-    }
-
-    /** Moves each slack line with the drag shift of its side. */
-    updateSlack() {
-        for (const { side, group } of this.slackGroups ?? []) {
-            group.setAttribute(
-                'transform',
-                `translate(${this.dragShift[side]} 0)`,
-            );
         }
     }
 
@@ -714,14 +793,18 @@ export default class Bar {
                     }),
                 );
             }
-            // Shown in the limit mode in place of the resize handles.
-            for (const edge of ['start', 'end'])
-                createSVG('rect', {
+        }
+        // Shown in the limit mode in place of the resize handles.
+        if (!this.chart.options.readonly_dates)
+            for (const edge of ['start', 'end']) {
+                const handle = createSVG('rect', {
                     ...this.handleRect(this.timeHandleX(edge)),
                     class: `handle time ${edge}`,
                     append_to: this.handle_group,
                 });
-        }
+                createSVG('title', { append_to: handle });
+                this.markTimeHandle(handle, edge);
+            }
 
         if (!this.chart.options.readonly_progress && this.$bar_progress) {
             this.$handle_progress = createSVG('circle', {
@@ -772,13 +855,15 @@ export default class Bar {
 
     /**
      * Draws the bar from its entry in the State with `values` over it, marks
-     * included; `null` draws the entry as it is.
+     * included; `null` draws the entry as it is. The slack lines stay as
+     * drawn at rest, or hide with `hideSlack`.
      */
-    showPreview(values) {
+    showPreview(values, hideSlack = false) {
         const entry = this.chart.core.state.entry(this.entry.id);
         const { missedLatest, ...entryValues } = values ?? {};
         this.entry = values ? { ...entry, ...entryValues } : entry;
-        this.slackHidden = Boolean(values);
+        this.slackHidden = Boolean(values) && hideSlack;
+        this.slackHeld = Boolean(values) && !hideSlack;
         this.reposition(missedLatest);
     }
 
@@ -873,13 +958,13 @@ export default class Bar {
         this.updateHandlePosition();
         this.updateLate();
         this.updateOverdueEffort();
+        this.updateCritical();
         this.drawUnavailable();
         const rest = this.barRect();
         this.$unavailable?.setAttribute(
             'transform',
             `translate(${this.$bar.getX() - rest.x} 0)`,
         );
-        this.updateSlack();
         this.updateArrowPosition();
     }
 
@@ -996,17 +1081,46 @@ export default class Bar {
         )) {
             const edge = handle.classList.contains('start') ? 'start' : 'end';
             handle.setAttribute('x', this.timeHandleX(edge) - HANDLE_WIDTH / 2);
+            this.markTimeHandle(handle, edge);
         }
     }
 
+    /** Marks the time handle of `edge` `set` when the edge has a time of its own. */
+    markTimeHandle(handle, edge) {
+        const set = hasOwnTime(this.entry, edge);
+        handle.classList.toggle('set', set);
+        handle.querySelector('title').textContent = set
+            ? 'Drag to move this time limit; double-click to remove it.'
+            : 'Drag to set a time limit.';
+    }
+
     /**
-     * The x of the time handle of `edge`: the outer end of the slack line on
-     * that side, else the edge, as shown.
+     * The x of the time handle of `edge`: at its own time, else at the edge
+     * as shown. A milestone's handles sit half its diamond out, at the tip
+     * on their side, so an earliest and a latest at one time stay apart.
      */
     timeHandleX(edge) {
-        const slackEnd = this.slackEnds?.[edge];
-        if (slackEnd != null) return slackEnd + (this.dragShift?.[edge] ?? 0);
-        return edge === 'start' ? this.$bar.getX() : this.$bar.getEndX();
+        const own = ownTimeOf(this.entry, edge);
+        if (own)
+            return (
+                this.chart.viewport.dateToX(own) +
+                this.timeHandleTip(edge) +
+                (this.dragShift?.[edge] ?? 0)
+            );
+        const { x, width } = shapeBox(this.entry.kind, {
+            x: this.$bar.getX(),
+            y: 0,
+            width: this.$bar.getWidth(),
+            height: 0,
+        });
+        return edge === 'start' ? x : x + width;
+    }
+
+    /** Px from the time to the time handle of `edge`: a milestone's diamond tip on that side, else 0. */
+    timeHandleTip(edge) {
+        if (this.entry.kind !== 'milestone') return 0;
+        const { width } = shapeBox('milestone', this.barRect());
+        return ((edge === 'start' ? -1 : 1) * width) / 2;
     }
 
     /**

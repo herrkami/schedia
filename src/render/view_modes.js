@@ -220,7 +220,7 @@ const DEFAULT_OPTIONS = {
     arrows: 'edges', // 'edges' | 'entries'
     auto_move_label: false,
     bar_corner_radius: 3,
-    bar_height: 30,
+    bar_height: 22,
     container_height: 'auto',
     column_width: null,
     date_format: 'YYYY-MM-DD HH:mm',

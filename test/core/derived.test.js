@@ -2,7 +2,11 @@ import { describe, expect, test } from 'vitest';
 import { Temporal } from '../../src/time/temporal_utils.js';
 import { State } from '../../src/core/state.js';
 import { schedule } from '../../src/core/scheduler.js';
-import { allowedEdgesOf, slackOf } from '../../src/core/index.js';
+import {
+    allowedEdgesOf,
+    criticalLimitsOf,
+    slackOf,
+} from '../../src/core/index.js';
 import { parseEntry } from '../../src/spec/entry.js';
 import { TimeSet } from '../../src/time/time_set.js';
 
@@ -33,6 +37,71 @@ const weekdays = TimeSet.weekly(
     ),
     'UTC',
 );
+
+describe('criticalLimitsOf', () => {
+    const critical = (state, id) =>
+        criticalLimitsOf(state, state.entry(id)).map(({ id, edge, limit }) => ({
+            id,
+            edge,
+            limit: limit.ref ?? limit.toString(),
+        }));
+
+    test('an own latest time the entry reaches', () => {
+        const state = run([
+            {
+                id: 'A',
+                start: { earliest: '2026-12-01' },
+                end: { latest: '2026-12-03' },
+                effort: '2d',
+            },
+        ]);
+        expect(critical(state, 'A')).toEqual([
+            { id: 'A', edge: 'end', limit: '2026-12-03T00:00:00Z' },
+        ]);
+    });
+
+    test('a latest dependency the entry reaches', () => {
+        const state = run([
+            { id: 'M', kind: 'milestone', start: { earliest: '2026-12-10' } },
+            {
+                id: 'B',
+                start: { earliest: '2026-12-07' },
+                end: { latest: '1d before M.start' },
+                effort: '2d',
+            },
+        ]);
+        expect(critical(state, 'B')).toEqual([
+            { id: 'B', edge: 'end', limit: 'M' },
+        ]);
+    });
+
+    test('the limit of an entry it pushes', () => {
+        const state = run([
+            { id: 'A', start: { earliest: '2026-12-01' }, effort: '1d' },
+            {
+                id: 'B',
+                start: { earliest: 'A.end' },
+                end: { latest: '2026-12-03' },
+                effort: '1d',
+            },
+        ]);
+        expect(critical(state, 'A')).toEqual([
+            { id: 'B', edge: 'end', limit: '2026-12-03T00:00:00Z' },
+        ]);
+    });
+
+    test('none with slack after', () => {
+        const state = run([
+            {
+                id: 'A',
+                start: { earliest: '2026-12-01' },
+                end: { latest: '2026-12-05' },
+                effort: '2d',
+            },
+        ]);
+        expect(critical(state, 'A')).toEqual([]);
+    });
+});
 
 describe('slackOf', () => {
     test('a late entry has no slack after', () => {

@@ -130,19 +130,22 @@ describe('Core#setConflicts', () => {
         expect(preview.refusal.cause.instant).toEqual(at('2026-03-06T00:00Z'));
     });
 
-    test('a time edit that makes a dependency give way is refused', () => {
+    test('a time edit that makes a dependency give way is not refused', () => {
         const C = { id: 'C', start: { earliest: 'A.end' }, effort: '1d' };
         const core = load([A, C]);
         core.setConflicts('flag');
-        const preview = core.preview({
+        const edit = {
             type: 'time',
             id: 'C',
             edge: 'end',
             instant: at('2026-03-05T00:00Z'),
-        });
-        // C's own end time would leave its start at most 03-04.
-        expect(preview.refusal.cause.limit).toBe(
-            core.state.entry('C').planned[0].start.earliest[0],
+        };
+        // C's own end time leaves its start at most 03-04: the dependency
+        // gives way.
+        expect(core.preview(edit).refusal).toBeNull();
+        core.request(edit);
+        expect(core.problems.map(({ code }) => code)).toContain(
+            'dropped-dependency',
         );
     });
 });

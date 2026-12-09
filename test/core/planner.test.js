@@ -1322,6 +1322,23 @@ describe('Planner wiring edits', () => {
         expect(planner.apply(edit).rejection.code).toBe('unknown-dependency');
     });
 
+    test('undepend refuses removing the last limit that places the entry', () => {
+        const { state, planner } = setup([
+            A,
+            { id: 'B', end: { latest: 'A.start' }, effort: '1d' },
+        ]);
+        const before = state.entries;
+        const edit = {
+            type: 'undepend',
+            ...key('B', 'end', 'latest', { id: 'A', edge: 'start' }, 'after'),
+        };
+        expect(planner.apply(edit)).toMatchObject({
+            granted: false,
+            rejection: { code: 'missing-limit', ids: ['B'] },
+        });
+        expect(state.entries).toEqual(before);
+    });
+
     const rewire = (from, head, tail) => ({
         type: 'rewire',
         ...from,
@@ -1339,6 +1356,7 @@ describe('Planner wiring edits', () => {
                         offset: { duration: '1d', in: 'office' },
                     },
                 },
+                end: { latest: '2026-03-20' },
                 effort: '1d',
             },
             C,
@@ -1360,7 +1378,12 @@ describe('Planner wiring edits', () => {
         // B starts 03-03, before L on 03-10.
         const { state, planner } = setup([
             A,
-            { id: 'B', start: { earliest: '1d after A.start' }, effort: '1d' },
+            {
+                id: 'B',
+                start: { earliest: '1d after A.start' },
+                end: { latest: '2026-03-20' },
+                effort: '1d',
+            },
             L,
         ]);
         const edit = rewire(
@@ -1370,6 +1393,25 @@ describe('Planner wiring edits', () => {
         );
         expect(planner.apply(edit).granted).toBe(true);
         expect(spec(state, 'B').start).toEqual({ latest: '1d before L.start' });
+    });
+
+    test('rewire refuses leaving its entry without a limit that places it', () => {
+        const { state, planner } = setup([
+            A,
+            { id: 'B', start: { earliest: 'A.end' }, effort: '1d' },
+            C,
+        ]);
+        const before = state.entries;
+        const edit = rewire(
+            key('B', 'start', 'earliest', aEnd, 'after'),
+            { id: 'C', edge: 'start' },
+            aEnd,
+        );
+        expect(planner.apply(edit).rejection).toMatchObject({
+            code: 'missing-limit',
+            ids: ['B'],
+        });
+        expect(state.entries).toEqual(before);
     });
 
     test('a refused rewire changes nothing', () => {
@@ -1526,19 +1568,23 @@ describe('Planner time edit', () => {
         expect(formatted(state, 'C').start).toEqual({ at: '2026-03-04' });
     });
 
-    test('a milestone scheduled from its end replaces its latest time', () => {
+    test('a milestone takes an earliest on its start and a latest on its end', () => {
         const { state, planner } = setup([
             { id: 'M', kind: 'milestone', end: { latest: '2026-03-09' } },
         ]);
+        expect(planner.apply(time('M', 'start', '2026-03-05')).granted).toBe(
+            true,
+        );
+        expect(formatted(state, 'M').start).toEqual({ earliest: '2026-03-05' });
+        expect(formatted(state, 'M').end).toEqual({ latest: '2026-03-09' });
         expect(planner.apply(time('M', 'end', '2026-03-11')).granted).toBe(
             true,
         );
-        const m = formatted(state, 'M');
-        expect(m.end).toEqual({ latest: '2026-03-11' });
-        expect(m.start).toBeUndefined();
+        expect(formatted(state, 'M').end).toEqual({ latest: '2026-03-11' });
+        expect(formatted(state, 'M').start).toEqual({ earliest: '2026-03-05' });
     });
 
-    test('a milestone takes its time on the edge it is scheduled from', () => {
+    test('a whole milestone drag writes its earliest and its latest there', () => {
         const { state, planner } = setup([
             { id: 'M', kind: 'milestone', end: { latest: '2026-03-09' } },
         ]);
@@ -1546,8 +1592,8 @@ describe('Planner time edit', () => {
             true,
         );
         const m = formatted(state, 'M');
+        expect(m.start).toEqual({ earliest: '2026-03-11' });
         expect(m.end).toEqual({ latest: '2026-03-11' });
-        expect(m.start).toBeUndefined();
     });
 
     test('clears a placement counted from the written edge', () => {
@@ -1601,6 +1647,82 @@ describe('Planner time edit', () => {
             granted: false,
             rejection: { code: 'invalid-edit' },
         });
+    });
+
+    test('untime start removes the own times of the start, not its dependencies', () => {
+        const { state, planner } = setup([
+            A,
+            {
+                id: 'B',
+                start: { earliest: ['2026-03-01', 'A.end'] },
+                effort: '1d',
+            },
+        ]);
+        expect(
+            planner.apply({ type: 'untime', id: 'B', edge: 'start' }).granted,
+        ).toBe(true);
+        expect(formatted(state, 'B').start).toEqual({ earliest: 'A.end' });
+    });
+
+    test('untime end removes the own times of the end', () => {
+        const { state, planner } = setup([
+            { ...A, end: { latest: '2026-03-09' } },
+        ]);
+        expect(
+            planner.apply({ type: 'untime', id: 'A', edge: 'end' }).granted,
+        ).toBe(true);
+        expect(formatted(state, 'A').end).toBeUndefined();
+        expect(formatted(state, 'A').start).toEqual({ earliest: '2026-03-02' });
+    });
+
+    test('untime on a milestone removes the time of that edge only', () => {
+        const { state, planner } = setup([
+            {
+                id: 'M',
+                kind: 'milestone',
+                start: { earliest: '2026-03-04' },
+                end: { latest: '2026-03-09' },
+            },
+        ]);
+        expect(
+            planner.apply({ type: 'untime', id: 'M', edge: 'start' }).granted,
+        ).toBe(true);
+        expect(formatted(state, 'M').start).toBeUndefined();
+        expect(formatted(state, 'M').end).toEqual({ latest: '2026-03-09' });
+    });
+
+    test('untime refuses removing the last limit that places the entry', () => {
+        const { state, planner } = setup([
+            {
+                id: 'M',
+                kind: 'milestone',
+                start: { latest: '2026-03-04' },
+                end: { latest: '2026-03-09' },
+            },
+        ]);
+        const before = state.entries;
+        expect(
+            planner.apply({ type: 'untime', id: 'M', edge: 'end' }),
+        ).toMatchObject({
+            granted: false,
+            rejection: { code: 'missing-limit', ids: ['M'] },
+        });
+        expect(state.entries).toEqual(before);
+    });
+
+    test('untime on an edge without an own time is unknown-time', () => {
+        const { state, planner } = setup();
+        const before = state.entries;
+        expect(
+            planner.apply({ type: 'untime', id: 'A', edge: 'end' }),
+        ).toMatchObject({
+            granted: false,
+            rejection: { code: 'unknown-time' },
+        });
+        expect(
+            planner.apply({ type: 'untime', id: 'A', edge: 'both' }),
+        ).toMatchObject({ rejection: { code: 'invalid-edit' } });
+        expect(state.entries).toEqual(before);
     });
 
     test('a malformed time edit is invalid-edit', () => {

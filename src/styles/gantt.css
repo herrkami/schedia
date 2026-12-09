@@ -389,9 +389,26 @@
         transform: rotate(45deg);
     }
 
-    & .bar-wrapper.critical .bar {
+    & .bar-wrapper.critical .bar.milestone {
         stroke: var(--g-critical-color);
         stroke-width: 2;
+    }
+
+    & .critical-shade {
+        pointer-events: none;
+
+        & rect {
+            fill-opacity: 0.55;
+            stroke-width: 2;
+        }
+    }
+
+    & .critical-stop {
+        stop-color: var(--g-critical-color);
+    }
+
+    & .arrow .critical-from {
+        stop-color: var(--g-arrow-color);
     }
 
     /* Only hover text: a press on them starts nothing. */
@@ -413,6 +430,11 @@
         font-size: 10px;
         text-anchor: middle;
         pointer-events: none;
+    }
+
+    & .arrow .pushes-critical,
+    & .arrow .pushes-critical path {
+        stroke: var(--g-critical-color);
     }
 
     & .arrow .dropped {
@@ -471,6 +493,13 @@
         dominant-baseline: central;
     }
 
+    & .pushed-late-label {
+        fill: var(--g-critical-color);
+        font-size: 10px;
+        font-weight: 700;
+        pointer-events: none;
+    }
+
     & .overdue-effort-shade {
         fill: var(--g-overdue-effort-color);
         cursor: help;
@@ -520,8 +549,32 @@
 }
 
 .gantt-container.limit-mode .gantt {
-    & .handle:is(.left, .right) {
+    & .handle:is(.left, .right, .progress) {
         display: none;
+    }
+
+    /* What the limit mode does not edit is toned down. */
+    &
+        .bar-wrapper
+        :is(.bar, .bar-progress, .bar-expected-progress, .bar-label, .bar-img) {
+        opacity: 0.35;
+        filter: grayscale(1);
+    }
+
+    & .handle.time:not(.set) {
+        opacity: 0.3;
+    }
+
+    /* Thickened on hover: a double-click removes the limit. */
+    & .handle.time.set:hover,
+    & .arrow .handle.offset:hover {
+        stroke: var(--g-drag-limit-color);
+        stroke-width: 2;
+    }
+
+    & .arrow .offset-section:hover {
+        stroke: var(--g-drag-limit-color);
+        stroke-width: 5;
     }
 
     & .handle:is(.time, .offset) {

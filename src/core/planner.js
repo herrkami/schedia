@@ -14,11 +14,15 @@ import {
     describeLimit,
     dependencyTypeFor,
     findDependency,
+    hasOwnTime,
+    ownTimeOf,
     isFixed,
+    ownTimeListOf,
     shiftByOffset,
 } from './limits.js';
 import { snap } from './snap.js';
 import {
+    isPlaceable,
     isScheduledForward,
     plannedSpan,
     scheduledEnd,
@@ -32,6 +36,14 @@ const reject = (code, message, ids, details) => ({
 });
 
 const grant = (...ids) => ({ granted: true, changed: new Set(ids) });
+
+/** The rejection of an edit that leaves `entry` without the limits it is placed by (`isPlaceable`). */
+const unplaceable = ({ id }) =>
+    reject(
+        'missing-limit',
+        `${id} needs an earliest limit or a latest end to be placed`,
+        [id],
+    );
 
 const exactNanoseconds = (duration) =>
     durationNanoseconds(exactDuration(duration));
@@ -118,6 +130,10 @@ function malformation(edit) {
             return isFixed(edit.instant)
                 ? null
                 : 'time needs instant as an Instant';
+        case 'untime':
+            return ['start', 'end'].includes(edit.edge)
+                ? null
+                : 'untime edge must be start or end';
         default:
             return `unknown edit type ${edit.type}`;
     }
@@ -297,6 +313,8 @@ export class Planner {
                 return this.#rewire(known, edit);
             case 'time':
                 return this.#time(known, edit.edge, this.snap(edit.instant));
+            case 'untime':
+                return this.#untime(known, edit.edge);
         }
     }
 
@@ -451,6 +469,12 @@ export class Planner {
     #replace(entry, placement) {
         this.state.replace({ ...entry, placement });
         return grant(entry.id);
+    }
+
+    /** Replaces `entry` keeping its placement; refused if that leaves it unplaceable. */
+    #replaceKeepingPlaceable(entry) {
+        if (!isPlaceable(entry)) return unplaceable(entry);
+        return this.#replace(entry, entry.placement ?? null);
     }
 
     /**
@@ -721,10 +745,7 @@ export class Planner {
     #undepend(entry, key) {
         const { limit, rejection } = this.#keyed(entry, key);
         if (!limit) return { granted: false, rejection };
-        return this.#replace(
-            withLimitRemoved(entry, limit),
-            entry.placement ?? null,
-        );
+        return this.#replaceKeepingPlaceable(withLimitRemoved(entry, limit));
     }
 
     /**
@@ -749,6 +770,12 @@ export class Planner {
             limit.offset,
             limit.offsetIn,
         );
+        const rewired = this.state.entry(entry.id);
+        if (result.granted && !isPlaceable(rewired)) {
+            this.state.replace(entry);
+            if (head !== entry) this.state.replace(head);
+            return unplaceable(entry);
+        }
         if (!result.granted) {
             this.state.replace(entry);
             return result;
@@ -757,10 +784,45 @@ export class Planner {
     }
 
     /**
+     * Removes the edge's own times from the list a time edit writes
+     * (`earliest` of the first start, `latest` of the last end).
+     */
+    #untime(entry, edge) {
+        const { id } = entry;
+        if (entry.kind === 'group') {
+            return reject('invalid-edit', `invalid edit: ${id} is a group`, [
+                id,
+            ]);
+        }
+        if (!hasOwnTime(entry, edge)) {
+            return reject(
+                'unknown-time',
+                `${id} has no time of its own on its ${edge}`,
+                [id],
+            );
+        }
+        const at = ownTimeListOf(entry, edge);
+        const planned = entry.planned[at.index];
+        const limits = planned[at.edge];
+        const written = {
+            ...planned,
+            [at.edge]: {
+                ...limits,
+                [at.list]: limits[at.list].filter((limit) => !isFixed(limit)),
+            },
+        };
+        return this.#replaceKeepingPlaceable({
+            ...entry,
+            planned: entry.planned.map((each, i) =>
+                i === at.index ? written : each,
+            ),
+        });
+    }
+
+    /**
      * Writes `instant` (snapped) as the time limit of the first start, the
      * last end or, for `'both'`, the start with the end an effort of
-     * available time later. A milestone writes its one time on the edge it
-     * is scheduled from. Under `effortFit` `'fit'`, a task's first effort
+     * available time later. Under `effortFit` `'fit'`, a task's first effort
      * changes by the available time the edge travels from its scheduled
      * position. A placement counted from a written edge is cleared.
      */
@@ -771,31 +833,13 @@ export class Planner {
                 id,
             ]);
         }
-        const forward = isScheduledForward(entry);
-        if (entry.kind === 'milestone') edge = forward ? 'start' : 'end';
-        // The own time in the written list that counts: the latest in
-        // `earliest`, the earliest in `latest`; the others never set the edge.
-        const ownTime = (side) => {
-            const times =
-                side === 'start'
-                    ? entry.planned[0].start.earliest.filter(isFixed)
-                    : entry.planned.at(-1).end.latest.filter(isFixed);
-            const sign = side === 'start' ? 1 : -1;
-            return times.reduce(
-                (best, time) =>
-                    !best || sign * Temporal.Instant.compare(time, best) > 0
-                        ? time
-                        : best,
-                undefined,
-            );
-        };
         let written = entry;
         if (edge !== 'end')
             written = withTimeWritten(
                 written,
                 'start',
                 instant,
-                ownTime('start'),
+                ownTimeOf(entry, 'start'),
             );
         if (edge !== 'start') {
             const end =
@@ -808,7 +852,12 @@ export class Planner {
                           1,
                       )
                     : instant;
-            written = withTimeWritten(written, 'end', end, ownTime('end'));
+            written = withTimeWritten(
+                written,
+                'end',
+                end,
+                ownTimeOf(entry, 'end'),
+            );
         }
         if (
             this.effortFit === 'fit' &&

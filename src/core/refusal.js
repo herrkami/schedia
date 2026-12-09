@@ -117,11 +117,17 @@ function edgeRefusal(state, edit, entry) {
     return null;
 }
 
-/** The edges a `time` edit asks for, as a resize names them. */
+/**
+ * The edges a `time` edit asks for, as a resize names them. A written end
+ * lands only on an entry scheduled from its end, or a task whose effort
+ * fits; a milestone's start and end are one instant, asked as `from`.
+ */
 function askedByTime({ edge, instant }, entry, effortFit) {
     const forward = isScheduledForward(entry);
-    if (entry.kind === 'milestone')
-        return forward ? { from: instant } : { end: instant };
+    if (entry.kind === 'milestone') {
+        if (edge !== 'end') return { from: instant };
+        return forward ? {} : { end: instant };
+    }
     const endLands = effortFit === 'fit' || !forward;
     return {
         from: edge === 'end' ? undefined : instant,
@@ -133,28 +139,25 @@ function askedByTime({ edge, instant }, entry, effortFit) {
 export const rejectionRefusal = ({ rejection }) =>
     causeOf(rejection.instant, rejection.limit);
 
+/** Edits that write a limit: whatever problems the limit brings show instead of refusing it. */
+const WRITES_LIMIT = new Set(['time', 'offset']);
+
 /**
- * The refusal of a granted edit, previewed in `state` with `problems`: a new
- * `late`, `conflict` or `dropped-dependency` (not among `kept`, from `keptProblems`), else the
+ * The refusal of a granted edit, previewed in `state` with `problems`: for
+ * an edit not writing a limit, a new `late`, `conflict` or
+ * `dropped-dependency` (not among `kept`, from `keptProblems`); else the
  * dragged edge landing elsewhere than asked; null for none. A `time` edit
  * asks for the edges it writes, but not for the end of a task scheduled
- * forward under `effortFit` `'flag'`, whose bar stays; under `'flag'` its
- * own entry may become late, since the effort stays and the miss is shown.
+ * forward under `effortFit` `'flag'`, whose bar stays.
  * @returns {{ cause: { instant: Temporal.Instant | null, limit: object | null } } | null}
  */
 export function refusalOf(state, edit, problems, kept, effortFit = 'flag') {
     const entry = state.entry(edit.id);
-    const flagsOwnLateness = edit.type === 'time' && effortFit === 'flag';
-    const added = problems.find(
-        (problem) =>
-            REFUSING.has(problem.code) &&
-            !isKept(problem, kept) &&
-            !(
-                flagsOwnLateness &&
-                problem.code === 'late' &&
-                problem.ids[0] === edit.id
-            ),
-    );
+    const added =
+        !WRITES_LIMIT.has(edit.type) &&
+        problems.find(
+            (problem) => REFUSING.has(problem.code) && !isKept(problem, kept),
+        );
     if (added) {
         const limit = newProblemLimit(added, entry);
         return causeOf(scheduledInstant(limit, state), limit);

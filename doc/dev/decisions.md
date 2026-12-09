@@ -590,10 +590,10 @@ Rejected: only names (still a search in a large chart), only the link (no text t
 
 ### The late mark
 
-The late mark starts at the earlier of the window's `end.latest` (when the last scheduled end exceeds it) and the earliest own `end.latest` limit the scheduled end misses (`missedLatestOf`, dropped conflict anchors included); its cause is that of the chosen side.
+The late mark starts at the earliest own end `latest` limit the scheduled end misses (`missedLatestOf`: own limits resolved against where their anchors are, dropped conflict dependencies included), the same misses the `late` problems report; its cause is that limit. An entry whose end only makes another entry miss a limit is critical, not late: it names the entry it pushes furthest with that entry's late label (`Proof 1d late`, see "The critical highlight shows its limit"). Decided by the user (2026-12-09).
 
-- Why: the window's `end.latest` is null or loose when a conflict anchor was dropped, so the mark would be missing while a `late` problem is reported; the earlier instant is where the entry first misses a limit and shows the largest lateness. Render takes the core helper's result, which shares `missedBy` with `lateProblems`, so the mark and the problems agree and render holds no scheduler rule. A bar computes it once per draw and passes it to `lateOf`, the late label and the hint; during a drag it takes the preview's `missedLatest` (see "A preview carries its lateness").
-- Rejected: the later of the two (hides the first miss); computing the miss in render (duplicates the scheduler's `late` rule).
+- Why: the window's `end.latest` counts a latest dependency from its anchor's latest end, not from where the anchor is, so an entry was marked late for a day its anchor was already marked late for (Translate "4d after end of Draft", Draft late by Proof: Translate 1d late though its limit held against where Draft ends), and the mark switched between the two readings depending on whether a conflict dropped the dependency from the window. A limit passed back from the entries an entry pushes is no limit of its own: marking it late counted the dependent's miss twice and read as if the entry missed a limit (Draft, which has only an earliest start, showed "1d late" with a hover line to Proof's start).
+- Rejected: the earlier of the window's `end.latest` and the missed own limit (the earlier rule, see above); resolving latest dependencies against scheduled edges in the window pass (nothing is placed yet when it runs); a label "1d late for Proof" on the pushing entry's own late mark (still reads as its own lateness).
 
 ### A new now redraws all bars
 
@@ -817,6 +817,20 @@ A `move` writes the placement that puts the entry at the new start and keeps eve
 - Without a limit to name (a rejection without `limit`, a window side without a cause), the cause's `limit` is null and its `instant` is where the edge landed, null for a rejection without `instant`. The `outside-slack` rejection carries `instant`, the allowed edge its placement counts from.
 - `Core#problems` exposes the kept problems (read-only getter).
 
+### Limit edits may create problems
+
+A `time` or `offset` edit is never refused for a new `late`, `conflict` or `dropped-dependency` problem; the problem shows in the preview and after the request. A `time` step whose edge would not land where asked is still refused. Decided by the user (2026-12-09).
+
+- Why: writing a limit that cannot hold is a fair thing to plan, and the problems say what it costs. Before, a `time` edit could make its own entry late (under `effortFit` `'flag'`) but not another entry, and an offset drag could not go back from 4d to 2d into the conflict the chart was loaded with (Translate), since that conflict was no longer among the kept problems.
+- Rejected: refusing offset edits only (time and offset drags are one gesture in the limit mode); allowing only problems already there at the drag's start (the case above).
+
+### Removing a limit never leaves an entry unplaceable
+
+An `undepend`, `rewire` or `untime` edit that would leave its entry without the limits the Scheduler places it by (`isPlaceable`: an earliest limit or a latest end; for a group an earliest start and an end limit) is rejected with `missing-limit`. Decided by the user (2026-12-09).
+
+- Why: the entry would get no schedule and no bar. Double-clicking Delivery's only latest end left it unplaced while the old drawing stayed, and the next full redraw (removing Print's dependency) dropped Delivery and its arrow to Review, which looked like a side effect of that removal.
+- Rejected: granting the removal and showing the `missing-limit` problem with the bar gone (a double-click that deletes a bar is too easy to do by accident).
+
 ### Drags step through the preview
 
 A move or resize steps from its accepted position toward the pointer's snapped position, one `Core#step` per `Core#preview`, within `STEP_BUDGET_MS = 8` per frame and at least one check per frame (drag-stops spec, "Stepping"). Points the spec leaves open:
@@ -871,8 +885,8 @@ Planner edits `depend { id, edge, ref }`, `undepend { â€¦key }` and `rewire { â€
 Planner edit `{ type: 'time', id, edge: 'start' | 'end' | 'both', instant }` writes a time limit, for Shift-drags on bar handles (project 3, phase 2). `start` writes into the first start's `earliest`, `end` into the last end's `latest`; the instant is snapped like a move.
 
 - The own time that counts in the written list (the latest in `earliest`, the earliest in `latest`) is replaced, in both lists of the edge, so an `at` lock stays `at`; without one, the time is appended beside the dependencies. Why: one time per gesture, and times that can never set the edge do not pile up; a dependency that sets the edge keeps holding, and the drag stops where it holds.
-- Under `'flag'` a `time` edit may make its own entry `late` (the span too short for the effort shows as late); lateness of other entries still stops the drag.
-- A milestone writes its one time on the edge it is scheduled from, whatever `edge` says. Groups are `invalid-edit` (they change only through dependencies).
+- Under `'flag'` a `time` edit may make its own entry `late` (the span too short for the effort shows as late); since "Limit edits may create problems", it may make other entries late too.
+- A milestone writes like a task: `start` its earliest, `end` its latest, `both` the two at one instant (its effort is zero). Groups are `invalid-edit` (they change only through dependencies). Decided by the user (2026-12-09): a milestone's two handles had written one time on the edge it is scheduled from, so a set start handle showed its latest end and read as an earliest (Delivery, with only a latest end, showed 4d slack before next to a "set" start handle). Rejected: one handle for the one time (hides that a milestone has an earliest and a latest like any entry).
 - A placement counted from a written edge (`+` from the start, `-` from the end; any for `both`) is cleared. Why: the edge lands where it was dropped, not a placement away from it.
 - `both` writes the start time and an end time one total effort of available time later, and keeps the effort (user, 2026-12-08).
 - `effortFit` (`Planner#setEffortFit`, `Core#setEffortFit`, the facade option `effort_fit`): `'flag'` (default) keeps the effort, so a span too short shows as `late` and one too long as slack; `'fit'` changes the first PlannedSlot's effort by the available time the edge travels from its scheduled position, as a resize does (`non-positive-effort` below zero). A Planner mode because the Scheduler never writes `planned`.
@@ -965,6 +979,34 @@ Picked by the user from mockups (2026-12-08). Rejected: a vertical drop from the
 ### Offset drags move the bound
 
 An offset drag starts at the bound and reads the pointer as the bound: `offsetAt` is the offset from the anchor to the pointer. The handle sits on the arrowhead at the bound, so the drag moves what the user grabbed. Replaces the offset-bar rule (pointer read as the limited edge; the bar's outer end or the edge held still, depending on whether the offset set the edge): with a late or placed edge, the bound and the edge differ, and a drag to the left grew the offset (user report, 2026-12-08).
+
+### Limit mode as a toggle
+
+The limit mode is toggled with `L` (Escape leaves it) in the chart the pointer entered last; holding Shift still turns it on for as long as it is held. While it is on, what it does not edit (bars, progress, labels) is toned down to 35 % grey, and the resize and progress handles hide. A time handle without a time of its own is drawn at 30 %. A double-click removes a limit: on a set time handle its own times (`untime`), on an offset section or its handle the whole dependency (`undepend`); hovering either thickens it in amber, with a hover text saying what a double-click does. Picked by the user from mockups (2026-12-08: a1, k2, d2, b1). Rejected: tapping Shift to toggle (accidental taps while typing or scrolling sideways), a "Limits" button, a tinted background or ghost (dashed) bars as the mode's sign, red on hover for deletion, outlined, dashed or half-height undefined handles.
+
+Decided by the user (2026-12-08): a double-click on an offset section removes the whole dependency, not only its offset; a press on a bar body in the toggled mode still starts a `time-both` drag; removing an entry's only limit is allowed. Rejected: setting the offset to 0 on a double-click (a second gesture for what an offset drag does), unmovable bars in the toggled mode.
+
+### Where a time handle stands
+
+A task's time handle stands at its own time (`ownTimeOf`, the time that counts in the list a time edit writes), else at its bar's edge, following the bar. A milestone's handles are its earliest and its latest, half its diamond out from their time (at the tips when at the diamond), so the two at one instant stay apart; a drag of either is measured from its time, not from the tip. Decided by the user (2026-12-09).
+
+- Why: a handle is the entry's own limit. Without one it has no time to show, so it follows the edge it would write; what other entries pass back is shown by the slack lines, the red arrows and the pushed-late label. A set handle stays where it was dropped even when a tighter limit binds; the slack and red marks say that it does not bind. Measured from a tip, a milestone's end handle landed a quarter day later than its start handle and snapped to the next day.
+- Rejected: an unset handle at the outer end of the slack line or, without slack, where the negative slack leaves the edge (mixed limits of other entries into the entry's own: Draft's unset end handle sat inside its bar, at the latest end Proof leaves it); a set handle at the binding limit (hid the own time); milestone handles at the slack ends (the start handle jumped back to the end of the entry before after a drag); both milestone handles for one time (see "The `time` edit"); a hint on a set time that does not bind (the slack and red marks suffice).
+- Open: unset handles at an edge many arrows leave (Draft's end) are hard to see at 30 %; the user looks first.
+
+### The critical highlight shows its limit
+
+A critical task is shaded red from the edge whose own `latest` limit leaves it no slack after, fading out by the middle, its outline faded the same way (`criticalLimitsOf`). The dependency that sets it is marked on its arrow: the offset section fades from the arrow's colour at the anchor to red at the tip; an arrow without a section turns red over its last 20px. A milestone keeps the red outline. Picked by the user from mockups (2026-12-08: c4). Rejected: the whole outline red (says nothing about the limit), the gradient without outline, a glowing edge, marking the anchor instead of the arrow, the whole arrow fading from its root.
+
+A task critical through an entry it pushes is not shaded: the `earliest` dependency arrows through which it pushes are red throughout, those whose pushed entry has a limit, in its own `criticalLimitsOf`, that is also in the pusher's (a limit that moves along with the pusher, like Translate's "2d after end of Draft", leaves the pusher its slack). When the pushed entry is late, the pusher names it right of its bar, above where the arrows leave it (`Proof 1d late`, the one it pushes furthest). Picked by the user from mockups (2026-12-09: B and C crossed). Rejected: the end shade on the pusher (reads as a limit of its own), a red origin only (the arrows out of an entry share their exit and trunk, so it names no arrow), the label inside the bar (covers the name). Red arrows are drawn after the others, so a shared trunk shows red.
+
+### Slack lines stay at rest while a bar is dragged
+
+During a move, resize or progress drag the slack lines stay where they were drawn at rest (user, 2026-12-08): the window does not move with the bar. A `time` preview (`time-both`) still hides them, since it moves the window with the bar.
+
+### Bar height from the label
+
+The default `bar_height` is 22: the bar label (Helvetica 13px) measures 15px in the demo, plus about 3.5px above and below (user, 2026-12-08: the text is the limiting factor; 30 before).
 
 ### Limit drags keep the bars still
 

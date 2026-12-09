@@ -197,11 +197,13 @@ export default class Bars {
             const { id, progress } = preview.edit;
             values.set(id, { ...values.get(id), progress });
         }
+        // A time edit moves the window with the bar: its slack is not the State's.
+        const hideSlack = preview?.edit.type === 'time';
         for (const id of this._previewed) {
             if (!values.has(id)) this._showBarPreview(id, null, glide);
         }
         for (const [id, entryValues] of values) {
-            this._showBarPreview(id, entryValues, glide);
+            this._showBarPreview(id, entryValues, glide, hideSlack);
         }
         this._previewed = new Set(values.keys());
         this._drawDragCause(
@@ -227,12 +229,12 @@ export default class Bars {
         this._draggedId = null;
     }
 
-    _showBarPreview(id, values, glide) {
+    _showBarPreview(id, values, glide, hideSlack = false) {
         const bar = this.get(id);
         if (!bar) return;
         const rest = bar.restEdges();
         const shown = bar.shownEdges();
-        bar.showPreview(values);
+        bar.showPreview(values, hideSlack);
         if (!values) this._shownEdges.delete(id);
         const now = bar.restEdges();
         if (glide && (now.start !== rest.start || now.end !== rest.end))
