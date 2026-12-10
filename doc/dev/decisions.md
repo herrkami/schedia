@@ -302,6 +302,15 @@ Upgrades pick the newest release that is at least two weeks old.
 - Known gap: merges done with the workflow's token do not trigger the `push` CI run on `master`; the pull request's CI run covers the same commit content.
 - Rejected: auto-merging everything (no tests for rendering or scheduling yet). A personal access token for `alert-lookup` (a long-lived secret for a small gain). pnpm's `minimumReleaseAge` (only needed if Dependabot falls short).
 
+### Name: Schedia, in a new repository
+
+The library is called Schedia (package `schedia`), from Greek σχεδία, a raft (see the README). It moves to a new GitHub repository `schedia`; the fork of Frappe Gantt is retired.
+
+- Why: the raft is "made off-hand", and the word family moved from "improvised" to "plan" (modern σχέδιο), which matches a planner whose entries move freely within their slack. Sounds like "schedule". Free on npm (2026-12-10).
+- Why a new repository: the fork had nothing worth keeping on GitHub (no stars, issues off, no releases, one merged Dependabot PR), so a push into a new repository is quicker than asking GitHub support to detach the fork.
+- Rejected names: tempogatchi (chosen ad hoc, never liked), Gantium, descriptive compounds (`temporal-gantt`, `tempogantt`), Kairos compounds (Kairogram, Kairoplan, Kairogantt), Temporium, and Schedio (taken on npm).
+- Rejected: GitHub's "detach fork" (keeps the URL and history, but waits on support and keeps nothing else of value).
+
 ## Testing
 
 ### Vitest, run in CI
@@ -355,7 +364,7 @@ Set as `build.cssTarget` in `vite.config.js`.
 The library's CSS is not wrapped in `@layer`.
 
 - Why: unlayered host styles beat layered ones regardless of specificity, so a host page's reset (e.g. Bootstrap's `button`/`select` rules) would restyle the chart's controls. Customization goes through the `--g-*` custom properties instead.
-- Rejected: `@layer tempogatchi` (easy overrides, but host resets win).
+- Rejected: `@layer schedia` (easy overrides, but host resets win).
 
 ## Propagation
 

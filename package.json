@@ -1,5 +1,5 @@
 {
-    "name": "tempogatchi",
+    "name": "schedia",
     "version": "0.1.0",
     "private": true,
     "description": "Interactive SVG Gantt charts built on Temporal, with a scheduler for limits, gaps and availability",
@@ -21,7 +21,7 @@
     },
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/herrkami/temporal_gantt.git"
+        "url": "git+https://github.com/herrkami/schedia.git"
     },
     "files": [
         "src",
@@ -30,9 +30,9 @@
     ],
     "exports": {
         ".": {
-            "require": "./dist/tempogatchi.umd.js",
-            "import": "./dist/tempogatchi.es.js",
-            "style": "./dist/tempogatchi.css"
+            "require": "./dist/schedia.umd.js",
+            "import": "./dist/schedia.es.js",
+            "style": "./dist/schedia.css"
         }
     },
     "keywords": [
@@ -48,9 +48,9 @@
     "author": "Korbinian Schreiber (https://github.com/herrkami)",
     "license": "MIT",
     "bugs": {
-        "url": "https://github.com/herrkami/temporal_gantt/issues"
+        "url": "https://github.com/herrkami/schedia/issues"
     },
-    "homepage": "https://github.com/herrkami/temporal_gantt",
+    "homepage": "https://github.com/herrkami/schedia",
     "dependencies": {
         "temporal-polyfill": "^1.0.8"
     },

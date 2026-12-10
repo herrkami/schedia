@@ -6,15 +6,15 @@ export default defineConfig(({ mode }) => ({
         lib: {
             entry: resolve(import.meta.dirname, 'src/index.js'),
             name: 'Gantt',
-            fileName: 'tempogatchi',
+            fileName: 'schedia',
         },
         cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
         minify: mode !== 'debug',
         sourcemap: mode === 'debug',
         rolldownOptions: {
             output: {
-                assetFileNames: 'tempogatchi[extname]',
-                entryFileNames: 'tempogatchi.[format].js',
+                assetFileNames: 'schedia[extname]',
+                entryFileNames: 'schedia.[format].js',
             },
         },
     },

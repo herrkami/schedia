@@ -1,6 +1,6 @@
 # Architecture
 
-tempogatchi is a fork of Frappe Gantt: an ES-module Gantt chart library in vanilla JavaScript, rendered as SVG, with all time handling in Temporal.
+Schedia started as a fork of Frappe Gantt: an ES-module Gantt chart library in vanilla JavaScript, rendered as SVG, with all time handling in Temporal.
 
 ## Layers
 
@@ -200,4 +200,4 @@ By kind: a task is a bar with progress; a milestone a square rotated into a diam
 
 ## Build
 
-Vite library build from `src/index.js` (exports `Gantt`, `Core` and the spec functions) → `dist/tempogatchi.es.js`, `dist/tempogatchi.umd.js`, `dist/tempogatchi.css`. ESLint and Prettier on `src/` and `test/`. Vitest unit tests in `test/`; renderer and input tests in `test/render/*.dom.test.js` and `test/input/*.dom.test.js` run in happy-dom (`// @vitest-environment happy-dom`, helpers in `test/render/dom.js` stub the layout calls it lacks, such as `getBBox`). GitHub Actions (`.github/workflows/ci.yml`) runs lint, format check, tests and build on pushes to `master` and on pull requests.
+Vite library build from `src/index.js` (exports `Gantt`, `Core` and the spec functions) → `dist/schedia.es.js`, `dist/schedia.umd.js`, `dist/schedia.css`. ESLint and Prettier on `src/` and `test/`. Vitest unit tests in `test/`; renderer and input tests in `test/render/*.dom.test.js` and `test/input/*.dom.test.js` run in happy-dom (`// @vitest-environment happy-dom`, helpers in `test/render/dom.js` stub the layout calls it lacks, such as `getBBox`). GitHub Actions (`.github/workflows/ci.yml`) runs lint, format check, tests and build on pushes to `master` and on pull requests.

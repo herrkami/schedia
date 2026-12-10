@@ -1,16 +1,16 @@
 <div align="center">
-    <h1>tempogatchi</h1>
+    <h1>Schedia</h1>
 
 **A light-weight Gantt library for Temporal.**
 
 </div>
 
 > [!WARNING]
-> **Work in progress.** tempogatchi is under active development. It is not published on npm yet, and its API changes without notice.
+> **Work in progress.** Schedia is under active development. It is not published on npm yet, and its API changes without notice.
 
 ## What it is
 
-tempogatchi is a JavaScript library for beautiful, highly customizable Gantt charts, rendered as SVG. It started as a fork of the excellent [Frappe Gantt](https://github.com/frappe/gantt) and has since moved far away from it: all time handling is built on [Temporal](https://tc39.es/proposal-temporal/docs/) instead of `Date`, which makes working with time zones, calendars and arbitrary time scales precise and predictable.
+Schedia is a JavaScript library for beautiful, highly customizable Gantt charts, rendered as SVG. It started as a fork of the excellent [Frappe Gantt](https://github.com/frappe/gantt) and has since moved far away from it: all time handling is built on [Temporal](https://tc39.es/proposal-temporal/docs/) instead of `Date`, which makes working with time zones, calendars and arbitrary time scales precise and predictable.
 
 ## Works today
 
@@ -47,7 +47,7 @@ pnpm host   # serves the demo at http://localhost:5173
 The demo is [index.html](index.html). A minimal chart:
 
 ```html
-<link rel="stylesheet" href="dist/tempogatchi.css" />
+<link rel="stylesheet" href="dist/schedia.css" />
 <div id="gantt"></div>
 <script type="module">
     import Gantt from './src/index.js';
