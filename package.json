@@ -52,7 +52,7 @@
     },
     "homepage": "https://github.com/herrkami/schedia",
     "dependencies": {
-        "temporal-polyfill": "^1.0.8"
+        "temporal-polyfill": "^1.0.9"
     },
     "devDependencies": {
         "@eslint/js": "10.0.1",
